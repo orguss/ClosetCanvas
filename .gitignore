@@ -3,3 +3,5 @@
 *.json
 *.jsonl
 *.jsonl.gz
+.env
+_pycache__/
