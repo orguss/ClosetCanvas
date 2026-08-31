@@ -7,8 +7,9 @@ RUN pip install uv
 COPY pyproject.toml README.md ./
 COPY main.py ./main.py
 COPY data ./data
+COPY uv.lock ./uv.lock
 
-RUN uv sync
+RUN uv sync --locked
 
 EXPOSE 8000
 

@@ -4,4 +4,4 @@
 *.jsonl
 *.jsonl.gz
 .env
-_pycache__/
+__pycache__/
