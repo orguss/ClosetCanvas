@@ -1,5 +1,13 @@
 from paddleocr import PaddleOCR
 
+try:
+    import paddlex.utils.download as _paddlex_download
+
+    _paddlex_download.print = lambda *args, **kwargs: None
+    _paddlex_download._ProgressPrinter.print = lambda self, *args, **kwargs: None
+except ImportError:
+    pass
+
 _ocr = PaddleOCR(lang="en", use_textline_orientation=True, enable_mkldnn=False)
 
 
