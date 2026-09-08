@@ -1,18 +1,6 @@
-from fastapi import FastAPI
-
-app = FastAPI()
-
-@app.get("/health")
-async def health():
-    return "chilling"
-
-@app.get("/")
-async def main():
-    print("Hello from closetcanvas!")
-
-@app.get("/size")
-async def size_extractor():
-    return "size"
+from app.main import app  # noqa: F401  (ASGI entrypoint: `fastapi run main.py` / `uvicorn main:app`)
 
 if __name__ == "__main__":
-    main()
+    from app.cli import cli
+
+    cli()

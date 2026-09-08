@@ -2,15 +2,24 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-RUN pip install uv
+# libgl1/libglib2.0 are required by opencv-python-headless/paddleocr at runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml README.md ./
+RUN pip install --no-cache-dir uv
+
+COPY pyproject.toml README.md uv.lock ./
 COPY main.py ./main.py
-COPY data ./data
-COPY uv.lock ./uv.lock
+COPY app ./app
 
-RUN uv sync --locked
+RUN uv sync --locked --no-dev
+
+ENV PYTHONUNBUFFERED=1
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+    CMD uv run python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
 CMD ["uv", "run", "fastapi", "run", "main.py", "--host", "0.0.0.0", "--port", "8000"]

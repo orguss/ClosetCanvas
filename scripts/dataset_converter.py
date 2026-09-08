@@ -16,10 +16,7 @@ print("Converting records...")
 
 count = 0
 
-with open(originalfile, "r", encoding="utf-8") as infile, \
-     open(csvfile, "w", newline="", encoding="utf-8") as csvout, \
-     open(jsonfile, "w", encoding="utf-8") as jsonout:
-
+with open(originalfile, "r", encoding="utf-8") as infile, open(csvfile, "w", newline="", encoding="utf-8") as csvout, open(jsonfile, "w", encoding="utf-8") as jsonout:
     writer = csv.DictWriter(csvout, fieldnames=sorted(fields))
     writer.writeheader()
 

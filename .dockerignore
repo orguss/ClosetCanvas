@@ -1,0 +1,16 @@
+.venv
+__pycache__
+**/__pycache__
+.pytest_cache
+.git
+.claude
+tests
+scripts
+*.jsonl
+*.jsonl.gz
+*.csv
+*.json
+!pyproject.toml
+.env
+*.jpg
+*.png

@@ -1,0 +1,19 @@
+services:
+  closetcanvas:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      # If SIZE_PARSER_MODEL is an ollama/* model, point it at Ollama running on the
+      # Docker host (Ollama itself is not containerized here).
+      - OLLAMA_API_BASE=http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Persist downloaded PaddleOCR model weights across container recreations.
+      - paddlex-models:/root/.paddlex
+
+volumes:
+  paddlex-models:

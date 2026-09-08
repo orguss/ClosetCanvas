@@ -7,11 +7,28 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]>=0.139.0",
     "huggingface-hub>=1.28.0",
-    "paddleocr>=3.7.0",
+    "paddleocr>=2.0.1",
     "pillow>=12.3.0",
     "opencv-python-headless>=4.10.0.84",
     "requests>=2.34.2",
     "paddlepaddle>=3.3.1",
-    "easyocr>=1.7.2",
     "torch>=2.13.0",
+    "litellm>=1.100.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.6",
+]
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: real OCR/LLM calls against network resources (slow, excluded by default in CI)",
+]
+
+[tool.ruff]
+line-length = 200
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
