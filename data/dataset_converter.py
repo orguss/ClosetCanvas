@@ -7,7 +7,7 @@ jsonfile = "meta_Clothing_Shoes_and_Jewelry.json"
 
 fields = set()
 
-with open(originalfile, encoding="utf-8") as infile:
+with open(originalfile, "r", encoding="utf-8") as infile:
     for line in infile:
         fields.update(json.loads(line).keys())
 
@@ -16,11 +16,10 @@ print("Converting records...")
 
 count = 0
 
-with (
-    open(originalfile, encoding="utf-8") as infile,
-    open(csvfile, "w", newline="", encoding="utf-8") as csvout,
-    open(jsonfile, "w", encoding="utf-8") as jsonout,
-):
+with open(originalfile, "r", encoding="utf-8") as infile, \
+     open(csvfile, "w", newline="", encoding="utf-8") as csvout, \
+     open(jsonfile, "w", encoding="utf-8") as jsonout:
+
     writer = csv.DictWriter(csvout, fieldnames=sorted(fields))
     writer.writeheader()
 
