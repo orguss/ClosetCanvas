@@ -50,6 +50,12 @@ For each dataset item, in batches:
 uv sync
 ```
 
+Install the git hooks once so ruff runs on every commit:
+
+```bash
+uv run pre-commit install
+```
+
 Create a `.env` file in the repo root (loaded automatically):
 
 ```bash
@@ -151,15 +157,22 @@ uv run python -m pytest tests/ -q -m "not integration"
 
 Drop the `-m "not integration"` filter to also run the one integration test, which performs a real OCR call against a sample image URL (no LLM/dataset network dependency beyond that). CI always excludes it, since it's slower and depends on an external image URL staying available.
 
+## Commit messages
+
+PR titles follow [Conventional Commits](https://www.conventionalcommits.org/)
+(`feat: ...`, `fix: ...`, `ci: ...`); CI rejects a PR whose title does not. PRs are
+squash-merged, so the title becomes the commit subject on `main`.
+
 ## CI
 
-`.github/workflows/ci.yml` runs on every push/PR:
+Every push and PR runs ruff (check + format) and pytest, then builds the Docker image.
+Pushes to `main` publish it to `ghcr.io/orguss/closetcanvas` as `latest` and
+`sha-<commit>`, so any run can be traced to the exact image that produced it.
 
-- **lint** — `ruff check` + `ruff format --check`
-- **test** — the unit test suite (integration test excluded)
-- **docker** — after lint/test pass, always builds the Docker image to make sure the `Dockerfile` still works. It's only **published** to `ghcr.io/<owner>/<repo>` (tagged `latest` and the `pyproject.toml` version) when both are true: the push landed on `main`, and that push bumped the `version` field in `pyproject.toml`. Merging unrelated changes to `main` builds but never publishes a new image — bump the version to cut a new one.
-  When it does publish, CI also reads that version's section out of `CHANGELOG.md` and creates a GitHub Release (tag `v<version>`) with that section as the release notes — so every published image has a matching, human-readable changelog. If `CHANGELOG.md` has no `## [<version>]` section for the version you bumped to, the job fails with a clear error instead of publishing.
+## Versioning and CHANGELOG.md
 
-## Versioning & CHANGELOG.md
-
-Bump `version` in `pyproject.toml` and add a matching `## [<version>] - <date>` section to the top of `CHANGELOG.md` (newest first, [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style) whenever you want to cut a new published Docker image + GitHub Release. Both steps are required — CI checks for the changelog section before publishing.
+Bumping `version` in `pyproject.toml` on `main` also tags the image with that version and
+creates a GitHub Release. The release notes are that version's section of `CHANGELOG.md`,
+and the publish fails if the section is missing. In the same PR as the bump: add the
+section (`## [x.y.z] - YYYY-MM-DD`, newest first) and run `uv lock`, since `uv.lock`
+records the project version and `uv sync --locked` fails when the two disagree.

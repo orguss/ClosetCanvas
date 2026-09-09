@@ -5,41 +5,55 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Squash merges make the PR title the commit subject on main, so the
+      # title is the string the Conventional Commits standard applies to.
+      # The title goes through env: interpolating it into run: would let
+      # anyone opening a PR inject shell.
+      - name: Check PR title follows Conventional Commits
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! printf '%s\n' "$TITLE" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([A-Za-z0-9._/-]+\))?!?: .+'; then
+            echo "::error::PR title must follow Conventional Commits, e.g. 'feat(ocr): add batching'. Got: $TITLE"
+            exit 1
+          fi
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install uv
-        uses: astral-sh/setup-uv@v3
-        with:
-          enable-cache: true
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
 
-      - name: Install dependencies
-        run: uv sync --locked
+      - name: Install dev dependencies
+        run: uv sync --locked --only-group dev
 
+      # uv run re-syncs the default groups before running; --no-sync keeps
+      # the dev-only install from the step above.
       - name: Ruff check
-        run: uv run ruff check .
+        run: uv run --no-sync ruff check .
 
       - name: Ruff format check
-        run: uv run ruff format --check .
+        run: uv run --no-sync ruff format --check .
 
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install uv
-        uses: astral-sh/setup-uv@v3
-        with:
-          enable-cache: true
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
 
       - name: Install dependencies
         run: uv sync --locked
 
       - name: Run unit tests
-        run: uv run python -m pytest tests/ -q -m "not integration"
+        run: uv run --no-sync python -m pytest -q -m "not integration"
 
   docker:
     needs: [lint, test]
@@ -48,39 +62,58 @@ jobs:
       contents: write
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 
+          fetch-depth: 0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3 
+        uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
 
       - name: Read version from pyproject.toml
         id: version
-        run: echo "version=$(grep -m1 '^version' pyproject.toml | sed -E 's/version = \"(.*)\"/\1/')" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(grep -m1 '^version' pyproject.toml | sed -E 's/version = "(.*)"/\1/')" >> "$GITHUB_OUTPUT"
 
+      # On pull_request `before` is empty and on branch creation it is all
+      # zeros; both fail cat-file and count as "not bumped".
       - name: Detect version bump
         id: bump
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          if git rev-parse HEAD^ >/dev/null 2>&1 && git diff HEAD^ HEAD -- pyproject.toml | grep -q '^+version = '; then
+          if [ "${{ github.event_name }}" = "push" ] \
+             && git cat-file -e "$BEFORE" 2>/dev/null \
+             && git diff "$BEFORE" "$GITHUB_SHA" -- pyproject.toml | grep -q '^+version = '; then
             echo "bumped=true" >> "$GITHUB_OUTPUT"
           else
             echo "bumped=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Decide whether to publish
-        id: publish
+      # Every push to main publishes latest + sha-<commit> so any result can be
+      # traced back to the exact image that produced it.
+      - name: Compute image tags
+        id: image
+        env:
+          IS_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          BUMPED: ${{ steps.bump.outputs.bumped }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ steps.bump.outputs.bumped }}" = "true" ]; then
-            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          name="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ "$IS_MAIN" = "true" ]; then
+            tags="$name:latest"$'\n'"$name:sha-${GITHUB_SHA::7}"
+            if [ "$BUMPED" = "true" ]; then
+              tags="$tags"$'\n'"$name:$VERSION"
+            fi
           else
-            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+            tags="closetcanvas:ci"
           fi
+          { echo "tags<<EOF"; echo "$tags"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+          echo "push=$IS_MAIN" >> "$GITHUB_OUTPUT"
 
       - name: Extract this version's CHANGELOG.md section
-        if: steps.publish.outputs.should_publish == 'true'
+        if: steps.image.outputs.push == 'true' && steps.bump.outputs.bumped == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
           awk -v ver="## [$VERSION]" '
             substr($0,1,4) == "## [" { if (found) exit; if (index($0, ver) == 1) { found = 1; next } }
             found { print }
@@ -91,44 +124,26 @@ jobs:
           fi
           cat release_notes.md
 
-      - name: Compute image tags
-        id: image
-        run: |
-          if [ "${{ steps.publish.outputs.should_publish }}" = "true" ]; then
-            NAME="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
-            {
-              echo "tags<<EOF"
-              echo "$NAME:latest"
-              echo "$NAME:${{ steps.version.outputs.version }}"
-              echo "EOF"
-            } >> "$GITHUB_OUTPUT"
-          else
-            echo "tags=closetcanvas:ci" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Log in to GHCR
-        if: steps.publish.outputs.should_publish == 'true'
-        uses: docker/login-action@v3
+        if: steps.image.outputs.push == 'true'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Always builds, to catch a broken Dockerfile on every push/PR. Only publishes to
-      # GHCR when this push landed on main AND bumped pyproject.toml's version - so
-      # merging unrelated changes to main never creates a new published image.
-      - name: Build image (publish only if version was bumped on main)
-        uses: docker/build-push-action@v6
+      - name: Build image
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: .
-          push: ${{ steps.publish.outputs.should_publish == 'true' }}
+          push: ${{ steps.image.outputs.push == 'true' }}
           tags: ${{ steps.image.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Create GitHub Release with changelog notes
-        if: steps.publish.outputs.should_publish == 'true'
-        uses: softprops/action-gh-release@v2
+        if: steps.image.outputs.push == 'true' && steps.bump.outputs.bumped == 'true'
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: v${{ steps.version.outputs.version }}
           name: v${{ steps.version.outputs.version }}
