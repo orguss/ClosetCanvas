@@ -8,6 +8,13 @@ dependencies = [
     "fastapi[standard]>=0.139.0",
 ]
 
+[dependency-groups]
+dev = [
+    "pre-commit>=4.5.1",
+    "pytest>=9.1.1",
+    "ruff>=0.16.6",
+]
+
 [tool.ruff]
 line-length = 88
 

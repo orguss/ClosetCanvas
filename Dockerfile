@@ -9,7 +9,7 @@ COPY main.py ./main.py
 COPY data ./data
 COPY uv.lock ./uv.lock
 
-RUN uv sync --locked
+RUN uv sync --locked --no-dev
 
 EXPOSE 8000
 
