@@ -1,0 +1,2 @@
+# Images -> CLIP Embeddings
+

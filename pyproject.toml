@@ -1,0 +1,35 @@
+[project]
+name = "closet-canvas"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Ajay D. Sudhir", email = "ajaydsudhir@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "gradio>=6.26.0",
+    "matplotlib>=3.11.1",
+    "numpy>=2.5.2",
+    "pandas>=3.0.5",
+    "pillow>=12.3.0",
+    "requests>=2.34.2",
+    "scikit-learn>=1.9.0",
+    "torch>=2.14.0",
+    "tqdm>=4.70.0",
+    "transformers>=5.16.1",
+]
+
+[project.scripts]
+closet-canvas = "closet_canvas.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.4",
+    "ty>=0.0.74",
+]

@@ -1,5 +1,15 @@
 # Dataset
-*.csv
-*.json
-*.jsonl
-*.jsonl.gz
+data/*
+
+# Notes
+Closet Canvas.one
+
+# Python
+.venv/
+__pycache__/
+
+# Testing
+.pytest_cache/
+
+# Linting / Formatting
+.ruff_cache/
