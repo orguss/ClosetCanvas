@@ -185,9 +185,7 @@ def parse_size_chart(
     return {"is_clothing": is_clothing, "gender": gender, "sizes": normalized}
 
 
-def process_size_charts(
-    items: list, model: str = DEFAULT_MODEL, desc: str = "Parsing size charts"
-) -> list:
+def process_size_charts(items: list, model: str = DEFAULT_MODEL) -> list:
     """Run parse_size_chart over a list of dataset.process_items() output items.
 
     Items that aren't clothing, or have no extractable size information, are dropped entirely.

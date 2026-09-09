@@ -3,8 +3,8 @@ from paddleocr import PaddleOCR
 try:
     import paddlex.utils.download as _paddlex_download
 
-    _paddlex_download.print = lambda *args, **kwargs: None
-    _paddlex_download._ProgressPrinter.print = lambda self, *args, **kwargs: None
+    _paddlex_download.print = lambda *_args, **_kwargs: None
+    _paddlex_download._ProgressPrinter.print = lambda _self, *_args, **_kwargs: None
 except ImportError:
     pass
 

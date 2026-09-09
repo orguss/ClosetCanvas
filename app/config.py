@@ -4,7 +4,7 @@ try:
     from dotenv import load_dotenv
 except ImportError:  # pragma: no cover - optional for minimal environments
 
-    def load_dotenv(*args, **kwargs):
+    def load_dotenv(*_args, **_kwargs):
         return False
 
 

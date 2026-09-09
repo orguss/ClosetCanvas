@@ -28,7 +28,7 @@ async def get_sizes(
     """Run the OCR + size-standardization pipeline over `total` dataset items
     (processed in batches of `batch_size`) and return the result as JSON.
     """
-    results = await run_in_threadpool(
+    return await run_in_threadpool(
         run_pipeline,
         total_items=total,
         batch_size=batch_size,
@@ -37,4 +37,3 @@ async def get_sizes(
         token=HF_TOKEN,
         parser_model=model,
     )
-    return results
