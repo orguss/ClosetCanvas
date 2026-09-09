@@ -115,21 +115,6 @@ Other routes: `GET /` (health message), `GET /health`.
 
 ## Running with Docker
 
-Every push to `main` builds and publishes an image via CI (see below), so you can just pull and run it instead of building locally:
-
-```bash
-docker pull ghcr.io/<owner>/<repo>:latest
-docker run --rm -p 8000:8000 --env-file .env \
-  -e OLLAMA_API_BASE=http://host.docker.internal:11434 \
-  --add-host=host.docker.internal:host-gateway \
-  -v paddlex-models:/root/.paddlex \
-  ghcr.io/<owner>/<repo>:latest
-```
-
-(replace `<owner>/<repo>` with this repo's GitHub path, all lowercase)
-
-Or build it locally instead:
-
 ```bash
 docker compose up --build
 ```
@@ -172,4 +157,9 @@ Drop the `-m "not integration"` filter to also run the one integration test, whi
 
 - **lint** — `ruff check` + `ruff format --check`
 - **test** — the unit test suite (integration test excluded)
-- **docker** — on pushes to `main` only (after lint/test pass), builds the image and publishes it to `ghcr.io/<owner>/<repo>` tagged `latest` and the commit SHA, using the built-in `GITHUB_TOKEN` (no extra secrets needed).
+- **docker** — after lint/test pass, always builds the Docker image to make sure the `Dockerfile` still works. It's only **published** to `ghcr.io/<owner>/<repo>` (tagged `latest` and the `pyproject.toml` version) when both are true: the push landed on `main`, and that push bumped the `version` field in `pyproject.toml`. Merging unrelated changes to `main` builds but never publishes a new image — bump the version to cut a new one.
+  When it does publish, CI also reads that version's section out of `CHANGELOG.md` and creates a GitHub Release (tag `v<version>`) with that section as the release notes — so every published image has a matching, human-readable changelog. If `CHANGELOG.md` has no `## [<version>]` section for the version you bumped to, the job fails with a clear error instead of publishing.
+
+## Versioning & CHANGELOG.md
+
+Bump `version` in `pyproject.toml` and add a matching `## [<version>] - <date>` section to the top of `CHANGELOG.md` (newest first, [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style) whenever you want to cut a new published Docker image + GitHub Release. Both steps are required — CI checks for the changelog section before publishing.
