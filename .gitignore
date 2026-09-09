@@ -5,6 +5,4 @@
 *.jsonl.gz
 .env
 __pycache__/
-
-# Pipeline output
 results/
