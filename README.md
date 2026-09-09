@@ -76,7 +76,7 @@ ollama serve
 uv run main.py --total 20 --batch-size 10
 ```
 
-This downloads the dataset, processes items in batches of 10, and writes the combined result to `processed_sizes.json` in the repo root. Common flags:
+This downloads the dataset, processes items in batches of 10, and saves the combined result to `results/processed_sizes.json` — written incrementally as each batch finishes, not just at the end, so progress isn't lost. Common flags:
 
 | Flag | Default | Description |
 |---|---|---|
@@ -84,9 +84,9 @@ This downloads the dataset, processes items in batches of 10, and writes the com
 | `--batch-size` | `10` | Items per batch (OCR and LLM standardization overlap across batches) |
 | `--repo-id` | `orguss/cc_data` | Hugging Face dataset repo id |
 | `--filename` | `cc_sample_data.json` | Dataset file within the repo |
-| `--output` | `processed_sizes.json` | Where to write the result |
+| `--output` | `results/processed_sizes.json` | Where to write the result |
 | `--token` | `$HF_TOKEN` | Hugging Face token, if needed |
-| `--parser-model` | `$SIZE_PARSER_MODEL` or `ollama/llama3.2:3b` | Any litellm model string, e.g. `gemini/gemini-1.5-flash`, `gpt-4o-mini` |
+| `--parser-model` | `$SIZE_PARSER_MODEL` or `ollama/llama3.2:3b` | Any litellm model string, e.g. `ollama/qwen2.5:7b`, `gemini/gemini-1.5-flash`, `gpt-4o-mini` |
 | `--overwrite` | off | Discard any existing `--output` file instead of merging into it |
 
 Re-running the command with a larger `--total` (or a different batch) merges new results into the existing output file by `parent_asin`, so you can build up the dataset incrementally. Pass `--overwrite` to start clean.
@@ -115,25 +115,36 @@ Other routes: `GET /` (health message), `GET /health`.
 
 ## Running with Docker
 
+Every push to `main` builds and publishes an image via CI (see below), so you can just pull and run it instead of building locally:
+
+```bash
+docker pull ghcr.io/<owner>/<repo>:latest
+docker run --rm -p 8000:8000 --env-file .env \
+  -e OLLAMA_API_BASE=http://host.docker.internal:11434 \
+  --add-host=host.docker.internal:host-gateway \
+  -v paddlex-models:/root/.paddlex \
+  ghcr.io/<owner>/<repo>:latest
+```
+
+(replace `<owner>/<repo>` with this repo's GitHub path, all lowercase)
+
+Or build it locally instead:
+
 ```bash
 docker compose up --build
 ```
 
 This builds the image and starts the API on `http://localhost:8000`, reading secrets/config from `.env`.
 
+Recommended model for Docker/Ollama: **Qwen2.5** (`ollama/qwen2.5:7b`) — it's free/open-weight and noticeably more reliable at this structured-JSON size-chart task than smaller 3B models (which tend to hallucinate size charts for non-clothing items). `docker-compose.yml` defaults `SIZE_PARSER_MODEL` to it; pull it on the host first:
+
+```bash
+ollama pull qwen2.5:7b
+```
+
 Notes:
 - **Ollama on the host**: `docker-compose.yml` sets `OLLAMA_API_BASE=http://host.docker.internal:11434` and adds the `host-gateway` mapping so a containerized app can reach an Ollama instance running on your machine. If you're using a hosted model instead (Gemini/OpenAI), just set the matching API key in `.env` and point `SIZE_PARSER_MODEL` at it — you can ignore the Ollama settings.
 - **Model weights**: PaddleOCR downloads its model weights on first use into `~/.paddlex`. The compose file mounts a named volume (`paddlex-models`) at that path so weights persist across container restarts instead of re-downloading every time.
-- **Plain Docker** (without compose):
-
-  ```bash
-  docker build -t closetcanvas .
-  docker run --rm -p 8000:8000 --env-file .env \
-    -e OLLAMA_API_BASE=http://host.docker.internal:11434 \
-    --add-host=host.docker.internal:host-gateway \
-    -v paddlex-models:/root/.paddlex \
-    closetcanvas
-  ```
 
 ## Configuration reference
 
@@ -144,13 +155,21 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 | `HF_TOKEN` | _(none)_ | Hugging Face token, used to download the dataset file if not already local |
 | `DATASET_REPO_ID` | `orguss/cc_data` | Hugging Face dataset repo id |
 | `DATASET_FILENAME` | `cc_sample_data.json` | Dataset file within the repo |
-| `PIPELINE_OUTPUT_PATH` | `processed_sizes.json` | Default output path (CLI only) |
+| `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.json` | Default output path (CLI only) |
 | `SIZE_PARSER_MODEL` | `ollama/llama3.2:3b` | litellm model string used for size-chart standardization |
 
 ## Testing
 
 ```bash
-uv run python -m pytest tests/ -q
+uv run python -m pytest tests/ -q -m "not integration"
 ```
 
-This includes one integration test that performs a real OCR call against a sample image URL (no LLM/network dataset dependency beyond that).
+Drop the `-m "not integration"` filter to also run the one integration test, which performs a real OCR call against a sample image URL (no LLM/dataset network dependency beyond that). CI always excludes it, since it's slower and depends on an external image URL staying available.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push/PR:
+
+- **lint** — `ruff check` + `ruff format --check`
+- **test** — the unit test suite (integration test excluded)
+- **docker** — on pushes to `main` only (after lint/test pass), builds the image and publishes it to `ghcr.io/<owner>/<repo>` tagged `latest` and the commit SHA, using the built-in `GITHUB_TOKEN` (no extra secrets needed).

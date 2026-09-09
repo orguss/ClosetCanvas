@@ -6,6 +6,10 @@ services:
     env_file:
       - .env
     environment:
+      # Qwen2.5 is a strong, free/open-weight model that's noticeably more reliable at
+      # this structured JSON task than smaller 3B models. Requires `ollama pull qwen2.5:7b`
+      # on the host first. Override in .env to use a different litellm model instead.
+      - SIZE_PARSER_MODEL=${SIZE_PARSER_MODEL:-ollama/qwen2.5:7b}
       # If SIZE_PARSER_MODEL is an ollama/* model, point it at Ollama running on the
       # Docker host (Ollama itself is not containerized here).
       - OLLAMA_API_BASE=http://host.docker.internal:11434
