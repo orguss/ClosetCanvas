@@ -50,7 +50,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # need history to diff pyproject.toml's version against the previous commit
+          fetch-depth: 0 
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3 
 
       - name: Read version from pyproject.toml
         id: version
