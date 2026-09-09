@@ -16,10 +16,14 @@ def download_dataset_file(repo_id: str, filename: str, token: str | None = None)
         return filename
 
     if hf_hub_download is None:
-        raise ImportError("huggingface_hub is required to download dataset files. Install project dependencies or keep the dataset file locally.")
+        raise ImportError(
+            "huggingface_hub is required to download dataset files. Install project dependencies or keep the dataset file locally."
+        )
 
     if not token:
-        raise FileNotFoundError(f"Dataset file '{filename}' not found locally and no HF_TOKEN was provided.")
+        raise FileNotFoundError(
+            f"Dataset file '{filename}' not found locally and no HF_TOKEN was provided."
+        )
 
     return hf_hub_download(
         repo_id=repo_id,
@@ -30,7 +34,7 @@ def download_dataset_file(repo_id: str, filename: str, token: str | None = None)
 
 
 def load_dataset_items(file_path: str, start: int = 0, limit: int | None = None):
-    with open(file_path, "r", encoding="utf-8") as f:
+    with open(file_path, encoding="utf-8") as f:
         data = json.load(f)
 
     if isinstance(data, dict):
@@ -39,7 +43,9 @@ def load_dataset_items(file_path: str, start: int = 0, limit: int | None = None)
         elif "data" in data and isinstance(data["data"], list):
             data = data["data"]
         else:
-            raise ValueError('Expected a list of items or a dict containing an "items"/"data" list.')
+            raise ValueError(
+                'Expected a list of items or a dict containing an "items"/"data" list.'
+            )
 
     if not isinstance(data, list):
         raise ValueError(f"Expected a list of records, got {type(data).__name__}.")
@@ -51,7 +57,9 @@ def get_last_image_url(item):
     images = item.get("images") or []
     if not images:
         return None
-    return images[-1].get("hi_res") or images[-1].get("large") or images[-1].get("thumb")
+    return (
+        images[-1].get("hi_res") or images[-1].get("large") or images[-1].get("thumb")
+    )
 
 
 def extract_text_from_url(image_url):

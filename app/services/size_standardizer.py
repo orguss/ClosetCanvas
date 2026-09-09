@@ -45,7 +45,12 @@ def clean_ocr_text(raw_text: str) -> str:
         return ""
 
     tokens = raw_text.split()
-    kept = [token for token in tokens if any(ch.isdigit() for ch in token) or re.sub(r"[^a-zA-Z0-9]", "", token).lower() in _KEEP_WORDS]
+    kept = [
+        token
+        for token in tokens
+        if any(ch.isdigit() for ch in token)
+        or re.sub(r"[^a-zA-Z0-9]", "", token).lower() in _KEEP_WORDS
+    ]
     return " ".join(kept)
 
 
@@ -131,7 +136,9 @@ Standardizing the "size" label:
 """
 
 
-def parse_size_chart(raw_text: str, item_name: str = "", model: str = DEFAULT_MODEL) -> dict:
+def parse_size_chart(
+    raw_text: str, item_name: str = "", model: str = DEFAULT_MODEL
+) -> dict:
     cleaned_text = clean_ocr_text(raw_text)
     if not any(ch.isdigit() for ch in cleaned_text):
         # No measurements at all in the OCR text - skip the LLM call entirely, there's
@@ -171,12 +178,16 @@ def parse_size_chart(raw_text: str, item_name: str = "", model: str = DEFAULT_MO
     for row in sizes:
         if not isinstance(row, dict):
             continue
-        normalized.append({field: str(row.get(field, "") or "") for field in SIZE_FIELDS})
+        normalized.append(
+            {field: str(row.get(field, "") or "") for field in SIZE_FIELDS}
+        )
 
     return {"is_clothing": is_clothing, "gender": gender, "sizes": normalized}
 
 
-def process_size_charts(items: list, model: str = DEFAULT_MODEL, desc: str = "Parsing size charts") -> list:
+def process_size_charts(
+    items: list, model: str = DEFAULT_MODEL, desc: str = "Parsing size charts"
+) -> list:
     """Run parse_size_chart over a list of dataset.process_items() output items.
 
     Items that aren't clothing, or have no extractable size information, are dropped entirely.
@@ -185,7 +196,9 @@ def process_size_charts(items: list, model: str = DEFAULT_MODEL, desc: str = "Pa
     """
     results = []
     for item in items:
-        parsed = parse_size_chart(item.get("image_text", ""), item_name=item.get("name", ""), model=model)
+        parsed = parse_size_chart(
+            item.get("image_text", ""), item_name=item.get("name", ""), model=model
+        )
         if not parsed["is_clothing"] or not parsed["sizes"]:
             continue
         results.append(

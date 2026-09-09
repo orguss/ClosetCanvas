@@ -1,7 +1,12 @@
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
-from app.config import DEFAULT_DATASET_FILENAME, DEFAULT_REPO_ID, DEFAULT_SIZE_MODEL, HF_TOKEN
+from app.config import (
+    DEFAULT_DATASET_FILENAME,
+    DEFAULT_REPO_ID,
+    DEFAULT_SIZE_MODEL,
+    HF_TOKEN,
+)
 from app.services.pipeline import run_pipeline
 
 router = APIRouter()

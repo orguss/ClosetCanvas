@@ -15,7 +15,11 @@ class DatasetTests(unittest.TestCase):
         item = {
             "images": [
                 {"thumb": "https://example.com/thumb1.jpg"},
-                {"thumb": "https://example.com/thumb2.jpg", "large": "https://example.com/large2.jpg", "hi_res": "https://example.com/hires2.jpg"},
+                {
+                    "thumb": "https://example.com/thumb2.jpg",
+                    "large": "https://example.com/large2.jpg",
+                    "hi_res": "https://example.com/hires2.jpg",
+                },
             ],
         }
 
@@ -33,7 +37,9 @@ class DatasetTests(unittest.TestCase):
             }
         ]
 
-        with patch("app.services.dataset.extract_text_from_image", return_value="SIZE M") as mock_ocr:
+        with patch(
+            "app.services.dataset.extract_text_from_image", return_value="SIZE M"
+        ) as mock_ocr:
             results = process_items(items)
 
         mock_ocr.assert_called_once_with("https://example.com/image.jpg")
@@ -46,9 +52,15 @@ class DatasetTests(unittest.TestCase):
     def test_load_dataset_items_accepts_dict_with_items(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             dataset_path = Path(tmpdir) / "items.json"
-            dataset_path.write_text(json.dumps({"items": [{"title": "A"}, {"title": "B"}]}), encoding="utf-8")
+            dataset_path.write_text(
+                json.dumps({"items": [{"title": "A"}, {"title": "B"}]}),
+                encoding="utf-8",
+            )
 
-            self.assertEqual([item["title"] for item in load_dataset_items(str(dataset_path))], ["A", "B"])
+            self.assertEqual(
+                [item["title"] for item in load_dataset_items(str(dataset_path))],
+                ["A", "B"],
+            )
 
 
 @pytest.mark.integration
