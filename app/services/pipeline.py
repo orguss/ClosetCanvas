@@ -94,12 +94,7 @@ def run_pipeline(
             pending_futures.append(
                 (
                     batch_num,
-                    parser_pool.submit(
-                        process_size_charts,
-                        ocr_results,
-                        parser_model,
-                        f"Batch {batch_num}/{total_batches} - standardizing sizes",
-                    ),
+                    parser_pool.submit(process_size_charts, ocr_results, parser_model),
                 )
             )
 

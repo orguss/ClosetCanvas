@@ -32,6 +32,8 @@ it and creates a GitHub Release whose notes are that version's section below.
   Ollama as a free, structured-JSON-capable model.
 - Ruff lint and format configuration (line length 88) with a pre-commit config that runs it.
 - GitHub Actions CI: ruff check/format and pytest on every push and PR, and a Docker image
+  build on every PR. Pushes to `main` publish the image to GHCR as `latest` and
+  `sha-<commit>`; bumping the version adds a version tag and a GitHub Release.
 - PR titles are validated against Conventional Commits.
 - Test for `GET /health`.
 
