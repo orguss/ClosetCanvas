@@ -1,32 +1,31 @@
 import concurrent.futures
 import json
+import logging
 import math
 import os
+from typing import Callable
 
 from app.config import DEFAULT_DATASET_FILENAME, DEFAULT_OUTPUT_PATH, DEFAULT_REPO_ID, DEFAULT_SIZE_MODEL
 from app.services.dataset import download_dataset_file, load_dataset_items, process_items
 from app.services.size_standardizer import process_size_charts
 
+logger = logging.getLogger(__name__)
 
-def _save_merged(output: str, new_results: list, overwrite: bool) -> list:
-    """Merge new_results into whatever is already saved at `output` (keyed by parent_asin)
-    and write the merged set back. Pass overwrite=True to discard existing data instead.
+ProgressCallback = Callable[[int, int], None]
+
+
+def _append_results(output: str, new_results: list) -> None:
+    """Append new_results to `output` as one JSON object per line.
+
+    Appending (rather than re-reading and rewriting the whole file) makes each
+    batch's save O(batch size) instead of O(total results so far), and a crash
+    mid-write can only truncate the last unflushed line, never destroy
+    previously saved runs.
     """
-    existing_results = []
-    if not overwrite and os.path.exists(output):
-        with open(output, "r", encoding="utf-8") as f:
-            existing_results = json.load(f)
-
-    merged_by_asin = {row.get("parent_asin"): row for row in existing_results}
-    for row in new_results:
-        merged_by_asin[row.get("parent_asin")] = row
-    merged_results = list(merged_by_asin.values())
-
     os.makedirs(os.path.dirname(output) or ".", exist_ok=True)
-    with open(output, "w", encoding="utf-8") as f:
-        json.dump(merged_results, f, ensure_ascii=False, indent=2)
-
-    return merged_results
+    with open(output, "a", encoding="utf-8") as f:
+        for row in new_results:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 def run_pipeline(
@@ -38,64 +37,66 @@ def run_pipeline(
     token: str | None = None,
     parser_model: str = DEFAULT_SIZE_MODEL,
     overwrite: bool = False,
+    progress_callback: ProgressCallback | None = None,
 ) -> list:
-    """Download `total_items` dataset items in batches of `batch_size`, run OCR on each
-    batch's images, standardize the size charts, drop items with no usable size data,
-    and (unless `output` is None) save the result to `output` as soon as each batch's
-    size standardization finishes - not just at the very end - so progress isn't lost.
+    """Download up to `total_items` dataset items in batches of `batch_size`, run OCR on
+    each batch's images, standardize the size charts, drop items with no usable size
+    data, and (unless `output` is None) append each batch's results to `output` (as
+    JSON-lines) as soon as its size standardization finishes - not just at the very end -
+    so progress isn't lost. If given, `progress_callback(batch_num, total_batches)` is
+    called after each batch finishes.
     """
-    total_batches = math.ceil(total_items / batch_size)
-    print(f"Loading dataset {repo_id}/{filename} ...")
+    if batch_size < 1:
+        raise ValueError(f"batch_size must be >= 1, got {batch_size}")
+
+    logger.info("Loading dataset %s/%s ...", repo_id, filename)
     dataset_file = download_dataset_file(repo_id, filename, token)
-    print(f"Dataset ready at {dataset_file}. Processing up to {total_items} items in {total_batches} batch(es) of {batch_size}.")
+    items = load_dataset_items(dataset_file, start=0, limit=total_items)
+    total_batches = math.ceil(len(items) / batch_size) if items else 0
+    logger.info("Dataset ready at %s. Processing %d item(s) in %d batch(es) of %d.", dataset_file, len(items), total_batches, batch_size)
+
+    if output and overwrite and os.path.exists(output):
+        os.remove(output)
 
     all_results = []
-    merged_results = []
-    pending_futures = []
-    save_overwrite = overwrite  # only the first save of this run may discard existing data
+
+    def _finish_batch(batch_num: int, batch_results: list) -> None:
+        logger.info("[Batch %d/%d] size standardization done: %d usable item(s)", batch_num, total_batches, len(batch_results))
+        all_results.extend(batch_results)
+        if output:
+            _append_results(output, batch_results)
+            logger.info("[Batch %d/%d] appended %d item(s) to %s", batch_num, total_batches, len(batch_results), output)
+        if progress_callback:
+            progress_callback(batch_num, total_batches)
 
     # OCR runs on the main thread batch by batch; each batch's size standardization
     # (the LLM call) is handed off to a background thread so it runs while the next
-    # batch's OCR is already underway, instead of waiting for it to finish first.
+    # batch's OCR is already underway. Keeping only the *previous* batch's future (and
+    # draining it before submitting the next) - rather than collecting every future and
+    # draining them all at the end - is what makes the OCR/LLM overlap real and the
+    # saves actually incremental instead of one big save after the whole run finishes.
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as parser_pool:
-        for batch_start in range(0, total_items, batch_size):
-            batch_count = min(batch_size, total_items - batch_start)
-            items = load_dataset_items(dataset_file, start=batch_start, limit=batch_count)
-            if not items:
-                print("No more items in the dataset; stopping early.")
-                break
+        previous_batch = None  # (batch_num, future)
 
+        for batch_start in range(0, len(items), batch_size):
+            batch_items = items[batch_start : batch_start + batch_size]
             batch_num = batch_start // batch_size + 1
-            print(f"[Batch {batch_num}/{total_batches}] running OCR on {len(items)} items")
-            ocr_results = process_items(items, desc=f"Batch {batch_num}/{total_batches} - OCR")
 
-            print(f"[Batch {batch_num}/{total_batches}] OCR done, queued for size standardization (model: {parser_model})")
-            pending_futures.append(
-                (
-                    batch_num,
-                    parser_pool.submit(
-                        process_size_charts,
-                        ocr_results,
-                        parser_model,
-                        f"Batch {batch_num}/{total_batches} - standardizing sizes",
-                    ),
-                )
-            )
+            logger.info("[Batch %d/%d] running OCR on %d items", batch_num, total_batches, len(batch_items))
+            ocr_results = process_items(batch_items)
+            logger.info("[Batch %d/%d] OCR done, queued for size standardization (model: %s)", batch_num, total_batches, parser_model)
 
-        for batch_num, future in pending_futures:
-            batch_results = future.result()
-            print(f"[Batch {batch_num}/{total_batches}] size standardization done: {len(batch_results)} usable item(s)")
-            all_results.extend(batch_results)
+            if previous_batch is not None:
+                prev_batch_num, prev_future = previous_batch
+                _finish_batch(prev_batch_num, prev_future.result())
 
-            if output:
-                merged_results = _save_merged(output, batch_results, overwrite=save_overwrite)
-                save_overwrite = False  # subsequent batches/saves in this run always merge
-                print(f"[Batch {batch_num}/{total_batches}] saved progress: {len(merged_results)} item(s) total in {output}")
+            previous_batch = (batch_num, parser_pool.submit(process_size_charts, ocr_results, parser_model))
 
-    print(f"Pipeline finished: {len(all_results)} item(s) with usable size data out of {total_items} requested.")
+        if previous_batch is not None:
+            batch_num, future = previous_batch
+            _finish_batch(batch_num, future.result())
 
-    if not output:
-        return all_results
-
-    print(f"Saved {len(merged_results)} fully processed items to {output} ({len(all_results)} new/updated this run)")
-    return merged_results
+    logger.info("Pipeline finished: %d item(s) with usable size data out of %d requested.", len(all_results), len(items))
+    if output:
+        logger.info("Saved %d item(s) to %s", len(all_results), output)
+    return all_results

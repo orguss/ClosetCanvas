@@ -1,17 +1,24 @@
-import os
-
-try:
-    from dotenv import load_dotenv
-except ImportError:  # pragma: no cover - optional for minimal environments
-
-    def load_dotenv(*args, **kwargs):
-        return False
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-load_dotenv()
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-HF_TOKEN = os.environ.get("HF_TOKEN")
-DEFAULT_REPO_ID = os.environ.get("DATASET_REPO_ID", "orguss/cc_data")
-DEFAULT_DATASET_FILENAME = os.environ.get("DATASET_FILENAME", "cc_sample_data.json")
-DEFAULT_OUTPUT_PATH = os.environ.get("PIPELINE_OUTPUT_PATH", "results/processed_sizes.json")
-DEFAULT_SIZE_MODEL = os.environ.get("SIZE_PARSER_MODEL", "ollama/llama3.2:3b")
+    hf_token: str | None = Field(default=None, alias="HF_TOKEN")
+    dataset_repo_id: str = Field(default="orguss/cc_data", alias="DATASET_REPO_ID")
+    dataset_filename: str = Field(default="cc_sample_data.json", alias="DATASET_FILENAME")
+    pipeline_output_path: str = Field(default="results/processed_sizes.jsonl", alias="PIPELINE_OUTPUT_PATH")
+    size_parser_model: str = Field(default="ollama/qwen2.5:7b", alias="SIZE_PARSER_MODEL")
+
+    default_total_items: int = Field(default=20, ge=1)
+    default_batch_size: int = Field(default=10, ge=1)
+
+
+settings = Settings()
+
+HF_TOKEN = settings.hf_token
+DEFAULT_REPO_ID = settings.dataset_repo_id
+DEFAULT_DATASET_FILENAME = settings.dataset_filename
+DEFAULT_OUTPUT_PATH = settings.pipeline_output_path
+DEFAULT_SIZE_MODEL = settings.size_parser_model

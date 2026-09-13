@@ -1,14 +1,19 @@
+import logging
+from functools import lru_cache
+
 from paddleocr import PaddleOCR
 
-try:
-    import paddlex.utils.download as _paddlex_download
+logger = logging.getLogger(__name__)
 
-    _paddlex_download.print = lambda *args, **kwargs: None
-    _paddlex_download._ProgressPrinter.print = lambda self, *args, **kwargs: None
-except ImportError:
-    pass
 
-_ocr = PaddleOCR(lang="en", use_textline_orientation=True, enable_mkldnn=False)
+@lru_cache(maxsize=1)
+def _get_ocr() -> PaddleOCR:
+    return PaddleOCR(
+        lang="en",
+        use_textline_orientation=True,
+        use_doc_orientation_classify=False,
+        use_doc_unwarping=False,
+    )
 
 
 def extract_text_from_image(image) -> str:
@@ -16,10 +21,11 @@ def extract_text_from_image(image) -> str:
     recognized text joined into a single string. Returns '' on any OCR failure.
     """
     try:
-        results = _ocr.predict(image)
+        results = _get_ocr().predict(image)
         texts = []
         for result in results:
             texts.extend(result["rec_texts"])
         return " ".join(texts)
     except Exception:
+        logger.exception("OCR failed for image: %r", image)
         return ""
