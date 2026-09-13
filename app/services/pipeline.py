@@ -3,11 +3,24 @@ import json
 import logging
 import math
 import os
-from typing import Callable
+from collections.abc import Callable
 
-from app.config import DEFAULT_DATASET_FILENAME, DEFAULT_OUTPUT_PATH, DEFAULT_REPO_ID, DEFAULT_SIZE_MODEL
-from app.services.dataset import download_dataset_file, load_dataset_items, process_items
+from app.config import (
+    DEFAULT_DATASET_FILENAME,
+    DEFAULT_OUTPUT_PATH,
+    DEFAULT_REPO_ID,
+    DEFAULT_SIZE_MODEL,
+)
+from app.services.dataset import (
+    download_dataset_file,
+    load_dataset_items,
+    process_items,
+)
 from app.services.size_standardizer import process_size_charts
+
+logger = logging.getLogger(__name__)
+
+ProgressCallback = Callable[[int, int], None]
 
 logger = logging.getLogger(__name__)
 

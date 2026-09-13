@@ -190,7 +190,9 @@ def process_size_charts(items: list, model: str = DEFAULT_MODEL) -> list:
     """
     results = []
     for item in items:
-        parsed = parse_size_chart(item.get("image_text", ""), item_name=item.get("name", ""), model=model)
+        parsed = parse_size_chart(
+            item.get("image_text", ""), item_name=item.get("name", ""), model=model
+        )
         if not parsed["is_clothing"] or not parsed["sizes"]:
             continue
         results.append(

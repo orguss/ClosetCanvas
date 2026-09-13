@@ -25,7 +25,9 @@ def load_dataset_items(file_path: str, start: int = 0, limit: int | None = None)
         elif "data" in data and isinstance(data["data"], list):
             data = data["data"]
         else:
-            raise ValueError('Expected a list of items or a dict containing an "items"/"data" list.')
+            raise ValueError(
+                'Expected a list of items or a dict containing an "items"/"data" list.'
+            )
 
     if not isinstance(data, list):
         raise ValueError(f"Expected a list of records, got {type(data).__name__}.")
@@ -37,7 +39,9 @@ def get_last_image_url(item: dict[str, Any]) -> str | None:
     images = item.get("images") or []
     if not images:
         return None
-    return images[-1].get("hi_res") or images[-1].get("large") or images[-1].get("thumb")
+    return (
+        images[-1].get("hi_res") or images[-1].get("large") or images[-1].get("thumb")
+    )
 
 
 def extract_text_from_url(image_url: str | None) -> str:

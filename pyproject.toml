@@ -16,6 +16,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pre-commit>=4.5.1",
     "pytest>=9.1.1",
     "ruff>=0.16.6",
 ]
@@ -26,7 +27,8 @@ markers = [
 ]
 
 [tool.ruff]
-line-length = 200
+line-length = 88
 
 [tool.ruff.lint]
-select = ["E", "F", "I"]
+select = ["E", "F", "I", "B", "UP", "SIM", "C4", "RET", "ARG"]
+ignore = ["E501"]

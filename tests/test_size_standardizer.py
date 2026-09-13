@@ -1,7 +1,11 @@
 import json
 from types import SimpleNamespace
 
-from app.services.size_standardizer import _standard_label_for_bust, parse_size_chart, process_size_charts
+from app.services.size_standardizer import (
+    _standard_label_for_bust,
+    parse_size_chart,
+    process_size_charts,
+)
 
 
 def _fake_completion(content: dict):

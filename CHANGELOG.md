@@ -1,12 +1,11 @@
 # Changelog
 
 All notable changes to this project are documented in this file. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to the
-`version` field in `pyproject.toml`. Each published Docker image (see `.github/workflows/ci.yml`)
-is tagged with the version whose section is below, and that section becomes the GitHub
-Release notes for the corresponding tag.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions match the `version`
+field in `pyproject.toml`. Bumping that version on `main` publishes a Docker image tagged with
+it and creates a GitHub Release whose notes are that version's section below.
 
-## [0.1.0] - 2026-09-08
+## [Unreleased]
 
 ### Added
 
@@ -31,5 +30,15 @@ Release notes for the corresponding tag.
   entrypoint (`uv run main.py`).
 - Dockerfile and `docker-compose.yml` for containerized deployment, defaulting to Qwen2.5 via
   Ollama as a free, structured-JSON-capable model.
-- GitHub Actions CI: lint (`ruff`) + unit tests on every push/PR, plus a Docker build-validation
-  job that only publishes to GHCR when a push to `main` bumps this file's version.
+- Ruff lint and format configuration (line length 88) with a pre-commit config that runs it.
+- GitHub Actions CI: ruff check/format and pytest on every push and PR, and a Docker image
+  build on every PR. Pushes to `main` publish the image to GHCR as `latest` and
+  `sha-<commit>`; bumping the version adds a version tag and a GitHub Release.
+- PR titles are validated against Conventional Commits.
+- Test for `GET /health`.
+
+## [0.1.0] - 2026-09-08
+
+### Added
+
+- FastAPI app with `GET /health`, a Dockerfile, and the dataset converter script.

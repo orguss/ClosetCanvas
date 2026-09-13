@@ -30,7 +30,7 @@ def main(
 
     bar = tqdm(total=None, desc="Batches", unit="batch")
 
-    def on_progress(batch: int, total_batches: int) -> None:
+    def on_progress(_batch: int, total_batches: int) -> None:
         if bar.total != total_batches:
             bar.total = total_batches
         bar.update(1)
