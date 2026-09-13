@@ -8,25 +8,65 @@ from app.config import DEFAULT_OUTPUT_PATH, HF_TOKEN
 from app.schemas import SizeExtractionParams
 from app.services.pipeline import run_pipeline
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+)
 
-app = typer.Typer(add_completion=False, help="OCR + standardize size charts for N dataset items, in batches.")
+app = typer.Typer(
+    add_completion=False,
+    help="OCR + standardize size charts for N dataset items, in batches.",
+)
 
 _defaults = SizeExtractionParams()
 
 
 @app.command()
 def main(
-    total: Annotated[int, typer.Option(min=1, max=500, help=SizeExtractionParams.model_fields["total"].description)] = _defaults.total,
-    batch_size: Annotated[int, typer.Option(min=1, max=100, help=SizeExtractionParams.model_fields["batch_size"].description)] = _defaults.batch_size,
-    repo_id: Annotated[str, typer.Option(help=SizeExtractionParams.model_fields["repo_id"].description)] = _defaults.repo_id,
-    filename: Annotated[str, typer.Option(help=SizeExtractionParams.model_fields["filename"].description)] = _defaults.filename,
-    parser_model: Annotated[str, typer.Option(help=SizeExtractionParams.model_fields["model"].description)] = _defaults.model,
-    output: Annotated[str, typer.Option(help="Where to append results, as JSON-lines (appended incrementally after each batch)")] = DEFAULT_OUTPUT_PATH,
+    total: Annotated[
+        int,
+        typer.Option(
+            min=1, max=500, help=SizeExtractionParams.model_fields["total"].description
+        ),
+    ] = _defaults.total,
+    batch_size: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            max=100,
+            help=SizeExtractionParams.model_fields["batch_size"].description,
+        ),
+    ] = _defaults.batch_size,
+    repo_id: Annotated[
+        str, typer.Option(help=SizeExtractionParams.model_fields["repo_id"].description)
+    ] = _defaults.repo_id,
+    filename: Annotated[
+        str,
+        typer.Option(help=SizeExtractionParams.model_fields["filename"].description),
+    ] = _defaults.filename,
+    parser_model: Annotated[
+        str, typer.Option(help=SizeExtractionParams.model_fields["model"].description)
+    ] = _defaults.model,
+    output: Annotated[
+        str,
+        typer.Option(
+            help="Where to append results, as JSON-lines (appended incrementally after each batch)"
+        ),
+    ] = DEFAULT_OUTPUT_PATH,
     token: Annotated[str | None, typer.Option(help="Optional HF token")] = HF_TOKEN,
-    overwrite: Annotated[bool, typer.Option(help="Start clean, discarding any existing data in --output instead of appending to it")] = False,
+    overwrite: Annotated[
+        bool,
+        typer.Option(
+            help="Start clean, discarding any existing data in --output instead of appending to it"
+        ),
+    ] = False,
 ):
-    params = SizeExtractionParams(total=total, batch_size=batch_size, repo_id=repo_id, filename=filename, model=parser_model)
+    params = SizeExtractionParams(
+        total=total,
+        batch_size=batch_size,
+        repo_id=repo_id,
+        filename=filename,
+        model=parser_model,
+    )
 
     bar = tqdm(total=None, desc="Batches", unit="batch")
 

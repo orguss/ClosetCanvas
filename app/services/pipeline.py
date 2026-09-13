@@ -66,7 +66,13 @@ def run_pipeline(
     dataset_file = download_dataset_file(repo_id, filename, token)
     items = load_dataset_items(dataset_file, start=0, limit=total_items)
     total_batches = math.ceil(len(items) / batch_size) if items else 0
-    logger.info("Dataset ready at %s. Processing %d item(s) in %d batch(es) of %d.", dataset_file, len(items), total_batches, batch_size)
+    logger.info(
+        "Dataset ready at %s. Processing %d item(s) in %d batch(es) of %d.",
+        dataset_file,
+        len(items),
+        total_batches,
+        batch_size,
+    )
 
     if output and overwrite and os.path.exists(output):
         os.remove(output)
@@ -74,11 +80,22 @@ def run_pipeline(
     all_results = []
 
     def _finish_batch(batch_num: int, batch_results: list) -> None:
-        logger.info("[Batch %d/%d] size standardization done: %d usable item(s)", batch_num, total_batches, len(batch_results))
+        logger.info(
+            "[Batch %d/%d] size standardization done: %d usable item(s)",
+            batch_num,
+            total_batches,
+            len(batch_results),
+        )
         all_results.extend(batch_results)
         if output:
             _append_results(output, batch_results)
-            logger.info("[Batch %d/%d] appended %d item(s) to %s", batch_num, total_batches, len(batch_results), output)
+            logger.info(
+                "[Batch %d/%d] appended %d item(s) to %s",
+                batch_num,
+                total_batches,
+                len(batch_results),
+                output,
+            )
         if progress_callback:
             progress_callback(batch_num, total_batches)
 
@@ -95,21 +112,38 @@ def run_pipeline(
             batch_items = items[batch_start : batch_start + batch_size]
             batch_num = batch_start // batch_size + 1
 
-            logger.info("[Batch %d/%d] running OCR on %d items", batch_num, total_batches, len(batch_items))
+            logger.info(
+                "[Batch %d/%d] running OCR on %d items",
+                batch_num,
+                total_batches,
+                len(batch_items),
+            )
             ocr_results = process_items(batch_items)
-            logger.info("[Batch %d/%d] OCR done, queued for size standardization (model: %s)", batch_num, total_batches, parser_model)
+            logger.info(
+                "[Batch %d/%d] OCR done, queued for size standardization (model: %s)",
+                batch_num,
+                total_batches,
+                parser_model,
+            )
 
             if previous_batch is not None:
                 prev_batch_num, prev_future = previous_batch
                 _finish_batch(prev_batch_num, prev_future.result())
 
-            previous_batch = (batch_num, parser_pool.submit(process_size_charts, ocr_results, parser_model))
+            previous_batch = (
+                batch_num,
+                parser_pool.submit(process_size_charts, ocr_results, parser_model),
+            )
 
         if previous_batch is not None:
             batch_num, future = previous_batch
             _finish_batch(batch_num, future.result())
 
-    logger.info("Pipeline finished: %d item(s) with usable size data out of %d requested.", len(all_results), len(items))
+    logger.info(
+        "Pipeline finished: %d item(s) with usable size data out of %d requested.",
+        len(all_results),
+        len(items),
+    )
     if output:
         logger.info("Saved %d item(s) to %s", len(all_results), output)
     return all_results

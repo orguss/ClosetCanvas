@@ -16,7 +16,9 @@ def download_dataset_file(repo_id: str, filename: str, token: str | None = None)
     )
 
 
-def load_dataset_items(file_path: str, start: int = 0, limit: int | None = None) -> list[dict[str, Any]]:
+def load_dataset_items(
+    file_path: str, start: int = 0, limit: int | None = None
+) -> list[dict[str, Any]]:
     data = json.loads(Path(file_path).read_text(encoding="utf-8"))
 
     if isinstance(data, dict):

@@ -42,7 +42,9 @@ class SizeChart(BaseModel):
     # A real (schema-level) enum, unlike "size" below: litellm turns this into a JSON
     # schema `enum` for providers that support structured output, so an out-of-set
     # value fails validation instead of silently passing through as a raw string.
-    gender: Literal["Men", "Women", "Boys", "Girls", "Toddler", "Unisex", "None"] = "None"
+    gender: Literal["Men", "Women", "Boys", "Girls", "Toddler", "Unisex", "None"] = (
+        "None"
+    )
     # Intentionally NOT constrained to the standard label set: the "size" field here is
     # the label as printed/implied in the source, kept only as a fallback for garments
     # (e.g. children's) that this project doesn't standardize by bust cm. See
@@ -132,7 +134,9 @@ Step 3 - Build the size rows (only when is_clothing is true):
 """
 
 
-def parse_size_chart(raw_text: str, item_name: str = "", model: str = DEFAULT_MODEL) -> dict:
+def parse_size_chart(
+    raw_text: str, item_name: str = "", model: str = DEFAULT_MODEL
+) -> dict:
     if not raw_text:
         logger.info("item=%r outcome=ocr_empty", item_name)
         return dict(_NOT_CLOTHING)

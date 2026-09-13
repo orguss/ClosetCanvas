@@ -7,9 +7,15 @@ class Settings(BaseSettings):
 
     hf_token: str | None = Field(default=None, alias="HF_TOKEN")
     dataset_repo_id: str = Field(default="orguss/cc_data", alias="DATASET_REPO_ID")
-    dataset_filename: str = Field(default="cc_sample_data.json", alias="DATASET_FILENAME")
-    pipeline_output_path: str = Field(default="results/processed_sizes.jsonl", alias="PIPELINE_OUTPUT_PATH")
-    size_parser_model: str = Field(default="ollama/qwen2.5:7b", alias="SIZE_PARSER_MODEL")
+    dataset_filename: str = Field(
+        default="cc_sample_data.json", alias="DATASET_FILENAME"
+    )
+    pipeline_output_path: str = Field(
+        default="results/processed_sizes.jsonl", alias="PIPELINE_OUTPUT_PATH"
+    )
+    size_parser_model: str = Field(
+        default="ollama/qwen2.5:7b", alias="SIZE_PARSER_MODEL"
+    )
 
     default_total_items: int = Field(default=20, ge=1)
     default_batch_size: int = Field(default=10, ge=1)

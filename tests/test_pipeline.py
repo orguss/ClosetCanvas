@@ -15,16 +15,33 @@ def stub_dataset(monkeypatch, tmp_path):
     dataset_file = tmp_path / "dataset.json"
     dataset_file.write_text(json.dumps(dataset_items), encoding="utf-8")
 
-    monkeypatch.setattr("app.services.pipeline.download_dataset_file", lambda repo_id, filename, token: str(dataset_file))
+    monkeypatch.setattr(
+        "app.services.pipeline.download_dataset_file",
+        lambda repo_id, filename, token: str(dataset_file),
+    )
 
     def _process_items(items, desc=""):
-        return [{"parent_asin": item["parent_asin"], "image_text": "Bust 85"} for item in items]
+        return [
+            {"parent_asin": item["parent_asin"], "image_text": "Bust 85"}
+            for item in items
+        ]
 
     def _process_size_charts(ocr_results, model, desc=""):
-        return [{"parent_asin": r["parent_asin"], "name": "n", "image_url": "u", "gender": "None", "sizes": [{"size": "S"}]} for r in ocr_results]
+        return [
+            {
+                "parent_asin": r["parent_asin"],
+                "name": "n",
+                "image_url": "u",
+                "gender": "None",
+                "sizes": [{"size": "S"}],
+            }
+            for r in ocr_results
+        ]
 
     monkeypatch.setattr("app.services.pipeline.process_items", _process_items)
-    monkeypatch.setattr("app.services.pipeline.process_size_charts", _process_size_charts)
+    monkeypatch.setattr(
+        "app.services.pipeline.process_size_charts", _process_size_charts
+    )
     return dataset_items
 
 
@@ -33,7 +50,9 @@ def test_rejects_non_positive_batch_size(stub_dataset):
         run_pipeline(total_items=5, batch_size=0, output=None)
 
 
-def test_returns_all_results_without_writing_when_output_is_none(stub_dataset, tmp_path):
+def test_returns_all_results_without_writing_when_output_is_none(
+    stub_dataset, tmp_path
+):
     results = run_pipeline(total_items=5, batch_size=2, output=None)
 
     assert len(results) == 5
@@ -48,7 +67,9 @@ def test_appends_results_incrementally_across_batches(stub_dataset, tmp_path):
     assert len(results) == 5
     lines = output.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 5
-    assert {json.loads(line)["parent_asin"] for line in lines} == {f"A{i}" for i in range(5)}
+    assert {json.loads(line)["parent_asin"] for line in lines} == {
+        f"A{i}" for i in range(5)
+    }
 
 
 def test_overwrite_discards_existing_output_before_run(stub_dataset, tmp_path):
@@ -74,6 +95,11 @@ def test_reruns_append_onto_existing_output(stub_dataset, tmp_path):
 def test_progress_callback_fires_once_per_batch_in_order(stub_dataset):
     calls = []
 
-    run_pipeline(total_items=5, batch_size=2, output=None, progress_callback=lambda batch, total: calls.append((batch, total)))
+    run_pipeline(
+        total_items=5,
+        batch_size=2,
+        output=None,
+        progress_callback=lambda batch, total: calls.append((batch, total)),
+    )
 
     assert calls == [(1, 3), (2, 3), (3, 3)]

@@ -32,3 +32,8 @@ line-length = 88
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "C4", "RET", "ARG"]
 ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test doubles intentionally match the real function's signature; unused params there
+# (fixtures used only for their side effects, **kwargs sinks, unused mock args) aren't bugs.
+"tests/*" = ["ARG001", "ARG005"]

@@ -48,7 +48,9 @@ def test_label_is_standardized_from_bust_not_trusted_from_model(monkeypatch):
     result = parse_size_chart("Bust 85 Size M", item_name="Dress")
 
     assert result["is_clothing"] is True
-    assert result["sizes"][0]["size"] == "S"  # 85cm bust maps to S regardless of the printed "M"
+    assert (
+        result["sizes"][0]["size"] == "S"
+    )  # 85cm bust maps to S regardless of the printed "M"
 
 
 def test_child_gender_keeps_original_label(monkeypatch):
@@ -117,8 +119,18 @@ def test_process_size_charts_drops_non_clothing_and_empty_sizes(monkeypatch):
     monkeypatch.setattr("app.services.size_standardizer.parse_size_chart", _parse)
 
     items = [
-        {"parent_asin": "A1", "name": "Phone Case", "image_url": "u1", "image_text": "1234"},
-        {"parent_asin": "A2", "name": "Dress", "image_url": "u2", "image_text": "Bust 85"},
+        {
+            "parent_asin": "A1",
+            "name": "Phone Case",
+            "image_url": "u1",
+            "image_text": "1234",
+        },
+        {
+            "parent_asin": "A2",
+            "name": "Dress",
+            "image_url": "u2",
+            "image_text": "Bust 85",
+        },
     ]
     results = process_size_charts(items)
 

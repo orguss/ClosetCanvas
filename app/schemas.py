@@ -4,8 +4,25 @@ from app.config import settings
 
 
 class SizeExtractionParams(BaseModel):
-    total: int = Field(default=settings.default_total_items, ge=1, le=500, description="Number of dataset items to process")
-    batch_size: int = Field(default=settings.default_batch_size, ge=1, le=100, description="Items per OCR/LLM batch")
-    repo_id: str = Field(default=settings.dataset_repo_id, description="Hugging Face dataset repo id")
-    filename: str = Field(default=settings.dataset_filename, description="Dataset file within the repo")
-    model: str = Field(default=settings.size_parser_model, description="litellm model string for size standardization")
+    total: int = Field(
+        default=settings.default_total_items,
+        ge=1,
+        le=500,
+        description="Number of dataset items to process",
+    )
+    batch_size: int = Field(
+        default=settings.default_batch_size,
+        ge=1,
+        le=100,
+        description="Items per OCR/LLM batch",
+    )
+    repo_id: str = Field(
+        default=settings.dataset_repo_id, description="Hugging Face dataset repo id"
+    )
+    filename: str = Field(
+        default=settings.dataset_filename, description="Dataset file within the repo"
+    )
+    model: str = Field(
+        default=settings.size_parser_model,
+        description="litellm model string for size standardization",
+    )
