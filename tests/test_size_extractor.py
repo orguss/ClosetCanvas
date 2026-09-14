@@ -63,6 +63,43 @@ class DatasetTests(unittest.TestCase):
             )
 
 
+class OcrInitFailureTests(unittest.TestCase):
+    def test_engine_construction_failure_propagates(self):
+        """A broken native dependency (e.g. missing libgomp.so.1, or a PaddlePaddle
+        version that raises on every inference) must fail the job loudly instead of
+        being swallowed and reported as an empty OCR result for every item.
+        """
+        import app.services.ocr as ocr_module
+
+        ocr_module._get_ocr.cache_clear()
+        with (
+            patch(
+                "app.services.ocr.PaddleOCR", side_effect=ImportError("libgomp.so.1")
+            ),
+            self.assertRaises(ImportError),
+        ):
+            extract_text_from_image("https://example.com/image.jpg")
+        ocr_module._get_ocr.cache_clear()
+
+    def test_prediction_failure_returns_none_not_raises(self):
+        import app.services.ocr as ocr_module
+
+        ocr_module._get_ocr.cache_clear()
+        fake_engine = type(
+            "FakeEngine",
+            (),
+            {
+                "predict": lambda self, image: (_ for _ in ()).throw(
+                    RuntimeError("onednn_instruction.cc")
+                )
+            },
+        )()
+        with patch("app.services.ocr.PaddleOCR", return_value=fake_engine):
+            result = extract_text_from_image("https://example.com/image.jpg")
+        self.assertIsNone(result)
+        ocr_module._get_ocr.cache_clear()
+
+
 @pytest.mark.integration
 class OcrIntegrationTests(unittest.TestCase):
     def test_extract_text_from_image_reads_a_size_chart(self):

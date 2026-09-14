@@ -60,6 +60,8 @@ jobs:
         run: uv sync --locked
 
       - name: Run unit tests
+        env:
+          HF_TOKEN: unit-test-placeholder
         run: uv run --no-sync python -m pytest -q -m "not integration"
 
   docker:

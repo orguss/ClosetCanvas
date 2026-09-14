@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    hf_token: str | None = Field(default=None, alias="HF_TOKEN")
+    hf_token: str = Field(min_length=1, alias="HF_TOKEN")
     dataset_repo_id: str = Field(default="orguss/cc_data", alias="DATASET_REPO_ID")
     dataset_filename: str = Field(
         default="cc_sample_data.json", alias="DATASET_FILENAME"

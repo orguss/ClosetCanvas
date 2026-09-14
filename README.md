@@ -45,7 +45,7 @@ For each dataset item, in batches:
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/)
-- A Hugging Face token (`HF_TOKEN`) if the dataset file isn't already cached locally
+- A Hugging Face token (`HF_TOKEN`) — required at startup even for the default public dataset
 - An LLM to call via litellm — either:
   - [Ollama](https://ollama.com/) running locally (default model: `ollama/qwen2.5:7b`), or
   - An API key for a hosted provider (Gemini, OpenAI, etc.)
@@ -56,7 +56,7 @@ For each dataset item, in batches:
 uv sync
 ```
 
-Copy `.env.example` to `.env` and fill in `HF_TOKEN` if needed (see "Configuration reference" below for what each variable does):
+Copy `.env.example` to `.env` and fill in `HF_TOKEN` (required — see "Configuration reference" below for what each variable does):
 Install the git hooks once so ruff runs on every commit:
 
 ```bash
@@ -93,7 +93,7 @@ This downloads the dataset, processes items in batches of 10, and appends the re
 | `--repo-id` | `orguss/cc_data` | Hugging Face dataset repo id |
 | `--filename` | `cc_sample_data.json` | Dataset file within the repo |
 | `--output` | `results/processed_sizes.jsonl` | Where to append the result (JSON-lines) |
-| `--token` | `$HF_TOKEN` | Hugging Face token, if needed |
+| `--token` | `$HF_TOKEN` | Hugging Face token (required) |
 | `--parser-model` | `$SIZE_PARSER_MODEL` or `ollama/qwen2.5:7b` | Any litellm model string, e.g. `ollama/qwen2.5:7b`, `gemini/gemini-1.5-flash`, `gpt-4o-mini` |
 | `--overwrite` | off | Discard any existing `--output` file instead of appending to it |
 
@@ -164,7 +164,7 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 
 | Variable | Default | Description |
 |---|---|---|
-| `HF_TOKEN` | _(none)_ | Hugging Face token; optional for public datasets (like the default), required for private/gated ones |
+| `HF_TOKEN` | _(required)_ | Hugging Face token; app fails to start if missing or empty |
 | `DATASET_REPO_ID` | `orguss/cc_data` | Hugging Face dataset repo id |
 | `DATASET_FILENAME` | `cc_sample_data.json` | Dataset file within the repo |
 | `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.jsonl` | Default output path (CLI only) |

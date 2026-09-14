@@ -1,6 +1,8 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from app.services.size_standardizer import (
     _standard_label_for_bust,
     parse_size_chart,
@@ -27,9 +29,12 @@ def test_no_digits_skips_llm_call(monkeypatch):
 
     monkeypatch.setattr("app.services.size_standardizer.completion", _completion)
 
-    result = parse_size_chart("Free size, one size fits all", item_name="Scarf")
+    result, outcome = parse_size_chart(
+        "Free size, one size fits all", item_name="Scarf"
+    )
 
     assert result == {"is_clothing": False, "gender": "", "sizes": []}
+    assert outcome == "no_digits"
     assert called is False
 
 
@@ -45,8 +50,9 @@ def test_label_is_standardized_from_bust_not_trusted_from_model(monkeypatch):
         ),
     )
 
-    result = parse_size_chart("Bust 85 Size M", item_name="Dress")
+    result, outcome = parse_size_chart("Bust 85 Size M", item_name="Dress")
 
+    assert outcome == "ok"
     assert result["is_clothing"] is True
     assert (
         result["sizes"][0]["size"] == "S"
@@ -65,8 +71,9 @@ def test_child_gender_keeps_original_label(monkeypatch):
         ),
     )
 
-    result = parse_size_chart("Bust 55 Size 3T", item_name="Kids Romper")
+    result, outcome = parse_size_chart("Bust 55 Size 3T", item_name="Kids Romper")
 
+    assert outcome == "ok"
     assert result["sizes"][0]["size"] == "3T"
 
 
@@ -76,9 +83,10 @@ def test_llm_failure_rejects_item_without_raising(monkeypatch):
 
     monkeypatch.setattr("app.services.size_standardizer.completion", _completion)
 
-    result = parse_size_chart("Bust 85 Waist 66", item_name="Dress")
+    result, outcome = parse_size_chart("Bust 85 Waist 66", item_name="Dress")
 
     assert result == {"is_clothing": False, "gender": "", "sizes": []}
+    assert outcome == "llm_error"
 
 
 def test_invalid_json_rejects_item_without_raising(monkeypatch):
@@ -88,9 +96,10 @@ def test_invalid_json_rejects_item_without_raising(monkeypatch):
 
     monkeypatch.setattr("app.services.size_standardizer.completion", _completion)
 
-    result = parse_size_chart("Bust 85 Waist 66", item_name="Dress")
+    result, outcome = parse_size_chart("Bust 85 Waist 66", item_name="Dress")
 
     assert result == {"is_clothing": False, "gender": "", "sizes": []}
+    assert outcome == "llm_invalid_json"
 
 
 def test_invalid_gender_rejects_item_without_raising(monkeypatch):
@@ -105,16 +114,21 @@ def test_invalid_gender_rejects_item_without_raising(monkeypatch):
         ),
     )
 
-    result = parse_size_chart("Bust 85 Size M", item_name="Dress")
+    result, outcome = parse_size_chart("Bust 85 Size M", item_name="Dress")
 
     assert result == {"is_clothing": False, "gender": "", "sizes": []}
+    assert outcome == "llm_invalid_json"
 
 
 def test_process_size_charts_drops_non_clothing_and_empty_sizes(monkeypatch):
     def _parse(raw_text, item_name="", model=None):
         if item_name == "Phone Case":
-            return {"is_clothing": False, "gender": "", "sizes": []}
-        return {"is_clothing": True, "gender": "Women", "sizes": [{"size": "M"}]}
+            return {"is_clothing": False, "gender": "", "sizes": []}, "llm_not_clothing"
+        return {
+            "is_clothing": True,
+            "gender": "Women",
+            "sizes": [{"size": "M"}],
+        }, "ok"
 
     monkeypatch.setattr("app.services.size_standardizer.parse_size_chart", _parse)
 
@@ -135,6 +149,81 @@ def test_process_size_charts_drops_non_clothing_and_empty_sizes(monkeypatch):
     results = process_size_charts(items)
 
     assert [r["parent_asin"] for r in results] == ["A2"]
+
+
+def test_ocr_failure_is_distinct_from_ocr_empty(monkeypatch):
+    called = False
+
+    def _completion(**kwargs):
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr("app.services.size_standardizer.completion", _completion)
+
+    result, outcome = parse_size_chart(None, item_name="Dress")
+
+    assert result == {"is_clothing": False, "gender": "", "sizes": []}
+    assert outcome == "ocr_failed"
+    assert called is False
+
+    result, outcome = parse_size_chart("", item_name="Dress")
+
+    assert outcome == "ocr_empty"
+
+
+def test_process_size_charts_raises_when_every_llm_attempt_errors(monkeypatch):
+    def _parse(raw_text, item_name="", model=None):
+        return {"is_clothing": False, "gender": "", "sizes": []}, "llm_error"
+
+    monkeypatch.setattr("app.services.size_standardizer.parse_size_chart", _parse)
+
+    items = [
+        {
+            "parent_asin": "A1",
+            "name": "Dress",
+            "image_url": "u1",
+            "image_text": "Bust 85",
+        },
+        {
+            "parent_asin": "A2",
+            "name": "Skirt",
+            "image_url": "u2",
+            "image_text": "Waist 66",
+        },
+    ]
+
+    with pytest.raises(RuntimeError, match="llm_error"):
+        process_size_charts(items)
+
+
+def test_process_size_charts_does_not_raise_when_some_items_are_legitimately_dropped(
+    monkeypatch,
+):
+    def _parse(raw_text, item_name="", model=None):
+        if item_name == "Phone Case":
+            return {"is_clothing": False, "gender": "", "sizes": []}, "llm_not_clothing"
+        return {"is_clothing": False, "gender": "", "sizes": []}, "llm_error"
+
+    monkeypatch.setattr("app.services.size_standardizer.parse_size_chart", _parse)
+
+    items = [
+        {
+            "parent_asin": "A1",
+            "name": "Phone Case",
+            "image_url": "u1",
+            "image_text": "1234",
+        },
+        {
+            "parent_asin": "A2",
+            "name": "Dress",
+            "image_url": "u2",
+            "image_text": "Bust 85",
+        },
+    ]
+
+    # Mixed outcomes (one legitimate non-clothing drop, one LLM error) aren't a
+    # systemic failure and shouldn't raise.
+    assert process_size_charts(items) == []
 
 
 def test_standard_label_boundaries_have_no_gaps():

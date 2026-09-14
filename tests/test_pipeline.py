@@ -92,6 +92,23 @@ def test_reruns_append_onto_existing_output(stub_dataset, tmp_path):
     assert len(lines) == 10  # append-only: no dedup across runs
 
 
+def test_batch_error_propagates_out_of_run_pipeline(stub_dataset, monkeypatch):
+    """A systemic failure (e.g. every item in a batch erroring out on the LLM call)
+    must surface as an exception so the caller (JobManager) marks the job failed,
+    instead of run_pipeline silently returning partial/empty results as success.
+    """
+
+    def _process_size_charts(ocr_results, model, desc=""):
+        raise RuntimeError("All items sent to the LLM failed with llm_error")
+
+    monkeypatch.setattr(
+        "app.services.pipeline.process_size_charts", _process_size_charts
+    )
+
+    with pytest.raises(RuntimeError, match="llm_error"):
+        run_pipeline(total_items=5, batch_size=2, output=None)
+
+
 def test_progress_callback_fires_once_per_batch_in_order(stub_dataset):
     calls = []
 

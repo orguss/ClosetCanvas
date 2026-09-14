@@ -24,10 +24,15 @@ it and creates a GitHub Release whose notes are that version's section below.
   sizing.
 - Batched processing that overlaps OCR (next batch) with LLM standardization (previous batch)
   on a background thread, with per-batch progress reporting.
-- Incremental, mergeable output: results save to `results/` after every batch (not just at
-  the end), merged by `parent_asin` across runs unless `--overwrite` is passed.
-- FastAPI app (`GET /health`, `GET /sizes`) exposing the same pipeline over HTTP, plus a CLI
-  entrypoint (`uv run main.py`).
+- Incremental output: each batch's results are appended to `results/` (as JSON-lines) as
+  soon as that batch finishes, not just at the very end; `--overwrite` starts clean instead
+  of appending onto a prior run's file (results across runs are not deduplicated or merged).
+- FastAPI app exposing the pipeline as a background job over HTTP: `POST /jobs/size-extraction`
+  to queue a run, `GET /jobs/{job_id}` to poll status/progress, `GET /jobs/{job_id}/results`
+  once done, `GET /jobs` to list jobs, and `GET /health`; plus a CLI entrypoint (`uv run main.py`).
+- `HF_TOKEN` is required and validated at startup (non-empty), rather than failing deep inside
+  the Hugging Face client; OCR engine initialization failures (e.g. a broken native dependency)
+  now fail the job instead of silently producing empty results for every item.
 - Dockerfile and `docker-compose.yml` for containerized deployment, defaulting to Qwen2.5 via
   Ollama as a free, structured-JSON-capable model.
 - Ruff lint and format configuration (line length 88) with a pre-commit config that runs it.
@@ -35,7 +40,8 @@ it and creates a GitHub Release whose notes are that version's section below.
   build on every PR. Pushes to `main` publish the image to GHCR as `latest` and
   `sha-<commit>`; bumping the version adds a version tag and a GitHub Release.
 - PR titles are validated against Conventional Commits.
-- Test for `GET /health`.
+- Tests covering the dataset/OCR helpers, size standardization, the job/pipeline batching
+  logic, and the jobs API.
 
 ## [0.1.0] - 2026-09-08
 

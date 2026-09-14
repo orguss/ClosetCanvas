@@ -24,17 +24,11 @@ _defaults = SizeExtractionParams()
 def main(
     total: Annotated[
         int,
-        typer.Option(
-            min=1, max=500, help=SizeExtractionParams.model_fields["total"].description
-        ),
+        typer.Option(help=SizeExtractionParams.model_fields["total"].description),
     ] = _defaults.total,
     batch_size: Annotated[
         int,
-        typer.Option(
-            min=1,
-            max=100,
-            help=SizeExtractionParams.model_fields["batch_size"].description,
-        ),
+        typer.Option(help=SizeExtractionParams.model_fields["batch_size"].description),
     ] = _defaults.batch_size,
     repo_id: Annotated[
         str, typer.Option(help=SizeExtractionParams.model_fields["repo_id"].description)
@@ -52,7 +46,9 @@ def main(
             help="Where to append results, as JSON-lines (appended incrementally after each batch)"
         ),
     ] = DEFAULT_OUTPUT_PATH,
-    token: Annotated[str | None, typer.Option(help="Optional HF token")] = HF_TOKEN,
+    token: Annotated[
+        str, typer.Option(help="Hugging Face token (defaults to HF_TOKEN)")
+    ] = HF_TOKEN,
     overwrite: Annotated[
         bool,
         typer.Option(

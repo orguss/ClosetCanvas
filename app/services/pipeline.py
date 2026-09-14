@@ -22,10 +22,6 @@ logger = logging.getLogger(__name__)
 
 ProgressCallback = Callable[[int, int], None]
 
-logger = logging.getLogger(__name__)
-
-ProgressCallback = Callable[[int, int], None]
-
 
 def _append_results(output: str, new_results: list) -> None:
     """Append new_results to `output` as one JSON object per line.

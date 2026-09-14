@@ -24,7 +24,11 @@ SIZE_FIELDS = [
 GENDERS = ["Men", "Women", "Boys", "Girls", "Toddler", "Unisex", "None"]
 _CHILD_GENDERS = {"Boys", "Girls", "Toddler"}
 
-_NOT_CLOTHING = {"is_clothing": False, "gender": "", "sizes": []}
+
+def _not_clothing() -> dict:
+    # A fresh dict (and a fresh "sizes" list) per call - a module-level constant
+    # copied with dict(...) would still share one "sizes" list across every call site.
+    return {"is_clothing": False, "gender": "", "sizes": []}
 
 
 class SizeRow(BaseModel):
@@ -135,17 +139,27 @@ Step 3 - Build the size rows (only when is_clothing is true):
 
 
 def parse_size_chart(
-    raw_text: str, item_name: str = "", model: str = DEFAULT_MODEL
-) -> dict:
+    raw_text: str | None, item_name: str = "", model: str = DEFAULT_MODEL
+) -> tuple[dict, str]:
+    """Returns (chart_dict, outcome). `outcome` is one of: ocr_failed, ocr_empty,
+    no_digits, llm_invalid_json, llm_error, llm_not_clothing, llm_no_sizes, ok.
+    """
+    if raw_text is None:
+        # OCR raised for this image (see app/services/ocr.py) - distinct from ocr_empty
+        # (OCR ran fine and just found no text), so this doesn't look identical to a
+        # blank image in the logs.
+        logger.warning("item=%r outcome=ocr_failed", item_name)
+        return _not_clothing(), "ocr_failed"
+
     if not raw_text:
         logger.info("item=%r outcome=ocr_empty", item_name)
-        return dict(_NOT_CLOTHING)
+        return _not_clothing(), "ocr_empty"
 
     if not any(ch.isdigit() for ch in raw_text):
         # No measurements at all in the OCR text - skip the LLM call entirely, there's
         # nothing for it to standardize and no risk of it hallucinating a chart.
         logger.info("item=%r outcome=no_digits", item_name)
-        return dict(_NOT_CLOTHING)
+        return _not_clothing(), "no_digits"
 
     user_content = f"Product name: {item_name or '(unknown)'}\n\nOCR text from the product image:\n{raw_text}"
 
@@ -163,18 +177,18 @@ def parse_size_chart(
         chart = SizeChart.model_validate_json(content)
     except (ValidationError, TypeError, ValueError) as exc:
         logger.warning("item=%r outcome=llm_invalid_json error=%s", item_name, exc)
-        return dict(_NOT_CLOTHING)
-    except Exception as exc:  # noqa: BLE001 - any provider/network failure rejects just this item
+        return _not_clothing(), "llm_invalid_json"
+    except Exception as exc:  # broad on purpose: rejects just this item on any failure
         logger.warning("item=%r outcome=llm_error error=%s", item_name, exc)
-        return dict(_NOT_CLOTHING)
+        return _not_clothing(), "llm_error"
 
     if not chart.is_clothing:
         logger.info("item=%r outcome=llm_not_clothing", item_name)
-        return dict(_NOT_CLOTHING)
+        return _not_clothing(), "llm_not_clothing"
 
     if not chart.sizes:
         logger.info("item=%r outcome=llm_no_sizes", item_name)
-        return dict(_NOT_CLOTHING)
+        return _not_clothing(), "llm_no_sizes"
 
     normalized = []
     for row in chart.sizes:
@@ -183,7 +197,13 @@ def parse_size_chart(
         normalized.append(row_dict)
 
     logger.info("item=%r outcome=ok sizes=%d", item_name, len(normalized))
-    return {"is_clothing": True, "gender": chart.gender, "sizes": normalized}
+    return {"is_clothing": True, "gender": chart.gender, "sizes": normalized}, "ok"
+
+
+# Outcomes reached only when the item never made it to the LLM call at all - not a
+# real "the LLM failed on this item" signal, so they don't count when deciding whether
+# every attempted item errored out.
+_NOT_SENT_TO_LLM_OUTCOMES = {"ocr_failed", "ocr_empty", "no_digits"}
 
 
 def process_size_charts(items: list, model: str = DEFAULT_MODEL) -> list:
@@ -191,12 +211,23 @@ def process_size_charts(items: list, model: str = DEFAULT_MODEL) -> list:
 
     Items that aren't clothing, or have no extractable size information, are dropped
     entirely; parse_size_chart logs the reason for every drop at INFO/WARNING.
+
+    Raises RuntimeError if every item that reached the LLM failed with llm_error -
+    that's a systemic problem (LLM unreachable/misconfigured), not individual items
+    legitimately having no size chart, and should fail the job instead of silently
+    returning zero results as "done".
     """
     results = []
+    sent_to_llm = 0
+    llm_errors = 0
     for item in items:
-        parsed = parse_size_chart(
+        parsed, outcome = parse_size_chart(
             item.get("image_text", ""), item_name=item.get("name", ""), model=model
         )
+        if outcome not in _NOT_SENT_TO_LLM_OUTCOMES:
+            sent_to_llm += 1
+            if outcome == "llm_error":
+                llm_errors += 1
         if not parsed["is_clothing"] or not parsed["sizes"]:
             continue
         results.append(
@@ -208,4 +239,11 @@ def process_size_charts(items: list, model: str = DEFAULT_MODEL) -> list:
                 "sizes": parsed["sizes"],
             }
         )
+
+    if sent_to_llm > 0 and llm_errors == sent_to_llm:
+        raise RuntimeError(
+            f"All {llm_errors} item(s) sent to the LLM failed with llm_error - "
+            "check LLM connectivity/configuration (model=%r)" % model
+        )
+
     return results

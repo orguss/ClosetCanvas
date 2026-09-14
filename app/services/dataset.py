@@ -46,7 +46,7 @@ def get_last_image_url(item: dict[str, Any]) -> str | None:
     )
 
 
-def extract_text_from_url(image_url: str | None) -> str:
+def extract_text_from_url(image_url: str | None) -> str | None:
     if not image_url:
         return ""
     return extract_text_from_image(image_url)
