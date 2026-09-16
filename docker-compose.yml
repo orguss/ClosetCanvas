@@ -16,8 +16,8 @@ services:
     volumes:
       # Persist downloaded PaddleOCR model weights across container recreations.
       - paddlex-models:/root/.paddlex
-      # Persist the downloaded HF dataset file too, so it isn't re-fetched (and HF_TOKEN
-      # isn't needed again) every time the container is recreated.
+      # Persist the downloaded HF dataset file too, so it isn't re-downloaded every
+      # time the container is recreated.
       - hf-cache:/root/.cache/huggingface
     healthcheck:
       # Duplicated from the Dockerfile HEALTHCHECK: Podman builds OCI-format images by

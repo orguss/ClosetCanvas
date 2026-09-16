@@ -8,12 +8,20 @@ dependencies = [
     "fastapi[standard]>=0.139.0",
     "huggingface-hub>=1.28.0",
     "paddleocr>=3.0",
+    # <3.3: the oneDNN PIR path raises NotImplementedError on every inference in 3.3.x.
+    # Lift the cap once https://github.com/PaddlePaddle/Paddle/issues/77340 is fixed.
     "paddlepaddle>=3.2.2,<3.3",
     "litellm>=1.100.0",
     "pydantic-settings>=2.0",
     "tqdm>=4.66",
     "typer>=0.15",
 ]
+
+[project.scripts]
+test = "app.scripts:test"
+test-all = "app.scripts:test_all"
+lint = "app.scripts:lint"
+format = "app.scripts:format_code"
 
 [dependency-groups]
 dev = [
@@ -26,6 +34,16 @@ dev = [
 markers = [
     "integration: real OCR/LLM calls against network resources (slow, excluded by default in CI)",
 ]
+
+[tool.uv]
+package = true
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
 
 [tool.ruff]
 line-length = 88

@@ -104,3 +104,54 @@ def test_invalid_params_rejected_with_422(monkeypatch):
     response = client.post("/jobs/size-extraction", json={"batch_size": 0})
 
     assert response.status_code == 422
+
+
+def test_api_job_never_writes_to_disk(monkeypatch):
+    """An API-triggered job's results are fetched via GET /jobs/{id}/results, not a
+    file - it must always pass output=None to run_pipeline, regardless of
+    DEFAULT_OUTPUT_PATH, so concurrent jobs (or a job and a CLI run) can't clobber
+    each other's output file.
+    """
+    fresh_manager = JobManager()
+    monkeypatch.setattr("app.api.routes.job_manager", fresh_manager)
+
+    from app.api.routes import SIZE_EXTRACTION_JOB_TYPE, _run_size_extraction
+
+    fresh_manager.register(SIZE_EXTRACTION_JOB_TYPE, _run_size_extraction)
+
+    captured = {}
+
+    def _fake_run_pipeline(**kwargs):
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr("app.api.routes.run_pipeline", _fake_run_pipeline)
+
+    from app.main import app
+
+    client = TestClient(app)
+    job_id = client.post("/jobs/size-extraction", json={}).json()["job_id"]
+    _wait_until_done(client, job_id)
+
+    assert captured["output"] is None
+
+
+def test_job_manager_marks_job_failed_when_runner_raises():
+    """If JobManager's own try/except around running the job is ever removed, the
+    exception escapes into the background executor and is silently swallowed there
+    (nothing calls .result() on that future) - the job would stay "running" forever
+    instead of surfacing as "failed" with an error message.
+    """
+    manager = JobManager()
+    manager.register(
+        "boom-job", lambda job: (_ for _ in ()).throw(RuntimeError("boom"))
+    )
+
+    job = manager.submit("boom-job", {})
+
+    deadline = time.time() + 5
+    while time.time() < deadline and job.status in ("queued", "running"):
+        time.sleep(0.05)
+
+    assert job.status == "failed"
+    assert job.error == "boom"

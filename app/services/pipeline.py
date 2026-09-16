@@ -16,7 +16,11 @@ from app.services.dataset import (
     load_dataset_items,
     process_items,
 )
-from app.services.size_standardizer import process_size_charts
+from app.services.size_standardizer import (
+    is_excluded_from_failure_check,
+    is_systemic_failure_outcome,
+    process_size_charts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +78,10 @@ def run_pipeline(
         os.remove(output)
 
     all_results = []
+    all_outcomes = []
 
-    def _finish_batch(batch_num: int, batch_results: list) -> None:
+    def _finish_batch(batch_num: int, batch_output: tuple[list, list]) -> None:
+        batch_results, batch_outcomes = batch_output
         logger.info(
             "[Batch %d/%d] size standardization done: %d usable item(s)",
             batch_num,
@@ -83,6 +89,7 @@ def run_pipeline(
             len(batch_results),
         )
         all_results.extend(batch_results)
+        all_outcomes.extend(batch_outcomes)
         if output:
             _append_results(output, batch_results)
             logger.info(
@@ -134,6 +141,18 @@ def run_pipeline(
         if previous_batch is not None:
             batch_num, future = previous_batch
             _finish_batch(batch_num, future.result())
+
+    attempted_outcomes = [
+        o for o in all_outcomes if not is_excluded_from_failure_check(o)
+    ]
+    if attempted_outcomes and all(
+        is_systemic_failure_outcome(o) for o in attempted_outcomes
+    ):
+        raise RuntimeError(
+            f"All {len(attempted_outcomes)} attempted item(s) failed with "
+            "ocr_failed/llm_error - check OCR engine health and LLM "
+            "connectivity/configuration (model=%r)" % parser_model
+        )
 
     logger.info(
         "Pipeline finished: %d item(s) with usable size data out of %d requested.",

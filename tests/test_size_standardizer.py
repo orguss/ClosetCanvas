@@ -1,10 +1,9 @@
 import json
 from types import SimpleNamespace
 
-import pytest
-
 from app.services.size_standardizer import (
     _standard_label_for_bust,
+    is_systemic_failure_outcome,
     parse_size_chart,
     process_size_charts,
 )
@@ -146,9 +145,10 @@ def test_process_size_charts_drops_non_clothing_and_empty_sizes(monkeypatch):
             "image_text": "Bust 85",
         },
     ]
-    results = process_size_charts(items)
+    results, outcomes = process_size_charts(items)
 
     assert [r["parent_asin"] for r in results] == ["A2"]
+    assert outcomes == ["llm_not_clothing", "ok"]
 
 
 def test_ocr_failure_is_distinct_from_ocr_empty(monkeypatch):
@@ -171,7 +171,12 @@ def test_ocr_failure_is_distinct_from_ocr_empty(monkeypatch):
     assert outcome == "ocr_empty"
 
 
-def test_process_size_charts_raises_when_every_llm_attempt_errors(monkeypatch):
+def test_process_size_charts_reports_llm_error_outcomes_without_raising(monkeypatch):
+    """process_size_charts itself no longer decides run-wide systemic failure - that
+    decision is made once per run, across every batch, by the caller (run_pipeline)
+    using the outcomes this function returns. See is_systemic_failure_outcome.
+    """
+
     def _parse(raw_text, item_name="", model=None):
         return {"is_clothing": False, "gender": "", "sizes": []}, "llm_error"
 
@@ -192,13 +197,57 @@ def test_process_size_charts_raises_when_every_llm_attempt_errors(monkeypatch):
         },
     ]
 
-    with pytest.raises(RuntimeError, match="llm_error"):
-        process_size_charts(items)
+    results, outcomes = process_size_charts(items)
+
+    assert results == []
+    assert outcomes == ["llm_error", "llm_error"]
+    assert all(is_systemic_failure_outcome(o) for o in outcomes)
 
 
-def test_process_size_charts_does_not_raise_when_some_items_are_legitimately_dropped(
-    monkeypatch,
-):
+def test_process_size_charts_reports_ocr_failed_outcomes_without_raising(monkeypatch):
+    def _parse(raw_text, item_name="", model=None):
+        return {"is_clothing": False, "gender": "", "sizes": []}, "ocr_failed"
+
+    monkeypatch.setattr("app.services.size_standardizer.parse_size_chart", _parse)
+
+    items = [
+        {
+            "parent_asin": "A1",
+            "name": "Dress",
+            "image_url": "u1",
+            "image_text": "Bust 85",
+        },
+        {
+            "parent_asin": "A2",
+            "name": "Skirt",
+            "image_url": "u2",
+            "image_text": "Waist 66",
+        },
+        {
+            "parent_asin": "A3",
+            "name": "Shirt",
+            "image_url": "u3",
+            "image_text": "Chest 90",
+        },
+    ]
+
+    results, outcomes = process_size_charts(items)
+
+    assert results == []
+    assert outcomes == ["ocr_failed", "ocr_failed", "ocr_failed"]
+    assert all(is_systemic_failure_outcome(o) for o in outcomes)
+
+
+def test_legitimate_no_chart_outcomes_are_not_systemic_failures():
+    assert is_systemic_failure_outcome("ocr_empty") is False
+    assert is_systemic_failure_outcome("no_digits") is False
+    assert is_systemic_failure_outcome("ocr_failed") is True
+    assert is_systemic_failure_outcome("llm_error") is True
+    assert is_systemic_failure_outcome("llm_not_clothing") is False
+    assert is_systemic_failure_outcome("ok") is False
+
+
+def test_process_size_charts_mixed_outcomes(monkeypatch):
     def _parse(raw_text, item_name="", model=None):
         if item_name == "Phone Case":
             return {"is_clothing": False, "gender": "", "sizes": []}, "llm_not_clothing"
@@ -221,9 +270,77 @@ def test_process_size_charts_does_not_raise_when_some_items_are_legitimately_dro
         },
     ]
 
-    # Mixed outcomes (one legitimate non-clothing drop, one LLM error) aren't a
-    # systemic failure and shouldn't raise.
-    assert process_size_charts(items) == []
+    results, outcomes = process_size_charts(items)
+
+    assert results == []
+    assert outcomes == ["llm_not_clothing", "llm_error"]
+
+
+def test_completion_uses_structured_response_format_not_json_object(monkeypatch):
+    """response_format must be the SizeChart model itself, not a generic
+    {"type": "json_object"} dict - the latter doesn't constrain the shape at all (no
+    schema enforcement, gender isn't restricted to the allowed set, etc.), which is
+    exactly the class of bug test_invalid_gender_rejects_item_without_raising and
+    friends are meant to catch, but only if this is wired correctly in the first place.
+    """
+    captured = {}
+
+    def _completion(**kwargs):
+        captured.update(kwargs)
+        message = SimpleNamespace(
+            content=json.dumps({"is_clothing": False, "gender": "None", "sizes": []})
+        )
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    monkeypatch.setattr("app.services.size_standardizer.completion", _completion)
+
+    parse_size_chart("Bust 85 Size M", item_name="Dress")
+
+    from app.services.size_standardizer import SizeChart
+
+    assert captured["response_format"] is SizeChart
+
+
+def test_llm_not_clothing_is_dropped_even_when_sizes_are_present(monkeypatch):
+    """is_clothing=false must win over a populated sizes list - the LLM occasionally
+    returns both (e.g. it filled sizes in before/despite deciding not-clothing), and
+    the item must still be rejected rather than silently accepted because sizes was
+    non-empty.
+    """
+    monkeypatch.setattr(
+        "app.services.size_standardizer.completion",
+        _fake_completion(
+            {
+                "is_clothing": False,
+                "gender": "None",
+                "sizes": [{"size": "M", "bust": 85}],
+            }
+        ),
+    )
+
+    result, outcome = parse_size_chart("Bust 85 Size M", item_name="Phone Case")
+
+    assert outcome == "llm_not_clothing"
+    assert result == {"is_clothing": False, "gender": "", "sizes": []}
+
+
+def test_not_clothing_returns_a_fresh_object_each_call():
+    """_not_clothing() must build a new dict (and a new "sizes" list) every call - if
+    it goes back to returning dict(SOME_MODULE_CONSTANT), the copy is shallow and every
+    call still shares the same "sizes" list, so mutating one caller's result corrupts
+    every other item that was ever rejected as not-clothing in the same run.
+    """
+    from app.services.size_standardizer import _not_clothing
+
+    first = _not_clothing()
+    second = _not_clothing()
+
+    assert first is not second
+    assert first["sizes"] is not second["sizes"]
+
+    first["sizes"].append("leaked")
+
+    assert second["sizes"] == []
 
 
 def test_standard_label_boundaries_have_no_gaps():

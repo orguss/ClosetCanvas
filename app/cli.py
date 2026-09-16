@@ -46,9 +46,6 @@ def main(
             help="Where to append results, as JSON-lines (appended incrementally after each batch)"
         ),
     ] = DEFAULT_OUTPUT_PATH,
-    token: Annotated[
-        str, typer.Option(help="Hugging Face token (defaults to HF_TOKEN)")
-    ] = HF_TOKEN,
     overwrite: Annotated[
         bool,
         typer.Option(
@@ -78,7 +75,7 @@ def main(
             repo_id=params.repo_id,
             filename=params.filename,
             output=output,
-            token=token,
+            token=HF_TOKEN,
             parser_model=params.model,
             overwrite=overwrite,
             progress_callback=on_progress,

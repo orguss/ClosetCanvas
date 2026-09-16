@@ -38,7 +38,7 @@ docker-compose.yml
 For each dataset item, in batches:
 
 1. **OCR** (`app/services/dataset.py` + `app/services/ocr.py`) — grabs the item's last/highest-res image and runs PaddleOCR on it to get raw text.
-2. **Standardize** (`app/services/size_standardizer.py`) — sends the raw OCR text to an LLM, which returns a fixed-shape JSON size chart (`size`, `bust`, `waist`, `hip`, `shoulder`, `sleeve_length`, `length`, all measurements normalized to centimeters). The size label itself is re-derived from the bust measurement against a standard reference table, so a mislabeled or missing size in the source image gets corrected. Items with no extractable size data are dropped.
+2. **Standardize** (`app/services/size_standardizer.py`) — sends the raw OCR text to an LLM, which returns a fixed-shape JSON size chart (`size`, `bust`, `waist`, `hip`, `shoulder`, `sleeve_length`, `length`, all measurements normalized to centimeters). The size label itself is re-derived from the bust measurement against a project-defined table (loosely inspired by EN 13402-3's bust girth grouping, not a cited standard), so a mislabeled or missing size in the source image gets corrected. Items with no extractable size data are dropped.
 3. **Batch + append** (`app/services/pipeline.py`) — processes items in configurable batch sizes; while one batch is being standardized by the LLM (slow), the next batch's OCR (also slow) runs concurrently. Each batch's results are appended to the output file as JSON-lines as soon as they're ready, rather than overwriting it, unless you explicitly ask for a clean start.
 
 ## Prerequisites
@@ -93,7 +93,6 @@ This downloads the dataset, processes items in batches of 10, and appends the re
 | `--repo-id` | `orguss/cc_data` | Hugging Face dataset repo id |
 | `--filename` | `cc_sample_data.json` | Dataset file within the repo |
 | `--output` | `results/processed_sizes.jsonl` | Where to append the result (JSON-lines) |
-| `--token` | `$HF_TOKEN` | Hugging Face token (required) |
 | `--parser-model` | `$SIZE_PARSER_MODEL` or `ollama/qwen2.5:7b` | Any litellm model string, e.g. `ollama/qwen2.5:7b`, `gemini/gemini-1.5-flash`, `gpt-4o-mini` |
 | `--overwrite` | off | Discard any existing `--output` file instead of appending to it |
 
@@ -155,7 +154,7 @@ ollama pull qwen2.5:7b
 Notes:
 - **Ollama on the host**: `docker-compose.yml` sets `OLLAMA_API_BASE=http://host.docker.internal:11434` and adds the `host-gateway` mapping so a containerized app can reach an Ollama instance running on your machine. If you're using a hosted model instead (Gemini/OpenAI), just set the matching API key in `.env` and point `SIZE_PARSER_MODEL` at it — you can ignore the Ollama settings.
 - **Model weights**: PaddleOCR downloads its model weights on first use into `~/.paddlex`. The compose file mounts a named volume (`paddlex-models`) at that path so weights persist across container restarts instead of re-downloading every time.
-- **Dataset cache**: the downloaded HF dataset file is similarly persisted via the `hf-cache` volume (`~/.cache/huggingface`), so it isn't re-fetched (and `HF_TOKEN` isn't needed again) on every container recreate.
+- **Dataset cache**: the downloaded HF dataset file is similarly persisted via the `hf-cache` volume (`~/.cache/huggingface`), so it isn't re-fetched on every container recreate. `HF_TOKEN` is still required at startup regardless — the app validates it's set before it does anything, whether or not the dataset needs fetching.
 - **Podman**: Podman builds OCI-format images by default and silently ignores the Dockerfile's `HEALTHCHECK`. `docker-compose.yml` also declares an equivalent `healthcheck:` block so the health check still runs under Podman, not just Docker Buildx.
 
 ## Configuration reference
@@ -173,10 +172,21 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 ## Testing
 
 ```bash
-uv run python -m pytest tests/ -q -m "not integration"
+uv run test
 ```
 
-Drop the `-m "not integration"` filter to also run the one integration test, which performs a real OCR call against a sample image URL (no LLM/dataset network dependency beyond that). CI always excludes it, since it's slower and depends on an external image URL staying available.
+Shorthand for `uv run python -m pytest tests/ -q -m "not integration"` (defined in `[project.scripts]` in `pyproject.toml`, backed by `app/scripts.py`).
+
+Run `uv run test-all` to also include the one integration test, which performs a real OCR call against a sample image URL (no LLM/dataset network dependency beyond that). CI always excludes it, since it's slower and depends on an external image URL staying available. Either shortcut forwards extra args to pytest, e.g. `uv run test -k size_standardizer -v`.
+
+## Shortcuts
+
+| Command | Runs |
+|---|---|
+| `uv run test` | `pytest -q -m "not integration"` |
+| `uv run test-all` | `pytest -q` (includes the integration test) |
+| `uv run lint` | `ruff check .` |
+| `uv run format` | `ruff format .` |
 
 ## Commit messages
 

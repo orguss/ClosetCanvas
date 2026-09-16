@@ -1,9 +1,16 @@
+import os
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# tests/conftest.py sets APP_ENV_FILE="" so the test process never reads the
+# developer's real .env (e.g. its own HF_TOKEN or SIZE_PARSER_MODEL) - only actual
+# process environment variables, which conftest sets explicitly for tests.
+_ENV_FILE = os.getenv("APP_ENV_FILE", ".env") or None
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=_ENV_FILE, extra="ignore")
 
     hf_token: str = Field(min_length=1, alias="HF_TOKEN")
     dataset_repo_id: str = Field(default="orguss/cc_data", alias="DATASET_REPO_ID")

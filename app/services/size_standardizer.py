@@ -58,11 +58,12 @@ class SizeChart(BaseModel):
 
 
 # Standard label for each adult (Men/Women/Unisex/None) bust measurement, in centimeters.
-# Interval widths (4cm up to ~104cm, 6cm above) follow EN 13402-3's chest/bust girth
-# grouping; EN 13402-3 does not itself define letter codes for these intervals, so the
-# XS-5XL labels below are a project convention, not a cited standard. Boundaries are
-# contiguous (no gaps) so every bust value maps to exactly one label; children/toddlers
-# are handled separately since neither EN 13402-3 nor this table apply to their sizing.
+# Interval widths are loosely inspired by EN 13402-3's chest/bust girth grouping (5cm up
+# to 97.5cm, a 7cm step to 104.5cm, then 6cm above) rather than reproducing it exactly;
+# EN 13402-3 does not itself define letter codes for these intervals, so the XS-5XL
+# labels below are a project convention, not a cited standard. Boundaries are contiguous
+# (no gaps) so every bust value maps to exactly one label; children/toddlers are handled
+# separately since neither EN 13402-3 nor this table apply to their sizing.
 _ADULT_BUST_SIZE_TABLE = [
     (82.5, "XS"),
     (87.5, "S"),
@@ -200,34 +201,56 @@ def parse_size_chart(
     return {"is_clothing": True, "gender": chart.gender, "sizes": normalized}, "ok"
 
 
-# Outcomes reached only when the item never made it to the LLM call at all - not a
-# real "the LLM failed on this item" signal, so they don't count when deciding whether
-# every attempted item errored out.
-_NOT_SENT_TO_LLM_OUTCOMES = {"ocr_failed", "ocr_empty", "no_digits"}
+# Outcomes reached without the item ever really being attempted - an empty/missing
+# OCR result or no digits found in it. These are excluded entirely from the run-wide
+# systemic-failure check below: they're neither a success nor a failure of OCR/LLM
+# infrastructure, just an item with nothing to work with.
+_EXCLUDED_FROM_FAILURE_CHECK = {"ocr_empty", "no_digits"}
+
+# Outcomes that indicate the OCR engine or LLM itself is broken, as opposed to an
+# item legitimately having no size chart (llm_not_clothing, llm_no_sizes,
+# llm_invalid_json) or succeeding (ok).
+_FAILURE_OUTCOMES = {"ocr_failed", "llm_error"}
 
 
-def process_size_charts(items: list, model: str = DEFAULT_MODEL) -> list:
+def is_systemic_failure_outcome(outcome: str) -> bool:
+    """True if `outcome` indicates OCR/LLM infrastructure failure on this item, as
+    opposed to a legitimate "no chart" result, a success, or an excluded outcome.
+
+    Used to decide, once per run across every batch (see run_pipeline), whether
+    every attempted item failed systemically and the whole run should raise -
+    not whether any single batch's items all failed.
+    """
+    return outcome in _FAILURE_OUTCOMES
+
+
+def is_excluded_from_failure_check(outcome: str) -> bool:
+    """True if `outcome` means the item was never really attempted and shouldn't
+    count either way toward the run-wide systemic-failure check."""
+    return outcome in _EXCLUDED_FROM_FAILURE_CHECK
+
+
+def process_size_charts(items: list, model: str = DEFAULT_MODEL) -> tuple[list, list]:
     """Run parse_size_chart over a list of dataset.process_items() output items.
 
     Items that aren't clothing, or have no extractable size information, are dropped
-    entirely; parse_size_chart logs the reason for every drop at INFO/WARNING.
+    from the returned results entirely; parse_size_chart logs the reason for every
+    drop at INFO/WARNING.
 
-    Raises RuntimeError if every item that reached the LLM failed with llm_error -
-    that's a systemic problem (LLM unreachable/misconfigured), not individual items
-    legitimately having no size chart, and should fail the job instead of silently
-    returning zero results as "done".
+    Returns (results, outcomes) - `outcomes` has one entry per input item, in order,
+    so callers processing multiple batches can accumulate outcomes across the whole
+    run and decide once, at the end, whether every item failed systemically (see
+    is_systemic_failure_outcome). This function itself never raises for that; a
+    single batch failing every item doesn't mean the run should fail if other
+    batches succeeded.
     """
     results = []
-    sent_to_llm = 0
-    llm_errors = 0
+    outcomes = []
     for item in items:
         parsed, outcome = parse_size_chart(
             item.get("image_text", ""), item_name=item.get("name", ""), model=model
         )
-        if outcome not in _NOT_SENT_TO_LLM_OUTCOMES:
-            sent_to_llm += 1
-            if outcome == "llm_error":
-                llm_errors += 1
+        outcomes.append(outcome)
         if not parsed["is_clothing"] or not parsed["sizes"]:
             continue
         results.append(
@@ -240,10 +263,4 @@ def process_size_charts(items: list, model: str = DEFAULT_MODEL) -> list:
             }
         )
 
-    if sent_to_llm > 0 and llm_errors == sent_to_llm:
-        raise RuntimeError(
-            f"All {llm_errors} item(s) sent to the LLM failed with llm_error - "
-            "check LLM connectivity/configuration (model=%r)" % model
-        )
-
-    return results
+    return results, outcomes

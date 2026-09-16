@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# libgl1/libglib2.0 are required by opencv-python-headless/paddleocr at runtime;
+# libgl1/libglib2.0 are required by opencv-contrib-python (pulled in by paddlex)/paddleocr at runtime;
 # libgomp1 is required by paddlepaddle (normally vendored by torch, which we don't install)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1 \

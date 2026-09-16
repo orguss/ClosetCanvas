@@ -13,8 +13,9 @@ it and creates a GitHub Release whose notes are that version's section below.
   runs PaddleOCR on each item's last/highest-res image, and uses an LLM (via litellm - Ollama,
   Gemini, OpenAI, etc.) to standardize the raw OCR text into a structured JSON size chart
   (`size`, `bust`, `waist`, `hip`, `shoulder`, `sleeve_length`, `length`, all in centimeters).
-- Size labels are re-derived from the bust measurement against a standard reference table,
-  correcting mislabeled or missing sizes in the source image.
+- Size labels are re-derived from the bust measurement against a project-defined table
+  (loosely inspired by EN 13402-3's bust girth grouping, not a cited standard), correcting
+  mislabeled or missing sizes in the source image.
 - Product classification: uses the item's name to decide whether it's actually clothing with
   a real size chart, dropping non-clothing items (accessories, props, etc.) instead of
   hallucinating a chart for them; OCR text with no digits at all is rejected before ever
