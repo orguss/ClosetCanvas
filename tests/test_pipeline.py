@@ -1,4 +1,3 @@
-import concurrent.futures
 import json
 
 import pytest
@@ -161,31 +160,30 @@ def test_run_does_not_fail_when_only_some_batches_fail_systemically(
     assert len(results) == 4
 
 
-def test_output_is_written_incrementally_not_only_at_the_end(stub_dataset, tmp_path):
-    """Guards against saving being collapsed into one write after the whole run
-    finishes: each batch's results must already be on disk by the time that batch's
-    progress_callback fires, not just once the final batch completes.
-    """
+def test_output_is_written_incrementally_not_only_at_the_end(
+    stub_dataset, monkeypatch, tmp_path
+):
     output = tmp_path / "out.jsonl"
-    line_counts_during_run = []
+    lines_on_disk_at_each_ocr = []
 
-    def on_progress(batch, total):
-        lines = (
-            output.read_text(encoding="utf-8").splitlines() if output.exists() else []
+    def _process_items(items):
+        lines_on_disk_at_each_ocr.append(
+            len(output.read_text(encoding="utf-8").splitlines())
+            if output.exists()
+            else 0
         )
-        line_counts_during_run.append(len(lines))
+        return [
+            {"parent_asin": item["parent_asin"], "image_text": "Bust 85"}
+            for item in items
+        ]
 
-    run_pipeline(
-        total_items=5,
-        batch_size=2,
-        output=str(output),
-        progress_callback=on_progress,
-    )
+    monkeypatch.setattr("app.services.pipeline.process_items", _process_items)
 
-    # 5 items in batches of 2 -> batches of size 2, 2, 1; each batch's lines must be
-    # on disk by its own callback, so the running count grows batch by batch instead
-    # of jumping from 0 straight to 5 on the last callback.
-    assert line_counts_during_run == [2, 4, 5]
+    run_pipeline(total_items=5, batch_size=2, output=str(output))
+
+    # Batch N is saved after batch N+1's OCR, so batch 3's OCR is the first to see
+    # batch 1's two lines.
+    assert lines_on_disk_at_each_ocr == [0, 0, 2]
 
 
 def test_total_batches_reflects_actual_dataset_size_not_requested_total(
@@ -206,36 +204,6 @@ def test_total_batches_reflects_actual_dataset_size_not_requested_total(
     )
 
     assert calls == [(1, 3), (2, 3), (3, 3)]
-
-
-def test_size_standardization_runs_on_a_single_background_worker(
-    stub_dataset, monkeypatch
-):
-    """PaddleOCR (used by the real process_items, not this stub) is not thread-safe,
-    so size-standardization batches must run on exactly one background worker - a
-    higher worker count would let multiple batches' LLM calls overlap, which is
-    harmless on its own, but signals the single-worker invariant the OCR side
-    depends on has been lost.
-    """
-    captured_kwargs = {}
-
-    class _CapturingExecutor(concurrent.futures.ThreadPoolExecutor):
-        def __init__(self, *args, **kwargs):
-            captured_kwargs.update(kwargs)
-            captured_kwargs["args"] = args
-            super().__init__(*args, **kwargs)
-
-    monkeypatch.setattr(
-        "app.services.pipeline.concurrent.futures.ThreadPoolExecutor",
-        _CapturingExecutor,
-    )
-
-    run_pipeline(total_items=5, batch_size=2, output=None)
-
-    max_workers = captured_kwargs.get("max_workers")
-    if max_workers is None and captured_kwargs.get("args"):
-        max_workers = captured_kwargs["args"][0]
-    assert max_workers == 1
 
 
 def test_progress_callback_fires_once_per_batch_in_order(stub_dataset):

@@ -1,8 +1,9 @@
+import threading
 import time
 
 from fastapi.testclient import TestClient
 
-from app.jobs import JobManager
+from app.jobs import JobManager, job_manager
 
 
 def _client(monkeypatch):
@@ -155,3 +156,27 @@ def test_job_manager_marks_job_failed_when_runner_raises():
 
     assert job.status == "failed"
     assert job.error == "boom"
+
+
+def test_app_job_manager_runs_one_job_at_a_time():
+    started = {"a": threading.Event(), "b": threading.Event()}
+    release_a = threading.Event()
+
+    def _runner(job):
+        name = job.params["name"]
+        started[name].set()
+        if name == "a":
+            release_a.wait(timeout=5)
+        return []
+
+    job_manager.register("one-at-a-time", _runner)
+
+    job_manager.submit("one-at-a-time", {"name": "a"})
+    assert started["a"].wait(timeout=5)
+    job_b = job_manager.submit("one-at-a-time", {"name": "b"})
+    try:
+        assert not started["b"].wait(timeout=0.5)
+        assert job_b.status == "queued"
+    finally:
+        release_a.set()
+    assert started["b"].wait(timeout=5)
