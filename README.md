@@ -172,21 +172,10 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 ## Testing
 
 ```bash
-uv run test
+uv run python -m pytest tests/ -q -m "not integration"
 ```
 
-Shorthand for `uv run python -m pytest tests/ -q -m "not integration"` (defined in `[project.scripts]` in `pyproject.toml`, backed by `app/scripts.py`).
-
-Run `uv run test-all` to also include the one integration test, which performs a real OCR call against a sample image URL (no LLM/dataset network dependency beyond that). CI always excludes it, since it's slower and depends on an external image URL staying available. Either shortcut forwards extra args to pytest, e.g. `uv run test -k size_standardizer -v`.
-
-## Shortcuts
-
-| Command | Runs |
-|---|---|
-| `uv run test` | `pytest -q -m "not integration"` |
-| `uv run test-all` | `pytest -q` (includes the integration test) |
-| `uv run lint` | `ruff check .` |
-| `uv run format` | `ruff format .` |
+Drop the `-m "not integration"` filter to also run the one integration test, which performs a real OCR call against a sample image URL (no LLM/dataset network dependency beyond that). CI always excludes it, since it's slower and depends on an external image URL staying available.
 
 ## Commit messages
 

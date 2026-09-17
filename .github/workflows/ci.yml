@@ -60,7 +60,7 @@ jobs:
         run: uv sync --locked
 
       - name: Run unit tests
-        run: uv run --no-sync test
+        run: uv run --no-sync python -m pytest -q -m "not integration"
 
   docker:
     needs: [lint, test]
