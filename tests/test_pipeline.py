@@ -94,11 +94,6 @@ def test_reruns_append_onto_existing_output(stub_dataset, tmp_path):
 
 
 def test_batch_error_propagates_out_of_run_pipeline(stub_dataset, monkeypatch):
-    """An exception raised out of process_size_charts itself (e.g. an unexpected bug)
-    must surface out of run_pipeline so the caller (JobManager) marks the job failed,
-    instead of run_pipeline silently returning partial/empty results as success.
-    """
-
     def _process_size_charts(ocr_results, model):
         raise RuntimeError("boom")
 
@@ -113,12 +108,6 @@ def test_batch_error_propagates_out_of_run_pipeline(stub_dataset, monkeypatch):
 def test_run_fails_when_every_item_fails_systemically_across_batches(
     stub_dataset, monkeypatch
 ):
-    """The systemic-failure decision must be made once per run, across every batch -
-    not per batch. A single item raising llm_error should not fail the run just
-    because batch_size happens to be small enough to put that item alone in its
-    own batch; only every item across the whole run failing should.
-    """
-
     def _process_size_charts(ocr_results, model):
         return [], ["llm_error" for _ in ocr_results]
 
@@ -189,11 +178,6 @@ def test_output_is_written_incrementally_not_only_at_the_end(
 def test_total_batches_reflects_actual_dataset_size_not_requested_total(
     stub_dataset, tmp_path
 ):
-    """The dataset stub only has 5 items; total_items is a request ceiling, not a
-    guarantee of how many items exist. total_batches must be computed from how many
-    items were actually loaded, not from the (possibly much larger) total_items asked
-    for - otherwise progress reporting (and total_batches-dependent logic) is wrong.
-    """
     calls = []
 
     run_pipeline(

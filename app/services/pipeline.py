@@ -28,12 +28,9 @@ ProgressCallback = Callable[[int, int], None]
 
 
 def _append_results(output: str, new_results: list) -> None:
-    """Append new_results to `output` as one JSON object per line.
-
-    Appending (rather than re-reading and rewriting the whole file) makes each
-    batch's save O(batch size) instead of O(total results so far), and a crash
-    mid-write can only truncate the last unflushed line, never destroy
-    previously saved runs.
+    """Append new_results to `output` as one JSON object per line. A crash mid-write
+    can lose unflushed rows or leave a partial last line; rows already on disk are
+    never rewritten.
     """
     os.makedirs(os.path.dirname(output) or ".", exist_ok=True)
     with open(output, "a", encoding="utf-8") as f:
@@ -55,9 +52,9 @@ def run_pipeline(
     """Download up to `total_items` dataset items in batches of `batch_size`, run OCR on
     each batch's images, standardize the size charts, drop items with no usable size
     data, and (unless `output` is None) append each batch's results to `output` (as
-    JSON-lines) as soon as its size standardization finishes - not just at the very end -
-    so progress isn't lost. If given, `progress_callback(batch_num, total_batches)` is
-    called after each batch finishes.
+    JSON-lines) as soon as its size standardization finishes, so progress isn't lost.
+    If given, `progress_callback(batch_num, total_batches)` is called after each batch
+    finishes.
     """
     if batch_size < 1:
         raise ValueError(f"batch_size must be >= 1, got {batch_size}")
@@ -102,12 +99,9 @@ def run_pipeline(
         if progress_callback:
             progress_callback(batch_num, total_batches)
 
-    # OCR runs on the main thread batch by batch; each batch's size standardization
-    # (the LLM call) is handed off to a background thread so it runs while the next
-    # batch's OCR is already underway. Keeping only the *previous* batch's future (and
-    # draining it before submitting the next) - rather than collecting every future and
-    # draining them all at the end - is what makes the OCR/LLM overlap real and the
-    # saves actually incremental instead of one big save after the whole run finishes.
+    # OCR runs on this thread; each batch's LLM step runs on parser_pool while the next
+    # batch's OCR runs. The previous batch's future is drained before the next submit,
+    # so each batch is saved as soon as the following batch's OCR finishes.
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as parser_pool:
         previous_batch = None  # (batch_num, future)
 

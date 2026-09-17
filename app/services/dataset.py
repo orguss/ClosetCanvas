@@ -53,11 +53,7 @@ def extract_text_from_url(image_url: str | None) -> str | None:
 
 
 def process_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Run OCR on the last image of each dataset item.
-
-    No progress bar here - this runs inside a background job, not a terminal; the CLI
-    reports progress at the batch level (see pipeline.py) instead.
-    """
+    """Run OCR on the last image of each dataset item."""
     results = []
     for item in items:
         image_url = get_last_image_url(item)

@@ -108,11 +108,6 @@ def test_invalid_params_rejected_with_422(monkeypatch):
 
 
 def test_api_job_never_writes_to_disk(monkeypatch):
-    """An API-triggered job's results are fetched via GET /jobs/{id}/results, not a
-    file - it must always pass output=None to run_pipeline, regardless of
-    DEFAULT_OUTPUT_PATH, so concurrent jobs (or a job and a CLI run) can't clobber
-    each other's output file.
-    """
     fresh_manager = JobManager()
     monkeypatch.setattr("app.api.routes.job_manager", fresh_manager)
 
@@ -138,11 +133,6 @@ def test_api_job_never_writes_to_disk(monkeypatch):
 
 
 def test_job_manager_marks_job_failed_when_runner_raises():
-    """If JobManager's own try/except around running the job is ever removed, the
-    exception escapes into the background executor and is silently swallowed there
-    (nothing calls .result() on that future) - the job would stay "running" forever
-    instead of surfacing as "failed" with an error message.
-    """
     manager = JobManager()
     manager.register(
         "boom-job", lambda job: (_ for _ in ()).throw(RuntimeError("boom"))

@@ -65,10 +65,6 @@ class DatasetTests(unittest.TestCase):
 
 class OcrInitFailureTests(unittest.TestCase):
     def test_engine_construction_failure_propagates(self):
-        """A broken native dependency (e.g. missing libgomp.so.1, or a PaddlePaddle
-        version that raises on every inference) must fail the job loudly instead of
-        being swallowed and reported as an empty OCR result for every item.
-        """
         import app.services.ocr as ocr_module
 
         ocr_module._get_ocr.cache_clear()

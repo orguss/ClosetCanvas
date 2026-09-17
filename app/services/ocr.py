@@ -20,12 +20,8 @@ def extract_text_from_image(image) -> str | None:
     """Run PaddleOCR against an image path, URL, or numpy array and return the
     recognized text joined into a single string, or '' if none was found.
 
-    Returns None (distinct from '') if OCR itself raised - a broken native
-    dependency or corrupt image, not just an image with no text on it - so callers
-    can tell "OCR failed" apart from "OCR ran and found nothing". Engine
-    *construction* failures (e.g. a missing native library) are not caught here:
-    they propagate so the caller/job fails loudly instead of returning empty
-    results for every item.
+    Returns None when OCR on the image raises. Engine construction errors propagate, so a
+    broken OCR install fails the job.
     """
     ocr = _get_ocr()
     try:

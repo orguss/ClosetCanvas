@@ -3,9 +3,7 @@ import os
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# tests/conftest.py sets APP_ENV_FILE="" so the test process never reads the
-# developer's real .env (e.g. its own HF_TOKEN or SIZE_PARSER_MODEL) - only actual
-# process environment variables, which conftest sets explicitly for tests.
+# APP_ENV_FILE="" turns off .env loading; tests/conftest.py sets it.
 _ENV_FILE = os.getenv("APP_ENV_FILE", ".env") or None
 
 
