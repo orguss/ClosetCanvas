@@ -6,6 +6,8 @@ from paddleocr import PaddleOCR
 logger = logging.getLogger(__name__)
 
 
+# PaddleOCR is an optical character recognition library for extracting text from images.
+# It supports multilingual text detection and recognition using deep learning models.
 @lru_cache(maxsize=1)
 def _get_ocr() -> PaddleOCR:
     return PaddleOCR(

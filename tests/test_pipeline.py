@@ -95,13 +95,13 @@ def test_reruns_append_onto_existing_output(stub_dataset, tmp_path):
 
 def test_batch_error_propagates_out_of_run_pipeline(stub_dataset, monkeypatch):
     def _process_size_charts(ocr_results, model):
-        raise RuntimeError("boom")
+        raise RuntimeError("Unexpected size-chart processing failure")
 
     monkeypatch.setattr(
         "app.services.pipeline.process_size_charts", _process_size_charts
     )
 
-    with pytest.raises(RuntimeError, match="boom"):
+    with pytest.raises(RuntimeError, match="Unexpected size-chart processing failure"):
         run_pipeline(total_items=5, batch_size=2, output=None)
 
 
