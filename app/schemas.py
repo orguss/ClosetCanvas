@@ -1,3 +1,5 @@
+"""Define validated request parameters shared by the API and CLI pipeline entry points."""
+
 from pydantic import BaseModel, Field
 
 from app.config import settings

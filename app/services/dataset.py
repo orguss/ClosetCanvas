@@ -1,3 +1,5 @@
+"""Download dataset records and prepare their product images for OCR."""
+
 import json
 from pathlib import Path
 from typing import Any

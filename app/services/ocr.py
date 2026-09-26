@@ -1,3 +1,5 @@
+"""Run the shared PaddleOCR engine that converts product images into text."""
+
 import logging
 from functools import lru_cache
 

@@ -1,3 +1,5 @@
+"""Parse OCR text into validated clothing charts and project-standardized sizes."""
+
 import logging
 from typing import Literal
 

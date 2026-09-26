@@ -1,3 +1,5 @@
+"""Expose the batch size-extraction pipeline through a Typer command-line interface."""
+
 import logging
 from typing import Annotated
 

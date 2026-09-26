@@ -1,3 +1,5 @@
+"""Load environment-backed settings and publish pipeline configuration defaults."""
+
 import os
 
 from pydantic import Field

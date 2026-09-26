@@ -1,3 +1,5 @@
+"""Manage in-memory background jobs used by the API pipeline entry point."""
+
 import concurrent.futures
 import logging
 import threading

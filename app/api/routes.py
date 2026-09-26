@@ -1,3 +1,5 @@
+"""Provide health and job endpoints that submit and expose pipeline work."""
+
 from fastapi import APIRouter, HTTPException
 
 from app.config import HF_TOKEN

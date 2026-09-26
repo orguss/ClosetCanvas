@@ -1,3 +1,5 @@
+"""Create the FastAPI application and attach the HTTP route layer."""
+
 import logging
 
 from fastapi import FastAPI

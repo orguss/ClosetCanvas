@@ -1,3 +1,5 @@
+"""Orchestrate dataset loading, batched OCR, size parsing, and incremental output."""
+
 import concurrent.futures
 import json
 import logging
