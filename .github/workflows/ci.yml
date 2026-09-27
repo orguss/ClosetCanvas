@@ -12,16 +12,23 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    # Naming any scope sets the rest to none: contents stays for checkout,
+    # pull-requests is for the title lookup.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       # Squash merges make the PR title the commit subject on main, so the
       # title is the string the Conventional Commits standard applies to.
-      # The title goes through env: interpolating it into run: would let
-      # anyone opening a PR inject shell.
+      # Read live: the event payload is frozen at trigger time, so a re-run
+      # after a retitle would still see the old title.
       - name: Check PR title follows Conventional Commits
         if: github.event_name == 'pull_request'
         env:
-          TITLE: ${{ github.event.pull_request.title }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          TITLE=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json title --jq .title)
           if ! printf '%s\n' "$TITLE" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([A-Za-z0-9._/-]+\))?!?: .+'; then
             echo "::error::PR title must follow Conventional Commits, e.g. 'feat(ocr): add batching'. Got: $TITLE"
             exit 1
@@ -53,7 +60,7 @@ jobs:
         run: uv sync --locked
 
       - name: Run unit tests
-        run: uv run --no-sync python -m pytest -q
+        run: uv run --no-sync python -m pytest -q -m "not integration"
 
   docker:
     needs: [lint, test]

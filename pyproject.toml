@@ -6,6 +6,15 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]>=0.139.0",
+    "huggingface-hub>=1.28.0",
+    "paddleocr>=3.0",
+    # <3.3: the oneDNN PIR path raises NotImplementedError on every inference in 3.3.x.
+    # Lift the cap once https://github.com/PaddlePaddle/Paddle/issues/77340 is fixed.
+    "paddlepaddle>=3.2.2,<3.3",
+    "litellm>=1.100.0",
+    "pydantic-settings>=2.0",
+    "tqdm>=4.66",
+    "typer>=0.15",
 ]
 
 [dependency-groups]
@@ -15,9 +24,19 @@ dev = [
     "ruff>=0.16.6",
 ]
 
+[tool.pytest.ini_options]
+markers = [
+    "integration: real OCR/LLM calls against network resources (slow, excluded by default in CI)",
+]
+
 [tool.ruff]
 line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "C4", "RET", "ARG"]
 ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test doubles intentionally match the real function's signature; unused params there
+# (fixtures used only for their side effects, **kwargs sinks, unused mock args) aren't bugs.
+"tests/*" = ["ARG001", "ARG005"]

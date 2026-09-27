@@ -1,17 +1,8 @@
-from fastapi import FastAPI
+from app.main import app  # ASGI entrypoint: `fastapi run main.py` / `uvicorn main:app`
 
-app = FastAPI()
-
-
-@app.get("/health")
-async def health():
-    return "chilling"
-
-
-@app.get("/")
-async def main():
-    print("Hello from closetcanvas!")
-
+__all__ = ["app"]
 
 if __name__ == "__main__":
-    main()
+    from app.cli import cli
+
+    cli()

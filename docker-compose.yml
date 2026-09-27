@@ -1,0 +1,34 @@
+services:
+  closetcanvas:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      # If SIZE_PARSER_MODEL is an ollama/* model, point it at Ollama running on the
+      # Docker host (Ollama itself is not containerized here). The default itself lives
+      # in app/config.py (SIZE_PARSER_MODEL) - override it in .env, not here, so the CLI
+      # and this compose file always agree on what "default model" means.
+      - OLLAMA_API_BASE=${OLLAMA_API_BASE:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Persist downloaded PaddleOCR model weights across container recreations.
+      - paddlex-models:/root/.paddlex
+      # Persist the downloaded HF dataset file too, so it isn't re-downloaded every
+      # time the container is recreated.
+      - hf-cache:/root/.cache/huggingface
+    healthcheck:
+      # Duplicated from the Dockerfile HEALTHCHECK: Podman builds OCI-format images by
+      # default and silently ignores HEALTHCHECK baked into the image, so this is needed
+      # here too for anyone running Podman locally. --no-sync avoids re-syncing (and
+      # installing) the dev dependency group into the image's venv on every check.
+      test: ["CMD", "uv", "run", "--no-sync", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+
+volumes:
+  paddlex-models:
+  hf-cache:

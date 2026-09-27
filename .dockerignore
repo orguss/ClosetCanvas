@@ -8,6 +8,7 @@ __pycache__
 .claude
 .pre-commit-config.yaml
 tests
+scripts
 *.jsonl
 *.jsonl.gz
 *.csv
