@@ -39,7 +39,17 @@ def load_dataset_items(
     return data[start : start + limit] if limit is not None else data[start:]
 
 
+def get_first_image_url(item: dict[str, Any]) -> str | None:
+    images = item.get("images") or []
+    if not images:
+        return None
+    return (
+        images[0].get("hi_res") or images[0].get("large") or images[0].get("thumb")
+    )
+
+
 def get_last_image_url(item: dict[str, Any]) -> str | None:
+    """Backward-compatible helper for callers that explicitly need the last image."""
     images = item.get("images") or []
     if not images:
         return None
@@ -55,10 +65,10 @@ def extract_text_from_url(image_url: str | None) -> str | None:
 
 
 def process_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Run OCR on the last image of each dataset item."""
+    """Run OCR on the first image of each dataset item."""
     results = []
     for item in items:
-        image_url = get_last_image_url(item)
+        image_url = get_first_image_url(item)
         results.append(
             {
                 "parent_asin": item.get("parent_asin"),

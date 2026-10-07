@@ -37,7 +37,7 @@ docker-compose.yml
 
 For each dataset item, in batches:
 
-1. **OCR** (`app/services/dataset.py` + `app/services/ocr.py`) — grabs the item's last/highest-res image and runs PaddleOCR on it to get raw text.
+1. **OCR** (`app/services/dataset.py` + `app/services/ocr.py`) — grabs the item's first image (preferring its `hi_res`, then `large`, then `thumb` URL) and runs PaddleOCR on it to get raw text.
 2. **Standardize** (`app/services/size_standardizer.py`) — sends the raw OCR text to an LLM, which returns a fixed-shape JSON size chart (`size`, `bust`, `waist`, `hip`, `shoulder`, `sleeve_length`, `length`, all measurements normalized to centimeters). The size label itself is re-derived from the bust measurement against a project-defined table (loosely inspired by EN 13402-3's bust girth grouping, not a cited standard), so a mislabeled or missing size in the source image gets corrected. Items with no extractable size data are dropped.
 3. **Batch + append** (`app/services/pipeline.py`) — processes items in configurable batch sizes; while one batch is being standardized by the LLM (slow), the next batch's OCR (also slow) runs concurrently. Each batch's results are appended to the output file as JSON-lines as soon as they're ready, rather than overwriting it, unless you explicitly ask for a clean start.
 
@@ -97,6 +97,27 @@ This downloads the dataset, processes items in batches of 10, and appends the re
 | `--overwrite` | off | Discard any existing `--output` file instead of appending to it |
 
 Re-running the command appends new results onto the existing output file (no dedup by `parent_asin`), so you can build up the dataset incrementally across runs. Pass `--overwrite` to start clean.
+
+### Creating multimodal embeddings
+
+After size extraction, generate one normalized EmbeddingGemma 2 vector per product.
+The request combines the product image with the product metadata and every standardized
+size measurement. The original record is preserved and receives `embedding` and
+`embedding_dimensions` fields.
+
+The default API is the public Hugging Face Space
+[`misukisu/embeddinggemma-2-api`](https://huggingface.co/spaces/misukisu/embeddinggemma-2-api).
+Use a self-hosted compatible `/embed` endpoint with `--api-url` when needed:
+
+```bash
+uv run python scripts/create_embeddings.py \
+  --input results/processed_sizes.json \
+  --output results/processed_sizes_embeddings.json \
+  --dimensions 256
+```
+
+The input may also be JSONL (for example `processed_sizes.jsonl`). Supported vector
+dimensions are 128, 256, 512, and 768. The output is a JSON array.
 
 ### Via the FastAPI server
 

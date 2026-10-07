@@ -6,7 +6,12 @@ from unittest.mock import patch
 
 import pytest
 
-from app.services.dataset import get_last_image_url, load_dataset_items, process_items
+from app.services.dataset import (
+    get_first_image_url,
+    get_last_image_url,
+    load_dataset_items,
+    process_items,
+)
 from app.services.ocr import extract_text_from_image
 
 
@@ -27,6 +32,15 @@ class DatasetTests(unittest.TestCase):
 
     def test_get_last_image_url_returns_none_without_images(self):
         self.assertIsNone(get_last_image_url({}))
+
+    def test_get_first_image_url_uses_first_image(self):
+        item = {
+            "images": [
+                {"hi_res": "https://example.com/hires1.jpg"},
+                {"hi_res": "https://example.com/hires2.jpg"},
+            ]
+        }
+        self.assertEqual(get_first_image_url(item), "https://example.com/hires1.jpg")
 
     def test_process_items_uses_dataset_fields_and_ocr(self):
         items = [
