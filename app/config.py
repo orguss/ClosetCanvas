@@ -15,7 +15,8 @@ class Settings(BaseSettings):
     hf_token: str = Field(min_length=1, alias="HF_TOKEN")
     dataset_repo_id: str = Field(default="orguss/cc_data", alias="DATASET_REPO_ID")
     dataset_filename: str = Field(
-        default="cc_sample_data.json", alias="DATASET_FILENAME"
+        default="source/meta_Clothing_Shoes_and_Jewelry.parquet",
+        alias="DATASET_FILENAME",
     )
     pipeline_output_path: str = Field(
         default="results/processed_sizes.jsonl", alias="PIPELINE_OUTPUT_PATH"

@@ -13,6 +13,7 @@ dependencies = [
     # <3.3: the oneDNN PIR path raises NotImplementedError on every inference in 3.3.x.
     # Lift the cap once https://github.com/PaddlePaddle/Paddle/issues/77340 is fixed.
     "paddlepaddle>=3.2.2,<3.3",
+    "pyarrow>=18.0.0",
     "litellm>=1.100.0",
     "pydantic-settings>=2.0",
     "tqdm>=4.66",

@@ -5,8 +5,20 @@ from pathlib import Path
 from typing import Any
 
 from huggingface_hub import hf_hub_download
+from pyarrow import parquet
 
 from app.services.ocr import extract_text_from_image
+
+DATASET_COLUMNS = (
+    "main_category",
+    "title",
+    "features",
+    "description",
+    "images",
+    "categories",
+    "details",
+    "parent_asin",
+)
 
 
 def download_dataset_file(repo_id: str, filename: str, token: str | None = None) -> str:
@@ -21,7 +33,35 @@ def download_dataset_file(repo_id: str, filename: str, token: str | None = None)
 def load_dataset_items(
     file_path: str, start: int = 0, limit: int | None = None
 ) -> list[dict[str, Any]]:
-    data = json.loads(Path(file_path).read_text(encoding="utf-8"))
+    path = Path(file_path)
+    if path.suffix.lower() == ".parquet":
+        parquet_file = parquet.ParquetFile(path)
+        columns = [
+            column
+            for column in DATASET_COLUMNS
+            if column in parquet_file.schema_arrow.names
+        ]
+        end = None if limit is None else start + limit
+        records: list[dict[str, Any]] = []
+        row_offset = 0
+        batch_size = max(1024, (end or 1024) - start)
+        for batch in parquet_file.iter_batches(
+            batch_size=batch_size, columns=columns or None
+        ):
+            batch_records = batch.to_pylist()
+            batch_end = row_offset + len(batch_records)
+            if batch_end > start:
+                first = max(start - row_offset, 0)
+                last = len(batch_records) if end is None else min(
+                    end - row_offset, len(batch_records)
+                )
+                records.extend(batch_records[first:last])
+            row_offset = batch_end
+            if end is not None and row_offset >= end:
+                break
+        return records
+
+    data = json.loads(path.read_text(encoding="utf-8"))
 
     if isinstance(data, dict):
         if "items" in data and isinstance(data["items"], list):

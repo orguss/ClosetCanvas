@@ -88,6 +88,29 @@ class DatasetTests(unittest.TestCase):
                 ["A", "B"],
             )
 
+    def test_load_dataset_items_accepts_parquet_and_limits_rows(self):
+        import pyarrow as pa
+        from pyarrow import parquet
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dataset_path = Path(tmpdir) / "items.parquet"
+            parquet.write_table(
+                pa.table(
+                    {
+                        "title": ["A", "B", "C"],
+                        "parent_asin": ["1", "2", "3"],
+                    }
+                ),
+                dataset_path,
+            )
+
+            self.assertEqual(
+                [item["title"] for item in load_dataset_items(
+                    str(dataset_path), start=1, limit=1
+                )],
+                ["B"],
+            )
+
 
 class OcrInitFailureTests(unittest.TestCase):
     def test_engine_construction_failure_propagates(self):

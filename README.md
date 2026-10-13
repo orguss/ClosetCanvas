@@ -91,7 +91,7 @@ This downloads the dataset, processes items in batches of 10, and appends the re
 | `--total` | `20` | Total number of dataset items to process |
 | `--batch-size` | `10` | Items per batch (OCR and LLM standardization overlap across batches) |
 | `--repo-id` | `orguss/cc_data` | Hugging Face dataset repo id |
-| `--filename` | `cc_sample_data.json` | Dataset file within the repo |
+| `--filename` | `source/meta_Clothing_Shoes_and_Jewelry.parquet` | Dataset file within the repo |
 | `--output` | `results/processed_sizes.jsonl` | Where to append the result (JSON-lines) |
 | `--parser-model` | `$SIZE_PARSER_MODEL` or `ollama/qwen2.5:7b` | Any litellm model string, e.g. `ollama/qwen2.5:7b`, `gemini/gemini-1.5-flash`, `gpt-4o-mini` |
 | `--overwrite` | off | Discard any existing `--output` file instead of appending to it |
@@ -175,7 +175,7 @@ Body/param fields for `POST /jobs/size-extraction` (all optional):
 | `total` | `20` | Total items to process |
 | `batch_size` | `10` | Items per batch |
 | `repo_id` | `orguss/cc_data` | Hugging Face dataset repo id |
-| `filename` | `cc_sample_data.json` | Dataset file within the repo |
+| `filename` | `source/meta_Clothing_Shoes_and_Jewelry.parquet` | Dataset file within the repo |
 | `model` | `ollama/qwen2.5:7b` | litellm model string |
 | `embedding_dimensions` | `256` | EmbeddingGemma vector size |
 | `embedding_timeout` | `60` | Image/API timeout in seconds |
@@ -226,7 +226,7 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 |---|---|---|
 | `HF_TOKEN` | _(required)_ | Hugging Face token; app fails to start if missing or empty |
 | `DATASET_REPO_ID` | `orguss/cc_data` | Hugging Face dataset repo id |
-| `DATASET_FILENAME` | `cc_sample_data.json` | Dataset file within the repo |
+| `DATASET_FILENAME` | `source/meta_Clothing_Shoes_and_Jewelry.parquet` | Dataset file within the repo |
 | `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.jsonl` | Default output path (CLI only) |
 | `SIZE_PARSER_MODEL` | `ollama/qwen2.5:7b` | litellm model string used for size-chart standardization |
 | `EMBEDDING_API_URL` | public EmbeddingGemma endpoint | Compatible `/embed` endpoint |
