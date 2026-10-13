@@ -48,6 +48,14 @@ def get_first_image_url(item: dict[str, Any]) -> str | None:
     )
 
 
+def get_embedding_image_url(item: dict[str, Any]) -> str | None:
+    """Prefer the second image's high-resolution URL for embeddings."""
+    images = item.get("images") or []
+    if len(images) > 1 and images[1].get("hi_res"):
+        return images[1]["hi_res"]
+    return get_first_image_url(item)
+
+
 def get_last_image_url(item: dict[str, Any]) -> str | None:
     """Backward-compatible helper for callers that explicitly need the last image."""
     images = item.get("images") or []
@@ -72,8 +80,16 @@ def process_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         results.append(
             {
                 "parent_asin": item.get("parent_asin"),
+                "main_category": item.get("main_category"),
+                "title": item.get("title"),
                 "name": item.get("title"),
+                "features": item.get("features"),
+                "description": item.get("description"),
+                "images": item.get("images"),
+                "categories": item.get("categories"),
+                "details": item.get("details"),
                 "image_url": image_url,
+                "embedding_image_url": get_embedding_image_url(item),
                 "image_text": extract_text_from_url(image_url),
             }
         )

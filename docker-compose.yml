@@ -11,6 +11,8 @@ services:
       # in app/config.py (SIZE_PARSER_MODEL) - override it in .env, not here, so the CLI
       # and this compose file always agree on what "default model" means.
       - OLLAMA_API_BASE=${OLLAMA_API_BASE:-http://host.docker.internal:11434}
+      # Embeddings are generated through the compatible EmbeddingGemma /embed API.
+      - EMBEDDING_API_URL=${EMBEDDING_API_URL:-https://misukisu-embeddinggemma-2-api.hf.space/embed}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -19,6 +21,8 @@ services:
       # Persist the downloaded HF dataset file too, so it isn't re-downloaded every
       # time the container is recreated.
       - hf-cache:/root/.cache/huggingface
+      # Keep generated JSON/JSONL results on the host.
+      - ./results:/app/results
     healthcheck:
       # Duplicated from the Dockerfile HEALTHCHECK: Podman builds OCI-format images by
       # default and silently ignores HEALTHCHECK baked into the image, so this is needed

@@ -230,8 +230,18 @@ def process_size_charts(items: list, model: str = DEFAULT_MODEL) -> tuple[list, 
         results.append(
             {
                 "parent_asin": item.get("parent_asin"),
-                "name": item.get("name"),
+                "main_category": item.get("main_category"),
+                "title": item.get("title", item.get("name")),
+                "features": item.get("features"),
+                "description": item.get("description"),
+                "images": item.get("images"),
+                "categories": item.get("categories"),
+                "details": item.get("details"),
+                "name": item.get("name", item.get("title")),
                 "image_url": item.get("image_url"),
+                "embedding_image_url": item.get(
+                    "embedding_image_url", item.get("image_url")
+                ),
                 "gender": parsed["gender"],
                 "sizes": parsed["sizes"],
             }

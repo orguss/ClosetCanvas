@@ -3,19 +3,30 @@
 import base64
 import json
 import logging
-import os
 from collections.abc import Iterable
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from app.config import (
+    DEFAULT_EMBEDDING_API_URL,
+    DEFAULT_EMBEDDING_DIMENSIONS,
+    DEFAULT_EMBEDDING_TIMEOUT,
+)
+
 logger = logging.getLogger(__name__)
 
-DEFAULT_EMBEDDING_API_URL = os.getenv(
-    "EMBEDDING_API_URL",
-    "https://misukisu-embeddinggemma-2-api.hf.space/embed",
-)
 VALID_DIMENSIONS = frozenset({128, 256, 512, 768})
+EMBEDDING_FIELDS = (
+    "main_category",
+    "title",
+    "features",
+    "description",
+    "images",
+    "categories",
+    "details",
+    "parent_asin",
+)
 
 
 def _read_image(image_url: str, timeout: float) -> bytes:
@@ -28,12 +39,13 @@ def _read_image(image_url: str, timeout: float) -> bytes:
 
 
 def _metadata_text(item: dict[str, Any]) -> str:
-    """Serialize product metadata and standardized sizes into embedding text."""
+    """Serialize the selected product metadata and standardized sizes."""
     metadata = []
-    for key, value in item.items():
-        if key in {"image_url", "sizes", "embedding", "embedding_dimensions"}:
-            continue
+    for key in EMBEDDING_FIELDS:
+        value = item.get(key)
         if value is not None and value != "":
+            if isinstance(value, (dict, list)):
+                value = json.dumps(value, ensure_ascii=False, sort_keys=True)
             metadata.append(f"{key}: {value}")
 
     sizes = item.get("sizes") or []
@@ -54,8 +66,8 @@ def _metadata_text(item: dict[str, Any]) -> str:
 def create_embedding(
     item: dict[str, Any],
     api_url: str = DEFAULT_EMBEDDING_API_URL,
-    dimensions: int = 256,
-    timeout: float = 60,
+    dimensions: int = DEFAULT_EMBEDDING_DIMENSIONS,
+    timeout: float = DEFAULT_EMBEDDING_TIMEOUT,
 ) -> list[float]:
     """Embed one product image together with its metadata and size chart."""
     if dimensions not in VALID_DIMENSIONS:
@@ -63,7 +75,7 @@ def create_embedding(
             f"dimensions must be one of {sorted(VALID_DIMENSIONS)}, got {dimensions}"
         )
 
-    image_url = item.get("image_url")
+    image_url = item.get("embedding_image_url") or item.get("image_url")
     if not image_url:
         raise ValueError(
             f"Item {item.get('parent_asin', '<unknown>')} has no image_url"
@@ -100,8 +112,8 @@ def create_embedding(
 def create_embeddings(
     items: Iterable[dict[str, Any]],
     api_url: str = DEFAULT_EMBEDDING_API_URL,
-    dimensions: int = 256,
-    timeout: float = 60,
+    dimensions: int = DEFAULT_EMBEDDING_DIMENSIONS,
+    timeout: float = DEFAULT_EMBEDDING_TIMEOUT,
 ) -> list[dict[str, Any]]:
     """Return copies of items with an ``embedding`` field added."""
     results = []

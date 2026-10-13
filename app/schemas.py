@@ -1,5 +1,7 @@
 """Define validated request parameters shared by the API and CLI pipeline entry points."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.config import settings
@@ -27,4 +29,13 @@ class SizeExtractionParams(BaseModel):
     model: str = Field(
         default=settings.size_parser_model,
         description="litellm model string for size standardization",
+    )
+    embedding_dimensions: Literal[128, 256, 512, 768] = Field(
+        default=settings.embedding_dimensions,
+        description="EmbeddingGemma vector size",
+    )
+    embedding_timeout: float = Field(
+        default=settings.embedding_timeout,
+        gt=0,
+        description="Timeout in seconds for image downloads and embedding requests",
     )

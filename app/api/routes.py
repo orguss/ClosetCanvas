@@ -26,6 +26,8 @@ def _run_size_extraction(job: Job) -> list:
         output=None,
         token=HF_TOKEN,
         parser_model=params.model,
+        embedding_dimensions=params.embedding_dimensions,
+        embedding_timeout=params.embedding_timeout,
         progress_callback=on_progress,
     )
 

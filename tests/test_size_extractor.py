@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from app.services.dataset import (
+    get_embedding_image_url,
     get_first_image_url,
     get_last_image_url,
     load_dataset_items,
@@ -41,6 +42,17 @@ class DatasetTests(unittest.TestCase):
             ]
         }
         self.assertEqual(get_first_image_url(item), "https://example.com/hires1.jpg")
+
+    def test_get_embedding_image_url_prefers_second_hi_res(self):
+        item = {
+            "images": [
+                {"hi_res": "https://example.com/hires1.jpg"},
+                {"hi_res": "https://example.com/hires2.jpg"},
+            ]
+        }
+        self.assertEqual(
+            get_embedding_image_url(item), "https://example.com/hires2.jpg"
+        )
 
     def test_process_items_uses_dataset_fields_and_ocr(self):
         items = [

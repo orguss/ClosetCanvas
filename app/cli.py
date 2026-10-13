@@ -79,6 +79,8 @@ def main(
             output=output,
             token=HF_TOKEN,
             parser_model=params.model,
+            embedding_dimensions=params.embedding_dimensions,
+            embedding_timeout=params.embedding_timeout,
             overwrite=overwrite,
             progress_callback=on_progress,
         )

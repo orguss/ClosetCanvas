@@ -8,7 +8,7 @@ This repo currently includes a **size-chart extraction pipeline**: it downloads 
 
 ```
 app/
-  config.py              # pydantic-settings Settings (dataset repo/file, default model, HF token)
+  config.py              # pydantic-settings Settings (dataset, models, embeddings, HF token)
   schemas.py              # SizeExtractionParams, shared by the API and the CLI
   jobs.py                  # JobManager: single-worker background job registry/runner
   main.py                # FastAPI app
@@ -17,11 +17,10 @@ app/
     routes.py            # GET /health, POST /jobs/size-extraction, GET /jobs, GET /jobs/{id}[/results]
   services/
     ocr.py                # PaddleOCR wrapper: extract_text_from_image()
-    dataset.py            # HF dataset download/load, last-image-url lookup, per-item OCR
+    dataset.py            # HF dataset download/load, first-image-url lookup, per-item OCR
+    embedding.py          # EmbeddingGemma image + metadata embedding client
     size_standardizer.py  # LLM prompt + parsing that standardizes OCR text into a size chart
-    pipeline.py            # batches items, overlaps OCR with LLM calls, appends output
-scripts/
-  dataset_converter.py   # one-off utility: JSONL -> CSV/JSON
+    pipeline.py            # batches OCR/LLM/EmbeddingGemma processing, appends output
 tests/
   test_size_extractor.py
   test_size_standardizer.py
@@ -39,7 +38,7 @@ For each dataset item, in batches:
 
 1. **OCR** (`app/services/dataset.py` + `app/services/ocr.py`) — grabs the item's first image (preferring its `hi_res`, then `large`, then `thumb` URL) and runs PaddleOCR on it to get raw text.
 2. **Standardize** (`app/services/size_standardizer.py`) — sends the raw OCR text to an LLM, which returns a fixed-shape JSON size chart (`size`, `bust`, `waist`, `hip`, `shoulder`, `sleeve_length`, `length`, all measurements normalized to centimeters). The size label itself is re-derived from the bust measurement against a project-defined table (loosely inspired by EN 13402-3's bust girth grouping, not a cited standard), so a mislabeled or missing size in the source image gets corrected. Items with no extractable size data are dropped.
-3. **Batch + append** (`app/services/pipeline.py`) — processes items in configurable batch sizes; while one batch is being standardized by the LLM (slow), the next batch's OCR (also slow) runs concurrently. Each batch's results are appended to the output file as JSON-lines as soon as they're ready, rather than overwriting it, unless you explicitly ask for a clean start.
+3. **Embed + append** (`app/services/pipeline.py` and `app/services/embedding.py`) — adds an EmbeddingGemma vector using the same first image, product metadata, and standardized measurements. Each completed batch is appended to the output file as JSON-lines as soon as its embedding requests finish, rather than overwriting it, unless you explicitly ask for a clean start.
 
 ## Prerequisites
 
@@ -98,26 +97,17 @@ This downloads the dataset, processes items in batches of 10, and appends the re
 
 Re-running the command appends new results onto the existing output file (no dedup by `parent_asin`), so you can build up the dataset incrementally across runs. Pass `--overwrite` to start clean.
 
-### Creating multimodal embeddings
+### Embeddings
 
-After size extraction, generate one normalized EmbeddingGemma 2 vector per product.
-The request combines the product image with the product metadata and every standardized
-size measurement. The original record is preserved and receives `embedding` and
-`embedding_dimensions` fields.
+Embedding generation is part of the same pipeline run. After each batch has usable
+standardized size data, `app/services/embedding.py` sends the first product image,
+metadata, and all standardized measurements to the EmbeddingGemma `/embed` endpoint.
+The returned record contains `embedding` and `embedding_dimensions`.
 
 The default API is the public Hugging Face Space
 [`misukisu/embeddinggemma-2-api`](https://huggingface.co/spaces/misukisu/embeddinggemma-2-api).
-Use a self-hosted compatible `/embed` endpoint with `--api-url` when needed:
-
-```bash
-uv run python scripts/create_embeddings.py \
-  --input results/processed_sizes.json \
-  --output results/processed_sizes_embeddings.json \
-  --dimensions 256
-```
-
-The input may also be JSONL (for example `processed_sizes.jsonl`). Supported vector
-dimensions are 128, 256, 512, and 768. The output is a JSON array.
+Override `EMBEDDING_API_URL`, `EMBEDDING_DIMENSIONS` (128, 256, 512, or 768), or
+`EMBEDDING_TIMEOUT` in `.env` when using another compatible endpoint.
 
 ### Via the FastAPI server
 
@@ -153,6 +143,8 @@ Body/param fields for `POST /jobs/size-extraction` (all optional):
 | `repo_id` | `orguss/cc_data` | Hugging Face dataset repo id |
 | `filename` | `cc_sample_data.json` | Dataset file within the repo |
 | `model` | `ollama/qwen2.5:7b` | litellm model string |
+| `embedding_dimensions` | `256` | EmbeddingGemma vector size |
+| `embedding_timeout` | `60` | Image/API timeout in seconds |
 
 Jobs run one at a time (a single background worker), which is also what makes sharing one PaddleOCR instance across requests safe. Job state is in-memory only and does not survive a server restart.
 
@@ -163,6 +155,20 @@ Other routes: `GET /` (health message), `GET /health`.
 ```bash
 docker compose up --build
 ```
+
+The container runs the complete OCR → standardization → embedding pipeline from
+`app/services/pipeline.py` and mounts `./results` to `/app/results`. Run the full
+pipeline from the host with:
+
+```bash
+docker compose run --rm closetcanvas \
+  uv run --no-sync python main.py --total 20 \
+  --output results/processed_sizes.jsonl --overwrite
+```
+
+The command above runs OCR, size standardization, and EmbeddingGemma generation in one
+pipeline. Set `EMBEDDING_API_URL` in `.env` to point at a self-hosted compatible
+`/embed` endpoint. The default is the public Hugging Face Space endpoint.
 
 This builds the image and starts the API on `http://localhost:8000`, reading secrets/config from `.env`.
 
@@ -189,6 +195,9 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 | `DATASET_FILENAME` | `cc_sample_data.json` | Dataset file within the repo |
 | `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.jsonl` | Default output path (CLI only) |
 | `SIZE_PARSER_MODEL` | `ollama/qwen2.5:7b` | litellm model string used for size-chart standardization |
+| `EMBEDDING_API_URL` | public EmbeddingGemma endpoint | Compatible `/embed` endpoint |
+| `EMBEDDING_DIMENSIONS` | `256` | EmbeddingGemma vector size: 128, 256, 512, or 768 |
+| `EMBEDDING_TIMEOUT` | `60` | Image download and embedding request timeout in seconds |
 
 ## Testing
 

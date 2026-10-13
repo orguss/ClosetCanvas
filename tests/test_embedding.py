@@ -11,15 +11,18 @@ def test_metadata_text_contains_product_and_all_size_fields():
     text = _metadata_text(
         {
             "parent_asin": "A1",
-            "name": "Blue jacket",
-            "gender": "Women",
+            "title": "Blue jacket",
+            "features": ["waterproof"],
+            "categories": ["Jackets"],
+            "details": {"brand": "Example"},
             "image_url": "https://example.com/jacket.jpg",
             "sizes": [{"size": "M", "bust": "92cm", "waist": "80cm"}],
         }
     )
 
-    assert "name: Blue jacket" in text
-    assert "gender: Women" in text
+    assert "title: Blue jacket" in text
+    assert "features: [\"waterproof\"]" in text
+    assert 'details: {"brand": "Example"}' in text
     assert "- size=M, bust=92cm, waist=80cm" in text
     assert "image_url" not in text
 
@@ -51,7 +54,7 @@ def test_create_embedding_sends_image_and_metadata(monkeypatch):
     result = create_embedding(
         {
             "parent_asin": "A1",
-            "name": "Blue jacket",
+            "title": "Blue jacket",
             "image_url": "https://example.com/jacket.jpg",
             "sizes": [{"size": "M", "bust": "92cm"}],
         },

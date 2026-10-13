@@ -9,6 +9,9 @@ from collections.abc import Callable
 
 from app.config import (
     DEFAULT_DATASET_FILENAME,
+    DEFAULT_EMBEDDING_API_URL,
+    DEFAULT_EMBEDDING_DIMENSIONS,
+    DEFAULT_EMBEDDING_TIMEOUT,
     DEFAULT_OUTPUT_PATH,
     DEFAULT_REPO_ID,
     DEFAULT_SIZE_MODEL,
@@ -18,6 +21,7 @@ from app.services.dataset import (
     load_dataset_items,
     process_items,
 )
+from app.services.embedding import create_embeddings
 from app.services.size_standardizer import (
     is_excluded_from_failure_check,
     is_systemic_failure_outcome,
@@ -48,6 +52,9 @@ def run_pipeline(
     output: str | None = DEFAULT_OUTPUT_PATH,
     token: str | None = None,
     parser_model: str = DEFAULT_SIZE_MODEL,
+    embedding_api_url: str = DEFAULT_EMBEDDING_API_URL,
+    embedding_dimensions: int = DEFAULT_EMBEDDING_DIMENSIONS,
+    embedding_timeout: float = DEFAULT_EMBEDDING_TIMEOUT,
     overwrite: bool = False,
     progress_callback: ProgressCallback | None = None,
 ) -> list:
@@ -81,6 +88,19 @@ def run_pipeline(
 
     def _finish_batch(batch_num: int, batch_output: tuple[list, list]) -> None:
         batch_results, batch_outcomes = batch_output
+        if batch_results:
+            batch_results = create_embeddings(
+                batch_results,
+                api_url=embedding_api_url,
+                dimensions=embedding_dimensions,
+                timeout=embedding_timeout,
+            )
+            logger.info(
+                "[Batch %d/%d] embeddings done: %d item(s)",
+                batch_num,
+                total_batches,
+                len(batch_results),
+            )
         logger.info(
             "[Batch %d/%d] size standardization done: %d usable item(s)",
             batch_num,

@@ -43,6 +43,17 @@ def stub_dataset(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "app.services.pipeline.process_size_charts", _process_size_charts
     )
+    monkeypatch.setattr(
+        "app.services.pipeline.create_embeddings",
+        lambda items, **kwargs: [
+            {
+                **item,
+                "embedding": [0.1] * kwargs["dimensions"],
+                "embedding_dimensions": kwargs["dimensions"],
+            }
+            for item in items
+        ],
+    )
     return dataset_items
 
 
@@ -201,3 +212,16 @@ def test_progress_callback_fires_once_per_batch_in_order(stub_dataset):
     )
 
     assert calls == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_embeddings_are_added_before_results_are_returned(stub_dataset):
+    results = run_pipeline(
+        total_items=1,
+        batch_size=1,
+        output=None,
+        embedding_dimensions=128,
+    )
+
+    assert len(results) == 1
+    assert len(results[0]["embedding"]) == 128
+    assert results[0]["embedding_dimensions"] == 128
