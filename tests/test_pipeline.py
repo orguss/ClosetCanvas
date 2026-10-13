@@ -225,3 +225,22 @@ def test_embeddings_are_added_before_results_are_returned(stub_dataset):
     assert len(results) == 1
     assert len(results[0]["embedding"]) == 128
     assert results[0]["embedding_dimensions"] == 128
+
+
+def test_pipeline_can_create_embedding_graph(stub_dataset, monkeypatch, tmp_path):
+    graph_path = tmp_path / "embedding-map.png"
+    calls = []
+    monkeypatch.setattr(
+        "app.services.pipeline.create_embedding_graph_from_records",
+        lambda records, output, **kwargs: calls.append((records, output, kwargs)),
+    )
+
+    run_pipeline(
+        total_items=1,
+        batch_size=1,
+        output=None,
+        embedding_graph_output=str(graph_path),
+    )
+
+    assert calls[0][1] == str(graph_path)
+    assert calls[0][2]["max_labels"] == 100

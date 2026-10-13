@@ -39,3 +39,28 @@ class SizeExtractionParams(BaseModel):
         gt=0,
         description="Timeout in seconds for image downloads and embedding requests",
     )
+    embedding_graph_output: str | None = Field(
+        default=None,
+        description="Optional PNG path for a PCA graph after embeddings are generated",
+    )
+    embedding_graph_max_labels: int = Field(
+        default=100,
+        ge=0,
+        description="Maximum product labels to draw on the embedding graph",
+    )
+
+
+class EmbeddingGraphParams(BaseModel):
+    input_path: str = Field(
+        default="results/processed_sizes.jsonl",
+        description="JSONL file containing completed embeddings",
+    )
+    output_path: str = Field(
+        default="results/embedding-map.png",
+        description="PNG path to create",
+    )
+    max_labels: int = Field(
+        default=100,
+        ge=0,
+        description="Maximum product labels to draw",
+    )

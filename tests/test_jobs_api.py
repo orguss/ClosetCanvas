@@ -107,6 +107,41 @@ def test_invalid_params_rejected_with_422(monkeypatch):
     assert response.status_code == 422
 
 
+def test_embedding_graph_endpoint_renders_existing_results(tmp_path):
+    input_path = tmp_path / "results.jsonl"
+    input_path.write_text(
+        "\n".join(
+            __import__("json").dumps(
+                {
+                    "title": f"Item {index}",
+                    "main_category": "Jackets",
+                    "embedding": vector,
+                }
+            )
+            for index, vector in enumerate(
+                ([1.0, 0.0], [0.8, 0.2], [0.0, 1.0])
+            )
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "map.png"
+
+    from app.main import app
+
+    response = TestClient(app).post(
+        "/visualizations/embedding-graph",
+        json={
+            "input_path": str(input_path),
+            "output_path": str(output_path),
+            "max_labels": 3,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert output_path.exists()
+
+
 def test_api_job_never_writes_to_disk(monkeypatch):
     fresh_manager = JobManager()
     monkeypatch.setattr("app.api.routes.job_manager", fresh_manager)

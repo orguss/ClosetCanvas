@@ -19,6 +19,7 @@ app/
     ocr.py                # PaddleOCR wrapper: extract_text_from_image()
     dataset.py            # HF dataset download/load, first-image-url lookup, per-item OCR
     embedding.py          # EmbeddingGemma image + metadata embedding client
+    embedding_graph.py    # PCA image graph for stored embeddings
     size_standardizer.py  # LLM prompt + parsing that standardizes OCR text into a size chart
     pipeline.py            # batches OCR/LLM/EmbeddingGemma processing, appends output
 tests/
@@ -108,6 +109,39 @@ The default API is the public Hugging Face Space
 [`misukisu/embeddinggemma-2-api`](https://huggingface.co/spaces/misukisu/embeddinggemma-2-api).
 Override `EMBEDDING_API_URL`, `EMBEDDING_DIMENSIONS` (128, 256, 512, or 768), or
 `EMBEDDING_TIMEOUT` in `.env` when using another compatible endpoint.
+
+### Create an embedding image graph
+
+After the pipeline has written `results/processed_sizes.jsonl`, create a readable
+2D PCA visualization with product labels and category colors:
+
+```bash
+uv run python -m app.visualize \
+  --input results/processed_sizes.jsonl \
+  --output results/embedding-map.png
+```
+
+The graph uses the stored embedding vectors, not the source images. Nearby points
+represent products with similar combined image, metadata, and size information.
+Labels are limited to 100 by default to keep the image readable; change this with
+`--max-labels 0` to hide labels or set another maximum. The output directory is
+created automatically.
+
+The normal pipeline CLI also creates `results/embedding-map.png` automatically after
+successful embedding generation. Disable that automatic graph with
+`--embedding-graph-output ""`, or choose another path with the same option.
+
+The same graph can be created independently through the API after a pipeline run:
+
+```bash
+curl -X POST "http://localhost:8000/visualizations/embedding-graph" \
+  -H "Content-Type: application/json" \
+  -d '{"input_path":"results/processed_sizes.jsonl","output_path":"results/embedding-map.png","max_labels":100}' \
+  --output results/embedding-map.png
+```
+
+This endpoint reads existing embeddings only; it does not rerun OCR, size
+standardization, or EmbeddingGemma.
 
 ### Via the FastAPI server
 

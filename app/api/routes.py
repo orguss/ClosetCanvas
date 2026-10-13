@@ -1,10 +1,12 @@
 """Provide health and job endpoints that submit and expose pipeline work."""
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 
 from app.config import HF_TOKEN
 from app.jobs import Job, job_manager
-from app.schemas import SizeExtractionParams
+from app.schemas import EmbeddingGraphParams, SizeExtractionParams
+from app.services.embedding_graph import create_embedding_graph
 from app.services.pipeline import run_pipeline
 
 router = APIRouter()
@@ -28,6 +30,8 @@ def _run_size_extraction(job: Job) -> list:
         parser_model=params.model,
         embedding_dimensions=params.embedding_dimensions,
         embedding_timeout=params.embedding_timeout,
+        embedding_graph_output=params.embedding_graph_output,
+        embedding_graph_max_labels=params.embedding_graph_max_labels,
         progress_callback=on_progress,
     )
 
@@ -48,6 +52,25 @@ def _job_view(job: Job) -> dict:
 @router.get("/health")
 async def health():
     return {"status": "chilling"}
+
+
+@router.post("/visualizations/embedding-graph")
+async def create_embedding_graph_visualization(params: EmbeddingGraphParams):
+    """Render an embedding graph from a completed JSONL file without rerunning the pipeline."""
+    try:
+        output = create_embedding_graph(
+            params.input_path,
+            params.output_path,
+            max_labels=params.max_labels,
+        )
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return FileResponse(
+        output,
+        media_type="image/png",
+        filename=output.name,
+        headers={"X-Embedding-Graph-Path": str(output)},
+    )
 
 
 @router.post("/jobs/size-extraction")

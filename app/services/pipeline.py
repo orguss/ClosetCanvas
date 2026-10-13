@@ -22,6 +22,10 @@ from app.services.dataset import (
     process_items,
 )
 from app.services.embedding import create_embeddings
+from app.services.embedding_graph import (
+    create_embedding_graph,
+    create_embedding_graph_from_records,
+)
 from app.services.size_standardizer import (
     is_excluded_from_failure_check,
     is_systemic_failure_outcome,
@@ -55,6 +59,8 @@ def run_pipeline(
     embedding_api_url: str = DEFAULT_EMBEDDING_API_URL,
     embedding_dimensions: int = DEFAULT_EMBEDDING_DIMENSIONS,
     embedding_timeout: float = DEFAULT_EMBEDDING_TIMEOUT,
+    embedding_graph_output: str | None = None,
+    embedding_graph_max_labels: int = 100,
     overwrite: bool = False,
     progress_callback: ProgressCallback | None = None,
 ) -> list:
@@ -177,4 +183,18 @@ def run_pipeline(
     )
     if output:
         logger.info("Saved %d item(s) to %s", len(all_results), output)
+    if embedding_graph_output and all_results:
+        if output and os.path.exists(output):
+            create_embedding_graph(
+                output,
+                embedding_graph_output,
+                max_labels=embedding_graph_max_labels,
+            )
+        else:
+            create_embedding_graph_from_records(
+                all_results,
+                embedding_graph_output,
+                max_labels=embedding_graph_max_labels,
+            )
+        logger.info("Saved embedding graph to %s", embedding_graph_output)
     return all_results

@@ -48,6 +48,14 @@ def main(
             help="Where to append results, as JSON-lines (appended incrementally after each batch)"
         ),
     ] = DEFAULT_OUTPUT_PATH,
+    embedding_graph_output: Annotated[
+        str | None,
+        typer.Option(help="Optional PNG path for a PCA graph after the pipeline finishes"),
+    ] = "results/embedding-map.png",
+    embedding_graph_max_labels: Annotated[
+        int,
+        typer.Option(help="Maximum product labels to draw on the embedding graph"),
+    ] = 100,
     overwrite: Annotated[
         bool,
         typer.Option(
@@ -81,6 +89,8 @@ def main(
             parser_model=params.model,
             embedding_dimensions=params.embedding_dimensions,
             embedding_timeout=params.embedding_timeout,
+            embedding_graph_output=embedding_graph_output,
+            embedding_graph_max_labels=embedding_graph_max_labels,
             overwrite=overwrite,
             progress_callback=on_progress,
         )
