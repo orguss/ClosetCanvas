@@ -89,15 +89,22 @@ def get_first_image_url(item: dict[str, Any]) -> str | None:
 
 
 def get_embedding_image_url(item: dict[str, Any]) -> str | None:
-    """Prefer the second image's high-resolution URL for embeddings."""
+    """Prefer the second image for embeddings, then fall back to the first."""
     images = item.get("images") or []
-    if len(images) > 1 and images[1].get("hi_res"):
-        return images[1]["hi_res"]
+    if len(images) > 1:
+        second_image = images[1]
+        second_url = (
+            second_image.get("hi_res")
+            or second_image.get("large")
+            or second_image.get("thumb")
+        )
+        if second_url:
+            return second_url
     return get_first_image_url(item)
 
 
 def get_last_image_url(item: dict[str, Any]) -> str | None:
-    """Backward-compatible helper for callers that explicitly need the last image."""
+    """Return the preferred URL from the last stored image."""
     images = item.get("images") or []
     if not images:
         return None
@@ -113,10 +120,10 @@ def extract_text_from_url(image_url: str | None) -> str | None:
 
 
 def process_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Run OCR on the first image of each dataset item."""
+    """Run OCR on the last image of each dataset item."""
     results = []
     for item in items:
-        image_url = get_first_image_url(item)
+        image_url = get_last_image_url(item)
         results.append(
             {
                 "parent_asin": item.get("parent_asin"),

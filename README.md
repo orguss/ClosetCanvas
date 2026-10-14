@@ -17,7 +17,7 @@ app/
     routes.py            # GET /health, POST /jobs/size-extraction, GET /jobs, GET /jobs/{id}[/results]
   services/
     ocr.py                # PaddleOCR wrapper: extract_text_from_image()
-    dataset.py            # HF dataset download/load, first-image-url lookup, per-item OCR
+    dataset.py            # HF dataset download/load, size/embedding image selection, OCR
     embedding.py          # EmbeddingGemma image + metadata embedding client
     embedding_graph.py    # PCA image graph for stored embeddings
     size_standardizer.py  # LLM prompt + parsing that standardizes OCR text into a size chart
@@ -37,9 +37,9 @@ docker-compose.yml
 
 For each dataset item, in batches:
 
-1. **OCR** (`app/services/dataset.py` + `app/services/ocr.py`) — grabs the item's first image (preferring its `hi_res`, then `large`, then `thumb` URL) and runs PaddleOCR on it to get raw text.
+1. **OCR** (`app/services/dataset.py` + `app/services/ocr.py`) — grabs the item's last stored image (preferring its `hi_res`, then `large`, then `thumb` URL) and runs PaddleOCR on it to get raw text for size extraction.
 2. **Standardize** (`app/services/size_standardizer.py`) — sends the raw OCR text to an LLM, which returns a fixed-shape JSON size chart (`size`, `bust`, `waist`, `hip`, `shoulder`, `sleeve_length`, `length`, all measurements normalized to centimeters). The size label itself is re-derived from the bust measurement against a project-defined table (loosely inspired by EN 13402-3's bust girth grouping, not a cited standard), so a mislabeled or missing size in the source image gets corrected. Items with no extractable size data are dropped.
-3. **Embed + append** (`app/services/pipeline.py` and `app/services/embedding.py`) — adds an EmbeddingGemma vector using the same first image, product metadata, and standardized measurements. Each completed batch is appended to the output file as JSON-lines as soon as its embedding requests finish, rather than overwriting it, unless you explicitly ask for a clean start.
+3. **Embed + append** (`app/services/pipeline.py` and `app/services/embedding.py`) — adds an EmbeddingGemma vector using the second stored image when available, otherwise the first image, plus product metadata and standardized measurements. Each completed batch is appended to the output file as JSON-lines as soon as its embedding requests finish, rather than overwriting it, unless you explicitly ask for a clean start.
 
 ## Prerequisites
 

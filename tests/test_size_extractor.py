@@ -43,23 +43,24 @@ class DatasetTests(unittest.TestCase):
         }
         self.assertEqual(get_first_image_url(item), "https://example.com/hires1.jpg")
 
-    def test_get_embedding_image_url_prefers_second_hi_res(self):
+    def test_get_embedding_image_url_prefers_second_image(self):
         item = {
             "images": [
                 {"hi_res": "https://example.com/hires1.jpg"},
-                {"hi_res": "https://example.com/hires2.jpg"},
+                {"large": "https://example.com/large2.jpg"},
             ]
         }
-        self.assertEqual(
-            get_embedding_image_url(item), "https://example.com/hires2.jpg"
-        )
+        self.assertEqual(get_embedding_image_url(item), "https://example.com/large2.jpg")
 
     def test_process_items_uses_dataset_fields_and_ocr(self):
         items = [
             {
                 "parent_asin": "B000TEST",
                 "title": "Striped Tee",
-                "images": [{"hi_res": "https://example.com/image.jpg"}],
+                "images": [
+                    {"hi_res": "https://example.com/first.jpg"},
+                    {"hi_res": "https://example.com/last.jpg"},
+                ],
             }
         ]
 
@@ -68,11 +69,14 @@ class DatasetTests(unittest.TestCase):
         ) as mock_ocr:
             results = process_items(items)
 
-        mock_ocr.assert_called_once_with("https://example.com/image.jpg")
+        mock_ocr.assert_called_once_with("https://example.com/last.jpg")
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["parent_asin"], "B000TEST")
         self.assertEqual(results[0]["name"], "Striped Tee")
-        self.assertEqual(results[0]["image_url"], "https://example.com/image.jpg")
+        self.assertEqual(results[0]["image_url"], "https://example.com/last.jpg")
+        self.assertEqual(
+            results[0]["embedding_image_url"], "https://example.com/last.jpg"
+        )
         self.assertEqual(results[0]["image_text"], "SIZE M")
 
     def test_load_dataset_items_accepts_dict_with_items(self):
