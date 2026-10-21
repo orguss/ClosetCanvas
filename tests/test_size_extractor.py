@@ -50,7 +50,9 @@ class DatasetTests(unittest.TestCase):
                 {"large": "https://example.com/large2.jpg"},
             ]
         }
-        self.assertEqual(get_embedding_image_url(item), "https://example.com/large2.jpg")
+        self.assertEqual(
+            get_embedding_image_url(item), "https://example.com/large2.jpg"
+        )
 
     def test_process_items_uses_dataset_fields_and_ocr(self):
         items = [
@@ -109,9 +111,10 @@ class DatasetTests(unittest.TestCase):
             )
 
             self.assertEqual(
-                [item["title"] for item in load_dataset_items(
-                    str(dataset_path), start=1, limit=1
-                )],
+                [
+                    item["title"]
+                    for item in load_dataset_items(str(dataset_path), start=1, limit=1)
+                ],
                 ["B"],
             )
 

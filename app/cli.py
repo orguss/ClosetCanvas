@@ -50,7 +50,9 @@ def main(
     ] = DEFAULT_OUTPUT_PATH,
     embedding_graph_output: Annotated[
         str | None,
-        typer.Option(help="Optional PNG path for a PCA graph after the pipeline finishes"),
+        typer.Option(
+            help="Optional PNG path for a PCA graph after the pipeline finishes"
+        ),
     ] = "results/embedding-map.png",
     embedding_graph_max_labels: Annotated[
         int,

@@ -21,7 +21,7 @@ def test_metadata_text_contains_product_and_all_size_fields():
     )
 
     assert "title: Blue jacket" in text
-    assert "features: [\"waterproof\"]" in text
+    assert 'features: ["waterproof"]' in text
     assert 'details: {"brand": "Example"}' in text
     assert "- size=M, bust=92cm, waist=80cm" in text
     assert "image_url" not in text
@@ -46,9 +46,11 @@ def test_create_embedding_sends_image_and_metadata(monkeypatch):
 
     monkeypatch.setattr(
         "app.services.embedding.urlopen",
-        lambda request, timeout: BytesIO(b"image-bytes")
-        if request.full_url.endswith(".jpg")
-        else fake_urlopen(request, timeout),
+        lambda request, timeout: (
+            BytesIO(b"image-bytes")
+            if request.full_url.endswith(".jpg")
+            else fake_urlopen(request, timeout)
+        ),
     )
 
     result = create_embedding(

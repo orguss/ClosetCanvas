@@ -118,9 +118,7 @@ def test_embedding_graph_endpoint_renders_existing_results(tmp_path):
                     "embedding": vector,
                 }
             )
-            for index, vector in enumerate(
-                ([1.0, 0.0], [0.8, 0.2], [0.0, 1.0])
-            )
+            for index, vector in enumerate(([1.0, 0.0], [0.8, 0.2], [0.0, 1.0]))
         ),
         encoding="utf-8",
     )

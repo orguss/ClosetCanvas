@@ -97,7 +97,9 @@ def create_embedding(
         with urlopen(request, timeout=timeout) as response:
             result = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Embedding API request failed for {image_url!r}: {exc}") from exc
+        raise RuntimeError(
+            f"Embedding API request failed for {image_url!r}: {exc}"
+        ) from exc
 
     embedding = result.get("embedding")
     if not isinstance(embedding, list) or not embedding:

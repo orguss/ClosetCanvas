@@ -52,8 +52,10 @@ def load_dataset_items(
             batch_end = row_offset + len(batch_records)
             if batch_end > start:
                 first = max(start - row_offset, 0)
-                last = len(batch_records) if end is None else min(
-                    end - row_offset, len(batch_records)
+                last = (
+                    len(batch_records)
+                    if end is None
+                    else min(end - row_offset, len(batch_records))
                 )
                 records.extend(batch_records[first:last])
             row_offset = batch_end
@@ -83,9 +85,7 @@ def get_first_image_url(item: dict[str, Any]) -> str | None:
     images = item.get("images") or []
     if not images:
         return None
-    return (
-        images[0].get("hi_res") or images[0].get("large") or images[0].get("thumb")
-    )
+    return images[0].get("hi_res") or images[0].get("large") or images[0].get("thumb")
 
 
 def get_embedding_image_url(item: dict[str, Any]) -> str | None:

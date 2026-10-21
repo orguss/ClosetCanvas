@@ -109,8 +109,7 @@ def create_embedding_graph_from_records(
     unique_categories = sorted(set(categories))
     palette = plt.get_cmap("tab20", max(len(unique_categories), 1))
     colors = {
-        category: palette(index)
-        for index, category in enumerate(unique_categories)
+        category: palette(index) for index, category in enumerate(unique_categories)
     }
 
     figure, axis = plt.subplots(figsize=(14, 10), constrained_layout=True)
