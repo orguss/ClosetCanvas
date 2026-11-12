@@ -1,9 +1,9 @@
 """
 ============================================================
-view_rejected_images_v2.py
+view_images_v2.py
 ------------------------------------------------------------
 Purpose:
-Read rejected_metadata_V2.parquet and display product images
+Read raw_metadata_V2.parquet and display product images
 in a local Gradio interface. Each parent_asin contributes
 at most two distinct images. The viewer prefers hi_res image
 URLs and falls back to large URLs when hi_res is
@@ -11,7 +11,7 @@ unavailable. Playback progress is checkpointed so viewing
 can resume after stopping or restarting the script.
 ------------------------------------------------------------
 Usage:
-> uv run python scripts/raw_data/view_rejected_images_v2.py
+> uv run python scripts/raw_data/view_images_v2.py
 ------------------------------------------------------------
 Functionality:
 - Read parent_asin and images metadata from Parquet in
@@ -30,15 +30,14 @@ Functionality:
   image URLs.
 ------------------------------------------------------------
 Note:
-- The source file is expected at
-  data/raw/metadata_v2/rejected_metadata_V2.parquet.
 - The Parquet file must contain parent_asin and images
   columns.
 - Images are loaded from their remote URLs.
 - Each product contributes at most two distinct URLs across
   the dataset, including duplicate rows for the same ASIN.
 - The checkpoint is stored at
-  work/batches/hi_res_image_viewer_checkpoint.json.
+  scripts/raw_data/work/batches/rejected_metadata_V2
+  _viewer_checkpoint.json.
 - If the source file changes or the checkpoint is
   unavailable, playback starts from the beginning.
 - Restarting displays the last saved image again before
@@ -68,12 +67,13 @@ import pyarrow.parquet as pq
 # ---------------------------------------------------------------------------
 
 PROJECT_ROOT = Path("/work/PROJECTS/Closet_Canvas")
-PARQUET_PATH = PROJECT_ROOT / "data/raw/metadata_v2/rejected_metadata_V2.parquet"
+PARQUET_PATH = PROJECT_ROOT / "data/raw/metadata_v2/raw_metadata_V2.parquet"
 CHECKPOINT_PATH = (
-    PROJECT_ROOT / "scripts/raw_data/work/batches/hi_res_image_viewer_checkpoint.json"
+    PROJECT_ROOT
+    / "scripts/raw_data/work/batches/raw_metadata_V2_viewer_checkpoint.json"
 )
 
-IMAGE_INTERVAL_SECONDS = 2.0
+IMAGE_INTERVAL_SECONDS = 1
 PARQUET_BATCH_SIZE = 4096
 MAX_IMAGES_PER_PRODUCT = 2
 
