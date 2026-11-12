@@ -3,18 +3,18 @@
 validate_source_values.py
 ------------------------------------------------------------
 Purpose:
-This program validates that the values in the source JSONL 
-files match the values in the corresponding Parquet files. 
-If any discrepancies are found, the program reports the 
+This program validates that the values in the source JSONL
+files match the values in the corresponding Parquet files.
+If any discrepancies are found, the program reports the
 specific row and column where the mismatch occurs.
 ------------------------------------------------------------
 Usage:
 > python scripts/validate_source_values.py
 ------------------------------------------------------------
 Functionality:
-- Batches the reading of source and Parquet files for 
+- Batches the reading of source and Parquet files for
   efficiency and effective memory usage.
-- Extract the number of rows and columns from the Parquet 
+- Extract the number of rows and columns from the Parquet
   metadata for initial validation.
 - Normalizes values to handle equivalent representations
   (e.g., NaN, Decimal, dicts) for accurate comparison.
@@ -22,9 +22,9 @@ Functionality:
 - Reports any mismatches with detailed information.
 ------------------------------------------------------------
 Note:
-- The program assumes that the source and Parquet files are 
+- The program assumes that the source and Parquet files are
   aligned by row and column.
-- Ensure the source files follow the expected schema and 
+- Ensure the source files follow the expected schema and
   data types for accurate validation.
 ============================================================
 """
@@ -41,9 +41,7 @@ import pyarrow.parquet as pq
 # CONFIGURATION
 # ============================================================
 
-SOURCE_DIR = Path(
-    "/work/PROJECTS/Closet_Canvas/data/source"
-)
+SOURCE_DIR = Path("/work/PROJECTS/Closet_Canvas/data/source")
 
 FILES = [
     "meta_Clothing_Shoes_and_Jewelry.jsonl",
@@ -64,6 +62,7 @@ EXACT_INTEGER_COLUMNS = {
 # ============================================================
 # SQL HELPERS
 # ============================================================
+
 
 def sql_string(value: str) -> str:
     """Safely quote a SQL string literal."""
@@ -101,6 +100,7 @@ def parquet_query(path: Path) -> str:
 # ============================================================
 # VALUE NORMALIZATION
 # ============================================================
+
 
 def normalize(value):
     """
@@ -144,6 +144,7 @@ def normalize(value):
 # VALIDATION
 # ============================================================
 
+
 def validate_file(filename: str) -> bool:
     source_path = SOURCE_DIR / filename
     parquet_path = source_path.with_suffix(".parquet")
@@ -153,14 +154,10 @@ def validate_file(filename: str) -> bool:
     print("=" * 80)
 
     if not source_path.is_file():
-        raise FileNotFoundError(
-            f"Source file not found: {source_path}"
-        )
+        raise FileNotFoundError(f"Source file not found: {source_path}")
 
     if not parquet_path.is_file():
-        raise FileNotFoundError(
-            f"Parquet file not found: {parquet_path}"
-        )
+        raise FileNotFoundError(f"Parquet file not found: {parquet_path}")
 
     source_connection = duckdb.connect()
     parquet_connection = duckdb.connect()
@@ -196,10 +193,7 @@ def validate_file(filename: str) -> bool:
             f"DESCRIBE SELECT * FROM ({source_sql}) AS source_data"
         ).fetchall()
 
-        source_column_types = {
-            row[0]: row[1]
-            for row in source_description
-        }
+        source_column_types = {row[0]: row[1] for row in source_description}
 
         source_columns = set(source_column_types)
         output_columns = set(parquet_columns)
@@ -222,8 +216,7 @@ def validate_file(filename: str) -> bool:
 
             if column in EXACT_INTEGER_COLUMNS.get(filename, set()):
                 select_expressions.append(
-                    f"CAST({quoted} AS DECIMAL(38, 0)) "
-                    f"AS {quoted}"
+                    f"CAST({quoted} AS DECIMAL(38, 0)) AS {quoted}"
                 )
             else:
                 select_expressions.append(quoted)
@@ -245,13 +238,9 @@ def validate_file(filename: str) -> bool:
         print("\n[3/4] Comparing every row and column...")
         print(f"Batch size: {BATCH_SIZE:,}")
 
-        source_cursor = source_connection.execute(
-            source_ordered_query
-        )
+        source_cursor = source_connection.execute(source_ordered_query)
 
-        parquet_cursor = parquet_connection.execute(
-            parquet_ordered_query
-        )
+        parquet_cursor = parquet_connection.execute(parquet_ordered_query)
 
         source_count = 0
         parquet_count = 0
@@ -275,7 +264,8 @@ def validate_file(filename: str) -> bool:
                     f"Parquet batch={len(parquet_batch):,}"
                 )
 
-            for source_row, parquet_row in zip(source_batch,
+            for source_row, parquet_row in zip(
+                source_batch,
                 parquet_batch,
                 strict=True,
             ):
@@ -302,8 +292,7 @@ def validate_file(filename: str) -> bool:
 
             if rows_checked % 100_000 < BATCH_SIZE:
                 print(
-                    f"\rRows checked: {rows_checked:,} / "
-                    f"{parquet_row_count:,}",
+                    f"\rRows checked: {rows_checked:,} / {parquet_row_count:,}",
                     end="",
                     flush=True,
                 )
@@ -322,8 +311,7 @@ def validate_file(filename: str) -> bool:
 
         if rows_checked != parquet_row_count:
             raise RuntimeError(
-                f"Expected {parquet_row_count:,} rows, "
-                f"but checked {rows_checked:,}"
+                f"Expected {parquet_row_count:,} rows, but checked {rows_checked:,}"
             )
 
         print("\nVALUE VALIDATION PASSED")
@@ -346,6 +334,7 @@ def validate_file(filename: str) -> bool:
 # ============================================================
 # MAIN
 # ============================================================
+
 
 def main() -> None:
     all_passed = True

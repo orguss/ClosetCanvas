@@ -4,8 +4,8 @@ generate_file_inventory.py
 ------------------------------------------------------------
 Purpose:
 This program generates a Markdown table containing the row
-counts, column names, and descriptions of the product 
-metadata and customer review datasets stored in JSONL and 
+counts, column names, and descriptions of the product
+metadata and customer review datasets stored in JSONL and
 Parquet formats.
 ------------------------------------------------------------
 Usage:
@@ -70,6 +70,7 @@ FILES = {
 # SQL HELPERS
 # ============================================================
 
+
 def sql_string(value: str) -> str:
     """Safely quote a SQL string literal."""
     return "'" + value.replace("'", "''") + "'"
@@ -100,6 +101,7 @@ def source_query(path: Path) -> str:
 # PATH RESOLUTION
 # ============================================================
 
+
 def resolve_source_directory(user_path: str) -> Path:
     """
     Resolve the directory containing the four dataset files.
@@ -113,9 +115,7 @@ def resolve_source_directory(user_path: str) -> Path:
     path = Path(user_path).expanduser().resolve()
 
     if not path.exists():
-        raise FileNotFoundError(
-            f"The specified path does not exist: {path}"
-        )
+        raise FileNotFoundError(f"The specified path does not exist: {path}")
 
     if path.is_file():
         if path.name not in FILES:
@@ -129,10 +129,7 @@ def resolve_source_directory(user_path: str) -> Path:
         return path.parent
 
     if not path.is_dir():
-        raise ValueError(
-            f"The specified path is not a file or directory: "
-            f"{path}"
-        )
+        raise ValueError(f"The specified path is not a file or directory: {path}")
 
     # The user supplied the source directory itself.
     if path.name == "source":
@@ -156,6 +153,7 @@ def resolve_source_directory(user_path: str) -> Path:
 # ============================================================
 # JSONL INSPECTION
 # ============================================================
+
 
 def inspect_jsonl(path: Path) -> tuple[int, list[str]]:
     """
@@ -210,16 +208,12 @@ def inspect_jsonl(path: Path) -> tuple[int, list[str]]:
         ).fetchone()
 
         if result is None:
-            raise RuntimeError(
-                f"Could not retrieve the row count for {path}"
-            )
+            raise RuntimeError(f"Could not retrieve the row count for {path}")
 
         row_count = result[0]
 
         if row_count is None:
-            raise RuntimeError(
-                f"DuckDB returned an invalid row count for {path}"
-            )
+            raise RuntimeError(f"DuckDB returned an invalid row count for {path}")
 
         return int(row_count), columns
 
@@ -230,6 +224,7 @@ def inspect_jsonl(path: Path) -> tuple[int, list[str]]:
 # ============================================================
 # PARQUET INSPECTION
 # ============================================================
+
 
 def inspect_parquet(path: Path) -> tuple[int, list[str]]:
     """
@@ -250,9 +245,7 @@ def inspect_parquet(path: Path) -> tuple[int, list[str]]:
     metadata = parquet_file.metadata
 
     if metadata is None:
-        raise RuntimeError(
-            f"Parquet metadata is unavailable: {path}"
-        )
+        raise RuntimeError(f"Parquet metadata is unavailable: {path}")
 
     row_count = metadata.num_rows
     columns = parquet_file.schema_arrow.names
@@ -263,6 +256,7 @@ def inspect_parquet(path: Path) -> tuple[int, list[str]]:
 # ============================================================
 # FILE INSPECTION
 # ============================================================
+
 
 def inspect_file(
     source_directory: Path,
@@ -280,9 +274,7 @@ def inspect_file(
     print("=" * 80)
 
     if not file_path.is_file():
-        raise FileNotFoundError(
-            f"Dataset file not found: {file_path}"
-        )
+        raise FileNotFoundError(f"Dataset file not found: {file_path}")
 
     # --------------------------------------------------------
     # Inspect the file according to its format.
@@ -295,9 +287,7 @@ def inspect_file(
         row_count, columns = inspect_parquet(file_path)
 
     else:
-        raise ValueError(
-            f"Unsupported file format: {file_format}"
-        )
+        raise ValueError(f"Unsupported file format: {file_format}")
 
     # --------------------------------------------------------
     # Report the inspection results.
@@ -333,6 +323,7 @@ def inspect_file(
 # MARKDOWN REPORT
 # ============================================================
 
+
 def markdown_escape(value: str) -> str:
     """Escape characters that could break a Markdown table."""
     return str(value).replace("|", r"\|").replace("\n", " ")
@@ -349,10 +340,7 @@ def format_columns(columns: list[str]) -> str:
     if not columns:
         return "0 fields"
 
-    formatted_names = ", ".join(
-        f"`{markdown_escape(column)}`"
-        for column in columns
-    )
+    formatted_names = ", ".join(f"`{markdown_escape(column)}`" for column in columns)
 
     return f"{len(columns):,} fields: {formatted_names}"
 
@@ -370,9 +358,7 @@ def generate_markdown_report(results: list[dict]) -> str:
     ]
 
     for result in results:
-        filename = markdown_escape(
-            f"source/{result['filename']}"
-        )
+        filename = markdown_escape(f"source/{result['filename']}")
 
         if result["status"] == "passed":
             rows = f"{result['rows']:,}"
@@ -381,14 +367,9 @@ def generate_markdown_report(results: list[dict]) -> str:
             rows = "N/A"
             columns = "N/A"
 
-        description = markdown_escape(
-            result["description"]
-        )
+        description = markdown_escape(result["description"])
 
-        lines.append(
-            f"| `{filename}` | {rows} | {columns} | "
-            f"{description} |"
-        )
+        lines.append(f"| `{filename}` | {rows} | {columns} | {description} |")
 
     return "\n".join(lines)
 
@@ -396,6 +377,7 @@ def generate_markdown_report(results: list[dict]) -> str:
 # ============================================================
 # MAIN
 # ============================================================
+
 
 def main() -> None:
     """Inspect all configured files and generate the report."""
@@ -426,8 +408,7 @@ def main() -> None:
 
     if not user_path:
         user_path = input(
-            "Enter the project directory, source directory, "
-            "or dataset file path: "
+            "Enter the project directory, source directory, or dataset file path: "
         ).strip()
 
     if not user_path:

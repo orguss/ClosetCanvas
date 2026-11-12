@@ -1,4 +1,3 @@
-
 import sys
 
 import pyarrow.parquet as pq
@@ -27,17 +26,13 @@ for batch in parquet.iter_batches(
         total += 1
 
         # Pass if at least one individual image has all 3 URLs.
-        has_complete_image = (
-            isinstance(images, (list, tuple))
-            and any(
-                isinstance(image, dict)
-                and all(
-                    isinstance(image.get(key), str)
-                    and bool(image[key].strip())
-                    for key in required
-                )
-                for image in images
+        has_complete_image = isinstance(images, (list, tuple)) and any(
+            isinstance(image, dict)
+            and all(
+                isinstance(image.get(key), str) and bool(image[key].strip())
+                for key in required
             )
+            for image in images
         )
 
         if has_complete_image:

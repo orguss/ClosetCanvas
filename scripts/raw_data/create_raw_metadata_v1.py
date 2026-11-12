@@ -11,16 +11,16 @@ Usage:
 ------------------------------------------------------------
 Functionality:
 - Inspect every record's `images` and `parent_asin` values.
-- Remove a record if `images` has no usable HTTP(S) image 
+- Remove a record if `images` has no usable HTTP(S) image
   URL.
-- Remove a record if `parent_asin` is null, empty, or 
+- Remove a record if `parent_asin` is null, empty, or
   whitespace.
-- Remove the `price`, `videos`, `bought_together`, 
+- Remove the `price`, `videos`, `bought_together`,
   `subtitle`, and `author` columns from the output.
 - Preserve all other columns and their source values.
-- Print a detailed transformation report directly to the 
+- Print a detailed transformation report directly to the
   terminal.
-- Display removed-record details, with a configurable output 
+- Display removed-record details, with a configurable output
   limit.
 ------------------------------------------------------------
 Note:
@@ -29,9 +29,9 @@ Note:
   `parent_asin` is counted once in the total removed count.
 - Image validation checks for at least one non-empty HTTP(S)
   URL anywhere inside the nested `images` value.
-- A failed/missing image URL does not prove that a product 
+- A failed/missing image URL does not prove that a product
   is not clothing. This script only performs the requested
-  structural data-quality filter, not clothing 
+  structural data-quality filter, not clothing
   classification.
 ============================================================
 """
@@ -68,6 +68,7 @@ DEFAULT_BATCH_SIZE = 50_000
 # ============================================================
 # VALUE VALIDATION
 # ============================================================
+
 
 def is_nonempty_parent_asin(value: Any) -> bool:
     """Return True when parent_asin contains a nonblank value."""
@@ -127,6 +128,7 @@ def contains_usable_image_url(value: Any) -> bool:
 # ============================================================
 # TERMINAL REPORT HELPERS
 # ============================================================
+
 
 def format_count(value: int) -> str:
     return f"{value:,}"
@@ -229,7 +231,9 @@ def print_terminal_report(
     print("\n5. REMOVED-RECORD DISPLAY")
     print("-" * 80)
     if max_removed_details == 0:
-        print(f"Displayed {removed_details_printed:,} removed records (unlimited display requested).")
+        print(
+            f"Displayed {removed_details_printed:,} removed records (unlimited display requested)."
+        )
     else:
         print(
             f"Displayed {removed_details_printed:,} removed-record details out of "
@@ -247,7 +251,9 @@ def print_terminal_report(
     print("- The source Parquet file was not modified.")
     print("- Output row count and output column names are checked after writing.")
     print("- At least one nested HTTP(S) image URL is required to keep a record.")
-    print("- A URL passing this check is not proof that it is reachable or depicts the product.")
+    print(
+        "- A URL passing this check is not proof that it is reachable or depicts the product."
+    )
     print("- This is structural data-quality filtering, not clothing classification.")
     print("- No Markdown or other report file is created.")
 
@@ -265,6 +271,7 @@ def print_terminal_report(
 # TRANSFORMATION
 # ============================================================
 
+
 def create_raw_metadata_v1(
     input_path: Path,
     output_path: Path,
@@ -280,7 +287,9 @@ def create_raw_metadata_v1(
         raise FileNotFoundError(f"Input Parquet file not found: {input_path}")
 
     if input_path == output_path:
-        raise ValueError("Input and output paths must differ. The source must remain unchanged.")
+        raise ValueError(
+            "Input and output paths must differ. The source must remain unchanged."
+        )
 
     if batch_size < 1:
         raise ValueError("Batch size must be at least 1.")
@@ -307,7 +316,9 @@ def create_raw_metadata_v1(
     ]
 
     if not retained_columns:
-        raise ValueError("No columns would remain after applying the column-removal rules.")
+        raise ValueError(
+            "No columns would remain after applying the column-removal rules."
+        )
 
     output_schema = pa.schema(
         [input_schema.field(column) for column in retained_columns],
@@ -376,7 +387,7 @@ def create_raw_metadata_v1(
                 batch_both_invalid = 0
 
                 for offset, (image_value, parent_value, title_value) in enumerate(
-                    zip(image_values, parent_values, title_values)
+                    zip(image_values, parent_values, title_values, strict=True)
                 ):
                     image_valid = contains_usable_image_url(image_value)
                     parent_valid = is_nonempty_parent_asin(parent_value)
@@ -396,7 +407,9 @@ def create_raw_metadata_v1(
                     if not keep_record:
                         reasons = []
                         if not image_valid:
-                            reasons.append("images missing/empty or no usable HTTP(S) URL")
+                            reasons.append(
+                                "images missing/empty or no usable HTTP(S) URL"
+                            )
                         if not parent_valid:
                             reasons.append("parent_asin null/empty/whitespace")
                         removed_details_printed = print_removed_record(
@@ -491,6 +504,7 @@ def create_raw_metadata_v1(
 # MAIN
 # ============================================================
 
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
@@ -529,9 +543,7 @@ def main() -> None:
 
     input_value = args.input
     if not input_value:
-        input_value = input(
-            "Enter the source metadata Parquet file path: "
-        ).strip()
+        input_value = input("Enter the source metadata Parquet file path: ").strip()
 
     if not input_value:
         print("ERROR: No input path was provided.", file=sys.stderr)
