@@ -13,7 +13,8 @@ Functionality:
 - Read the Raw Review V1 Parquet file.
 - Validate the required user_id column.
 - Identify customers with valid, non-empty user_id values.
-- Count the total number of reviews submitted by each customer.
+- Count the total number of reviews submitted by each
+  customer.
 - Calculate the distribution of customers by review count.
 - Calculate the mean, median, standard deviation, minimum,
   and maximum number of reviews per customer.
@@ -21,16 +22,28 @@ Functionality:
   percentiles of customer review counts.
 - Calculate customer percentages and cumulative percentages
   for each review count.
+- Validate the required verified_purchase column.
+- Count reviews with verified_purchase set to TRUE.
+- Count reviews with verified_purchase set to FALSE.
+- Count reviews with missing verified_purchase values.
+- Calculate verified and unverified purchase percentages,
+  excluding missing values.
 - Print a detailed analysis report to the terminal.
 - Validate generated outputs before publishing them.
 ------------------------------------------------------------
 Note:
 - The input Raw Review V1 file is read-only.
 - Each review record contributes one count to its customer.
-- Customers with missing or blank user_id values are excluded.
-- Each customer appears exactly once in the customer-level output.
-- The distribution groups customers by their total review count.
-- Duplicate review records are retained and counted separately.
+- Customers with missing/blank user_id values are excluded.
+- Each customer appears exactly once in the customer-level
+  output.
+- The distribution groups customers by total review count.
+- Duplicate review records are retained and counted
+  separately.
+- Verified purchase statistics include all source review
+  records, regardless of user_id validity.
+- NULL verified_purchase values are reported separately.
+- Verified purchase percentages exclude NULL values.
 - A temporary output file is published only after validation.
 - Analysis outputs are saved as Parquet and JSON files.
 ============================================================
@@ -55,7 +68,7 @@ DEFAULT_INPUT = Path("data/raw/raw_review_v1.parquet")
 DEFAULT_OUTPUT_DIR = Path("scripts/raw_data/work/analysis/review_distribution_v1")
 
 USER_ID_COLUMN = "user_id"
-
+VERIFIED_PURCHASE_COLUMN = "verified_purchase"
 
 # =============================================================================
 # HELPER FUNCTIONS
@@ -88,6 +101,11 @@ def validate_input(input_path: Path) -> None:
         if USER_ID_COLUMN not in columns:
             raise ValueError(
                 f"Required column '{USER_ID_COLUMN}' not found in input dataset."
+            )
+
+        if VERIFIED_PURCHASE_COLUMN not in columns:
+            raise ValueError(
+                f"Required column '{VERIFIED_PURCHASE_COLUMN}' not found in input dataset."
             )
 
     finally:
@@ -232,6 +250,39 @@ def create_review_distribution(input_path: Path, output_dir: Path) -> None:
             """
         ).fetchone()
 
+        # PROFILE VERIFIED PURCHASE DISTRIBUTION
+
+        verified_stats = con.execute(
+            f"""
+            SELECT
+                COUNT(*) FILTER (
+                    WHERE verified_purchase IS TRUE
+                ) AS verified_true,
+
+                COUNT(*) FILTER (
+                    WHERE verified_purchase IS FALSE
+                ) AS verified_false,
+
+                COUNT(*) FILTER (
+                    WHERE verified_purchase IS NULL
+                ) AS verified_null
+
+            FROM read_parquet({sql_path(input_path)})
+            """
+        ).fetchone()
+
+        verified_true, verified_false, verified_null = verified_stats
+
+        verified_total = verified_true + verified_false
+
+        verified_true_percentage = (
+            verified_true * 100.0 / verified_total if verified_total else 0.0
+        )
+
+        verified_false_percentage = (
+            verified_false * 100.0 / verified_total if verified_total else 0.0
+        )
+
         total_rows, null_user_ids, blank_user_ids = source_stats
 
         excluded_rows = null_user_ids + blank_user_ids
@@ -338,6 +389,13 @@ def create_review_distribution(input_path: Path, output_dir: Path) -> None:
                 "excluded_total_records": excluded_rows,
                 "valid_review_records": total_valid_reviews,
                 "analysis_method": "COUNT(*) GROUP BY user_id",
+                "verified_purchase_true_count": verified_true,
+                "verified_purchase_false_count": verified_false,
+                "verified_purchase_null_count": verified_null,
+                "verified_purchase_true_percentage": round(verified_true_percentage, 4),
+                "verified_purchase_false_percentage": round(
+                    verified_false_percentage, 4
+                ),
             }
         )
 
@@ -480,6 +538,17 @@ def create_review_distribution(input_path: Path, output_dir: Path) -> None:
         print(f"Standard deviation:    {summary['stddev_reviews']:.2f}")
         print(f"Minimum reviews:       {summary['minimum_reviews']:,}")
         print(f"Maximum reviews:       {summary['maximum_reviews']:,}")
+
+        print("\nVERIFIED PURCHASE DISTRIBUTION")
+        print("-" * 72)
+
+        print(f"Verified purchases (True):  {verified_true:,}")
+        print(f"Unverified purchases (False): {verified_false:,}")
+        print(f"Missing values (NULL):      {verified_null:,}")
+        print(f"Total records:              {total_rows:,}")
+
+        print(f"\nVerified percentage:        {verified_true_percentage:.2f}%")
+        print(f"Unverified percentage:      {verified_false_percentage:.2f}%")
 
         print("\nREVIEW COUNT PERCENTILES")
         print("-" * 72)
