@@ -1,35 +1,57 @@
 [project]
-name = "closet-canvas"
+name = "closetcanvas"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-authors = [
-    { name = "Ajay D. Sudhir", email = "ajaydsudhir@gmail.com" }
-]
 requires-python = ">=3.12"
 dependencies = [
-    "gradio>=6.26.0",
-    "matplotlib>=3.11.1",
-    "numpy>=2.5.2",
-    "pandas>=3.0.5",
-    "pillow>=12.3.0",
+    "fastapi[standard]>=0.139.0",
+    "huggingface-hub>=1.28.0",
+    "paddleocr>=3.0",
+    # <3.3: the oneDNN PIR path raises NotImplementedError on every inference in 3.3.x.
+    # Lift the cap once https://github.com/PaddlePaddle/Paddle/issues/77340 is fixed.
+    "paddlepaddle>=3.2.2,<3.3",
+    "litellm>=1.100.0",
+    "pydantic-settings>=2.0",
+    "tqdm>=4.66",
+    "typer>=0.15",
+    "polars>=2.0.0",
+    "pyarrow>=25.0.1",
+    "duckdb>=1.5.6",
+    "gradio>=6.30.0",
     "requests>=2.34.2",
-    "scikit-learn>=1.9.0",
-    "torch>=2.14.0",
-    "tqdm>=4.70.0",
-    "transformers>=5.16.1",
+    "pillow>=12.3.0",
+    "transformers>=5.20.2",
+    "torch>=2.14.1",
+    "ftfy>=6.3.1",
+    "open-clip-torch>=3.3.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.3.5",
 ]
-
-[project.scripts]
-closet-canvas = "closet_canvas.cli:main"
-
-[build-system]
-requires = ["uv_build>=0.12.5,<0.13.0"]
-build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
+    "pandas>=3.0.5",
+    "pip>=26.2.2",
+    "pre-commit>=4.5.1",
     "pytest>=9.1.1",
-    "ruff>=0.16.4",
-    "ty>=0.0.74",
+    "ruff>=0.16.6",
 ]
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: real OCR/LLM calls against network resources (slow, excluded by default in CI)",
+]
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "C4", "RET", "ARG"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test doubles intentionally match the real function's signature; unused params there
+# (fixtures used only for their side effects, **kwargs sinks, unused mock args) aren't bugs.
+"tests/*" = ["ARG001", "ARG005"]

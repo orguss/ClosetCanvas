@@ -1,20 +1,15 @@
-# Dataset
-data/*
-
-# Notes
-Closet Canvas.one
-
-# Python
-.venv/
-__pycache__/
-
-# Testing
-.pytest_cache/
-
-# Linting / Formatting
-.ruff_cache/
-
+*.cache
+.github/
+*.csv
+*.json
+.jsonl
+*.jsonl.gz
 .env
-scripts/
+__pycache__/
+results/
+data/
+Closet Canvas.one
 OLD/
+raw/images/
 models/
+scripts/raw_data/work/
