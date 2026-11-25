@@ -5,9 +5,15 @@ from closet_canvas.rl_recommender.policies.base import (
     PolicyContext,
     PolicyScore,
 )
+from closet_canvas.rl_recommender.policies.baselines import (
+    GreedyPolicy,
+    RandomPolicy,
+)
 
 __all__ = [
     "BasePolicy",
+    "GreedyPolicy",
     "PolicyContext",
     "PolicyScore",
+    "RandomPolicy",
 ]
