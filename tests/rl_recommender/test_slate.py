@@ -9,6 +9,7 @@ from closet_canvas.rl_recommender.config import SlateConfig
 from closet_canvas.rl_recommender.policies import (
     GreedyPolicy,
     PolicyContext,
+    PolicyScore,
     RandomPolicy,
 )
 from closet_canvas.rl_recommender.slate import SlateBuilder
@@ -326,6 +327,26 @@ class TestRelevanceNormalization:
             "B": pytest.approx(0.5),
             "C": pytest.approx(1.0),
         }
+
+    def test_uncertainty_bonus_affects_relevance(self) -> None:
+        scores = {
+            "A": PolicyScore(
+                product_id="A",
+                expected_reward=0.2,
+                uncertainty=0.8,
+            ),
+            "B": PolicyScore(
+                product_id="B",
+                expected_reward=0.8,
+                uncertainty=0.0,
+            ),
+        }
+
+        relevance = SlateBuilder.normalize_relevance(scores)
+
+        assert relevance["A"] == pytest.approx(1.0)
+        assert relevance["B"] == pytest.approx(0.0)
+        assert relevance["A"] > relevance["B"]
 
 
 class TestDiversity:

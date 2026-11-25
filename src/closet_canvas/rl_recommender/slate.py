@@ -162,11 +162,15 @@ class SlateBuilder:
     def normalize_relevance(
         score_by_id: Mapping[str, PolicyScore],
     ) -> dict[str, float]:
-        """Normalize expected rewards into the range [0, 1]."""
+        """Normalize optimistic policy scores into the range [0, 1]."""
         product_ids = list(score_by_id)
 
         values = np.array(
-            [score_by_id[product_id].expected_reward for product_id in product_ids],
+            [
+                score_by_id[product_id].expected_reward
+                + score_by_id[product_id].uncertainty
+                for product_id in product_ids
+            ],
             dtype=np.float64,
         )
 
