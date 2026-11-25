@@ -1,0 +1,497 @@
+"""Offline evaluation metrics for recommendation rankings."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from math import log2
+from types import MappingProxyType
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+
+@dataclass(frozen=True, slots=True)
+class QueryEvaluation:
+    """Evaluation metrics for one recommendation query."""
+
+    query_id: str
+    metrics: Mapping[str, float]
+    recommended_product_ids: tuple[str, ...]
+    relevant_product_count: int
+
+    def __post_init__(self) -> None:
+        if not self.query_id:
+            raise ValueError("query_id must not be empty.")
+
+        object.__setattr__(
+            self,
+            "metrics",
+            MappingProxyType(dict(self.metrics)),
+        )
+
+        object.__setattr__(
+            self,
+            "recommended_product_ids",
+            tuple(self.recommended_product_ids),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationReport:
+    """Aggregated offline evaluation results."""
+
+    metrics: Mapping[str, float | None]
+    query_results: tuple[QueryEvaluation, ...]
+    num_queries: int
+    num_recommendations: int
+    catalog_coverage: float | None
+    intra_list_diversity: float | None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "metrics",
+            MappingProxyType(dict(self.metrics)),
+        )
+
+        object.__setattr__(
+            self,
+            "query_results",
+            tuple(self.query_results),
+        )
+
+
+def validate_cutoffs(cutoffs: Sequence[int]) -> tuple[int, ...]:
+    """Validate and normalize evaluation cutoffs."""
+
+    normalized = tuple(cutoffs)
+
+    if not normalized:
+        raise ValueError("At least one evaluation cutoff is required.")
+
+    if any(
+        isinstance(cutoff, bool) or not isinstance(cutoff, int) or cutoff <= 0
+        for cutoff in normalized
+    ):
+        raise ValueError("Every cutoff must be a positive integer.")
+
+    if len(set(normalized)) != len(normalized):
+        raise ValueError("Evaluation cutoffs must be unique.")
+
+    return tuple(sorted(normalized))
+
+
+def validate_rankings(
+    rankings: Mapping[str, Sequence[str]],
+    relevance: Mapping[str, Collection[str]],
+) -> None:
+    """Validate recommendation rankings and relevance annotations."""
+
+    if not rankings:
+        raise ValueError("rankings must contain at least one query.")
+
+    if set(rankings) != set(relevance):
+        raise ValueError("rankings and relevance must contain identical query IDs.")
+
+    for query_id, product_ids in rankings.items():
+        if not isinstance(query_id, str) or not query_id:
+            raise ValueError("Every query ID must be a nonempty string.")
+
+        if isinstance(product_ids, (str, bytes)):
+            raise TypeError(
+                f"Ranking for query {query_id!r} must be a sequence "
+                "of product IDs, not a string."
+            )
+
+        if not isinstance(product_ids, Sequence):
+            raise TypeError(f"Ranking for query {query_id!r} must be a sequence.")
+
+        if any(
+            not isinstance(product_id, str) or not product_id
+            for product_id in product_ids
+        ):
+            raise ValueError(
+                f"Ranking for query {query_id!r} contains an invalid product ID."
+            )
+
+        if len(product_ids) != len(set(product_ids)):
+            raise ValueError(
+                f"Ranking for query {query_id!r} contains duplicate product IDs."
+            )
+
+        relevant_ids = relevance[query_id]
+
+        if isinstance(relevant_ids, (str, bytes)):
+            raise TypeError(
+                f"Relevance for query {query_id!r} must be a collection "
+                "of product IDs, not a string."
+            )
+
+        if not isinstance(relevant_ids, Collection):
+            raise TypeError(f"Relevance for query {query_id!r} must be a collection.")
+
+        if any(
+            not isinstance(product_id, str) or not product_id
+            for product_id in relevant_ids
+        ):
+            raise ValueError(
+                f"Relevance for query {query_id!r} contains an invalid product ID."
+            )
+
+
+def calculate_precision_at_k(
+    ranked_product_ids: Sequence[str],
+    relevant_product_ids: Collection[str],
+    k: int,
+) -> float:
+    """Calculate Precision@K using binary relevance."""
+
+    validate_single_cutoff(k)
+
+    recommended = ranked_product_ids[:k]
+
+    if not recommended:
+        return 0.0
+
+    relevant_count = sum(
+        product_id in relevant_product_ids for product_id in recommended
+    )
+
+    return relevant_count / k
+
+
+def calculate_recall_at_k(
+    ranked_product_ids: Sequence[str],
+    relevant_product_ids: Collection[str],
+    k: int,
+) -> float:
+    """Calculate Recall@K using binary relevance."""
+
+    validate_single_cutoff(k)
+
+    if not relevant_product_ids:
+        return 0.0
+
+    recommended = ranked_product_ids[:k]
+
+    relevant_count = sum(
+        product_id in relevant_product_ids for product_id in recommended
+    )
+
+    return relevant_count / len(relevant_product_ids)
+
+
+def calculate_hit_rate_at_k(
+    ranked_product_ids: Sequence[str],
+    relevant_product_ids: Collection[str],
+    k: int,
+) -> float:
+    """Return one if at least one relevant product appears in the top K."""
+
+    validate_single_cutoff(k)
+
+    return float(
+        any(product_id in relevant_product_ids for product_id in ranked_product_ids[:k])
+    )
+
+
+def calculate_ndcg_at_k(
+    ranked_product_ids: Sequence[str],
+    relevant_product_ids: Collection[str],
+    k: int,
+) -> float:
+    """Calculate binary-relevance Normalized Discounted Cumulative Gain."""
+
+    validate_single_cutoff(k)
+
+    if not relevant_product_ids:
+        return 0.0
+
+    recommended = ranked_product_ids[:k]
+
+    dcg = sum(
+        1.0 / log2(position + 1)
+        for position, product_id in enumerate(recommended, start=1)
+        if product_id in relevant_product_ids
+    )
+
+    ideal_relevant_count = min(len(relevant_product_ids), k)
+
+    ideal_dcg = sum(
+        1.0 / log2(position + 1) for position in range(1, ideal_relevant_count + 1)
+    )
+
+    if ideal_dcg == 0.0:
+        return 0.0
+
+    return dcg / ideal_dcg
+
+
+def calculate_mrr_at_k(
+    ranked_product_ids: Sequence[str],
+    relevant_product_ids: Collection[str],
+    k: int,
+) -> float:
+    """Calculate reciprocal rank of the first relevant product in top K."""
+
+    validate_single_cutoff(k)
+
+    for position, product_id in enumerate(
+        ranked_product_ids[:k],
+        start=1,
+    ):
+        if product_id in relevant_product_ids:
+            return 1.0 / position
+
+    return 0.0
+
+
+def validate_single_cutoff(k: int) -> None:
+    """Validate an individual metric cutoff."""
+
+    if isinstance(k, bool) or not isinstance(k, int) or k <= 0:
+        raise ValueError("k must be a positive integer.")
+
+
+def calculate_query_metrics(
+    ranked_product_ids: Sequence[str],
+    relevant_product_ids: Collection[str],
+    cutoffs: Sequence[int],
+) -> dict[str, float]:
+    """Calculate all ranking metrics for one query."""
+
+    metrics: dict[str, float] = {}
+
+    for k in cutoffs:
+        metrics[f"precision@{k}"] = calculate_precision_at_k(
+            ranked_product_ids,
+            relevant_product_ids,
+            k,
+        )
+
+        metrics[f"recall@{k}"] = calculate_recall_at_k(
+            ranked_product_ids,
+            relevant_product_ids,
+            k,
+        )
+
+        metrics[f"hit_rate@{k}"] = calculate_hit_rate_at_k(
+            ranked_product_ids,
+            relevant_product_ids,
+            k,
+        )
+
+        metrics[f"ndcg@{k}"] = calculate_ndcg_at_k(
+            ranked_product_ids,
+            relevant_product_ids,
+            k,
+        )
+
+        metrics[f"mrr@{k}"] = calculate_mrr_at_k(
+            ranked_product_ids,
+            relevant_product_ids,
+            k,
+        )
+
+    return metrics
+
+
+def validate_embeddings(
+    embeddings: Mapping[str, ArrayLike],
+) -> dict[str, NDArray[np.float64]]:
+    """Validate product embeddings and return normalized arrays."""
+
+    if not embeddings:
+        raise ValueError("embeddings must not be empty.")
+
+    validated: dict[str, NDArray[np.float64]] = {}
+    expected_dimension: int | None = None
+
+    for product_id, embedding in embeddings.items():
+        if not isinstance(product_id, str) or not product_id:
+            raise ValueError("Embedding product IDs must be nonempty strings.")
+
+        vector = np.asarray(embedding, dtype=np.float64)
+
+        if vector.ndim != 1 or vector.size == 0:
+            raise ValueError(
+                f"Embedding for {product_id!r} must be a nonempty "
+                "one-dimensional vector."
+            )
+
+        if not np.all(np.isfinite(vector)):
+            raise ValueError(
+                f"Embedding for {product_id!r} contains non-finite values."
+            )
+
+        if expected_dimension is None:
+            expected_dimension = vector.size
+        elif vector.size != expected_dimension:
+            raise ValueError("All embeddings must have the same dimension.")
+
+        if np.linalg.norm(vector) == 0.0:
+            raise ValueError(f"Embedding for {product_id!r} has zero magnitude.")
+
+        validated[product_id] = vector
+
+    return validated
+
+
+def calculate_intra_list_diversity(
+    product_ids: Sequence[str],
+    embeddings: Mapping[str, ArrayLike],
+) -> float:
+    """Calculate mean pairwise cosine distance within a recommendation list.
+
+    Cosine distance is defined as 1 - cosine similarity.
+    The result ranges from 0 to 2.
+    """
+
+    if len(product_ids) < 2:
+        return 0.0
+
+    validated_embeddings = validate_embeddings(embeddings)
+
+    missing_ids = set(product_ids).difference(validated_embeddings)
+
+    if missing_ids:
+        raise ValueError(
+            f"Missing embeddings for recommended products: {sorted(missing_ids)}"
+        )
+
+    vectors = np.stack([validated_embeddings[product_id] for product_id in product_ids])
+
+    norms = np.linalg.norm(vectors, axis=1)
+    normalized_vectors = vectors / norms[:, np.newaxis]
+
+    similarity_matrix = normalized_vectors @ normalized_vectors.T
+
+    upper_triangle = similarity_matrix[np.triu_indices(len(product_ids), k=1)]
+
+    distances = 1.0 - np.clip(upper_triangle, -1.0, 1.0)
+
+    return float(np.mean(distances))
+
+
+def evaluate_rankings(
+    rankings: Mapping[str, Sequence[str]],
+    relevance: Mapping[str, Collection[str]],
+    cutoffs: Sequence[int] = (5, 10),
+    catalog_product_ids: Collection[str] | None = None,
+    embeddings: Mapping[str, ArrayLike] | None = None,
+) -> EvaluationReport:
+    """Evaluate recommendation rankings against ground-truth relevance.
+
+    Args:
+        rankings: Query IDs mapped to ranked product IDs.
+        relevance: Query IDs mapped to relevant product IDs.
+        cutoffs: Ranking positions at which to calculate metrics.
+        catalog_product_ids: Optional complete catalog for coverage.
+        embeddings: Optional product embeddings for diversity.
+
+    Returns:
+        An evaluation report with per-query and aggregate metrics.
+
+    Notes:
+        Queries with no relevant products receive zero recall, NDCG,
+        hit rate, and MRR. They remain included in macro averages.
+        Precision uses K as its denominator, even when fewer than K
+        products were returned.
+    """
+
+    validate_rankings(rankings, relevance)
+    normalized_cutoffs = validate_cutoffs(cutoffs)
+
+    if catalog_product_ids is not None:
+        if isinstance(catalog_product_ids, (str, bytes)):
+            raise TypeError("catalog_product_ids must be a collection.")
+
+        if not isinstance(catalog_product_ids, Collection):
+            raise TypeError("catalog_product_ids must be a collection.")
+
+        if any(
+            not isinstance(product_id, str) or not product_id
+            for product_id in catalog_product_ids
+        ):
+            raise ValueError("catalog_product_ids contains an invalid product ID.")
+
+        if not catalog_product_ids:
+            raise ValueError("catalog_product_ids must not be empty.")
+
+    if embeddings is not None:
+        validated_embeddings = validate_embeddings(embeddings)
+    else:
+        validated_embeddings = None
+
+    query_results: list[QueryEvaluation] = []
+
+    for query_id, ranked_product_ids in rankings.items():
+        query_metrics = calculate_query_metrics(
+            ranked_product_ids,
+            relevance[query_id],
+            normalized_cutoffs,
+        )
+
+        query_results.append(
+            QueryEvaluation(
+                query_id=query_id,
+                metrics=query_metrics,
+                recommended_product_ids=tuple(ranked_product_ids),
+                relevant_product_count=len(relevance[query_id]),
+            )
+        )
+
+    metric_names = tuple(query_results[0].metrics)
+
+    aggregate_metrics = {
+        metric_name: float(
+            np.mean([result.metrics[metric_name] for result in query_results])
+        )
+        for metric_name in metric_names
+    }
+
+    recommended_product_ids = {
+        product_id
+        for result in query_results
+        for product_id in result.recommended_product_ids
+    }
+
+    if catalog_product_ids is not None:
+        catalog_ids = set(catalog_product_ids)
+
+        unknown_ids = recommended_product_ids.difference(catalog_ids)
+
+        if unknown_ids:
+            raise ValueError(
+                "Recommendations contain products outside the catalog: "
+                f"{sorted(unknown_ids)}"
+            )
+
+        catalog_coverage = len(recommended_product_ids) / len(catalog_ids)
+    else:
+        catalog_coverage = None
+
+    if validated_embeddings is not None:
+        query_diversities = [
+            calculate_intra_list_diversity(
+                result.recommended_product_ids,
+                validated_embeddings,
+            )
+            for result in query_results
+        ]
+
+        intra_list_diversity = float(np.mean(query_diversities))
+    else:
+        intra_list_diversity = None
+
+    return EvaluationReport(
+        metrics=aggregate_metrics,
+        query_results=tuple(query_results),
+        num_queries=len(query_results),
+        num_recommendations=sum(
+            len(result.recommended_product_ids) for result in query_results
+        ),
+        catalog_coverage=catalog_coverage,
+        intra_list_diversity=intra_list_diversity,
+    )
