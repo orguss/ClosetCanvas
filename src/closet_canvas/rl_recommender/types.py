@@ -1,0 +1,279 @@
+"""Shared data structures for the Closet Canvas RL recommender."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from math import isfinite
+from numbers import Real
+from typing import Any
+
+
+def validate_id(value: str, field_name: str) -> None:
+    """Ensure an identifier is a non-empty string."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} must be a non-empty string.")
+
+
+def validate_timestamp(value: datetime, field_name: str) -> None:
+    """Ensure a timestamp is timezone-aware."""
+    if (
+        not isinstance(value, datetime)
+        or value.tzinfo is None
+        or value.utcoffset() is None
+    ):
+        raise ValueError(f"{field_name} must be a timezone-aware datetime.")
+
+
+def validate_nonnegative_integer(value: int, field_name: str) -> None:
+    """Ensure a value is a non-negative integer."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{field_name} must be a non-negative integer.")
+
+
+def validate_finite_number(value: Real, field_name: str) -> float:
+    """Convert a real number to float and reject non-finite values."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError(f"{field_name} must be a finite number.")
+
+    number = float(value)
+    if not isfinite(number):
+        raise ValueError(f"{field_name} must be a finite number.")
+
+    return number
+
+
+def normalize_ids(values: tuple[str, ...], field_name: str) -> tuple[str, ...]:
+    """Convert identifiers to a tuple and reject empty or duplicate IDs."""
+    if isinstance(values, (str, bytes)):
+        raise ValueError(f"{field_name} must be a collection of identifiers.")
+
+    try:
+        identifiers = tuple(values)
+    except TypeError as exc:
+        raise ValueError(f"{field_name} must be a collection of identifiers.") from exc
+
+    for identifier in identifiers:
+        validate_id(identifier, field_name)
+
+    if len(identifiers) != len(set(identifiers)):
+        raise ValueError(f"{field_name} must contain unique identifiers.")
+
+    return identifiers
+
+
+@dataclass(frozen=True, slots=True)
+class Product:
+    """Represent a catalog product and its embedding matrix index."""
+
+    product_id: str
+    embedding_index: int
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Validate product fields and copy metadata."""
+        validate_id(self.product_id, "product_id")
+        validate_nonnegative_integer(self.embedding_index, "embedding_index")
+
+        if not isinstance(self.metadata, Mapping):
+            raise ValueError("metadata must be a mapping.")
+
+        object.__setattr__(self, "metadata", dict(self.metadata))
+
+
+@dataclass(frozen=True, slots=True)
+class UserPreferenceState:
+    """Store a user's current embedding-based preference representation."""
+
+    user_id: str
+    preference: tuple[float, ...] | None = None
+    interaction_count: int = 0
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def __post_init__(self) -> None:
+        """Validate and normalize the user's preference state."""
+        validate_id(self.user_id, "user_id")
+        validate_nonnegative_integer(self.interaction_count, "interaction_count")
+        validate_timestamp(self.updated_at, "updated_at")
+
+        if self.preference is None:
+            return
+
+        if isinstance(self.preference, (str, bytes)):
+            raise ValueError("preference must be a numeric sequence.")
+
+        try:
+            preference = tuple(
+                validate_finite_number(value, "preference") for value in self.preference
+            )
+        except TypeError as exc:
+            raise ValueError("preference must be a numeric sequence.") from exc
+
+        if not preference:
+            raise ValueError("preference must not be empty.")
+
+        object.__setattr__(self, "preference", preference)
+
+
+@dataclass(frozen=True, slots=True)
+class RankingFeedback:
+    """Represent a user's ordered ranking of recommended products."""
+
+    recommendation_id: str
+    user_id: str
+    ranked_product_ids: tuple[str, ...]
+    submitted_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def __post_init__(self) -> None:
+        """Validate feedback identifiers, ranking, and submission time."""
+        validate_id(self.recommendation_id, "recommendation_id")
+        validate_id(self.user_id, "user_id")
+        validate_timestamp(self.submitted_at, "submitted_at")
+
+        object.__setattr__(
+            self,
+            "ranked_product_ids",
+            normalize_ids(self.ranked_product_ids, "ranked_product_ids"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RecommendationItem:
+    """Represent a product's position in a recommendation slate."""
+
+    product_id: str
+    position: int
+
+    def __post_init__(self) -> None:
+        """Validate the product identifier and display position."""
+        validate_id(self.product_id, "product_id")
+        validate_nonnegative_integer(self.position, "position")
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyDecision:
+    """Record a policy's estimates and selection information for a product."""
+
+    product_id: str
+    position: int
+    expected_reward: float | None = None
+    uncertainty: float | None = None
+    selection_probability: float | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the decision position and optional policy estimates."""
+        validate_id(self.product_id, "product_id")
+        validate_nonnegative_integer(self.position, "position")
+
+        if self.expected_reward is not None:
+            object.__setattr__(
+                self,
+                "expected_reward",
+                validate_finite_number(self.expected_reward, "expected_reward"),
+            )
+
+        if self.uncertainty is not None:
+            uncertainty = validate_finite_number(
+                self.uncertainty,
+                "uncertainty",
+            )
+            if uncertainty < 0:
+                raise ValueError("uncertainty must be non-negative.")
+
+            object.__setattr__(self, "uncertainty", uncertainty)
+
+        if self.selection_probability is not None:
+            probability = validate_finite_number(
+                self.selection_probability,
+                "selection_probability",
+            )
+            if not 0.0 <= probability <= 1.0:
+                raise ValueError("selection_probability must be between 0 and 1.")
+
+            object.__setattr__(self, "selection_probability", probability)
+
+
+@dataclass(frozen=True, slots=True)
+class RecommendationSlate:
+    """Represent a recommendation slate and its associated policy decisions."""
+
+    recommendation_id: str
+    user_id: str
+    items: tuple[RecommendationItem, ...]
+    policy_name: str
+    policy_version: str
+    decisions: tuple[PolicyDecision, ...] = ()
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def __post_init__(self) -> None:
+        """Validate slate contents and match decisions to displayed products."""
+        validate_id(self.recommendation_id, "recommendation_id")
+        validate_id(self.user_id, "user_id")
+        validate_id(self.policy_name, "policy_name")
+        validate_id(self.policy_version, "policy_version")
+        validate_timestamp(self.created_at, "created_at")
+
+        try:
+            items = tuple(self.items)
+            decisions = tuple(self.decisions)
+        except TypeError as exc:
+            raise ValueError("items and decisions must be iterable.") from exc
+
+        if not items:
+            raise ValueError("A recommendation slate must contain at least one item.")
+
+        if not all(isinstance(item, RecommendationItem) for item in items):
+            raise ValueError("items must contain RecommendationItem instances.")
+
+        if not all(isinstance(decision, PolicyDecision) for decision in decisions):
+            raise ValueError("decisions must contain PolicyDecision instances.")
+
+        product_ids = [item.product_id for item in items]
+        if len(product_ids) != len(set(product_ids)):
+            raise ValueError(
+                "A recommendation slate cannot contain duplicate products."
+            )
+
+        positions = [item.position for item in items]
+        if sorted(positions) != list(range(len(items))):
+            raise ValueError("Slate positions must be contiguous and start at zero.")
+
+        item_by_position = {item.position: item.product_id for item in items}
+        decision_positions = [decision.position for decision in decisions]
+
+        if len(decision_positions) != len(set(decision_positions)):
+            raise ValueError("Policy decision positions must be unique.")
+
+        for decision in decisions:
+            if item_by_position.get(decision.position) != decision.product_id:
+                raise ValueError(
+                    "Each policy decision must match its displayed slate item."
+                )
+
+        object.__setattr__(self, "items", items)
+        object.__setattr__(self, "decisions", decisions)
+
+
+@dataclass(frozen=True, slots=True)
+class Interaction:
+    """Record the products actually displayed to a user."""
+
+    recommendation_id: str
+    user_id: str
+    displayed_product_ids: tuple[str, ...]
+    policy_name: str
+    policy_version: str
+    displayed_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def __post_init__(self) -> None:
+        """Validate impression identifiers, displayed products, and timestamp."""
+        validate_id(self.recommendation_id, "recommendation_id")
+        validate_id(self.user_id, "user_id")
+        validate_id(self.policy_name, "policy_name")
+        validate_id(self.policy_version, "policy_version")
+        validate_timestamp(self.displayed_at, "displayed_at")
+
+        object.__setattr__(
+            self,
+            "displayed_product_ids",
+            normalize_ids(self.displayed_product_ids, "displayed_product_ids"),
+        )

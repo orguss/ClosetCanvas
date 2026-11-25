@@ -1,3 +1,7 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "closetcanvas"
 version = "0.1.0"
@@ -55,3 +59,6 @@ ignore = ["E501"]
 # Test doubles intentionally match the real function's signature; unused params there
 # (fixtures used only for their side effects, **kwargs sinks, unused mock args) aren't bugs.
 "tests/*" = ["ARG001", "ARG005"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/closet_canvas"]
