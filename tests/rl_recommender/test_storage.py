@@ -10,6 +10,7 @@ from closet_canvas.rl_recommender.storage import RecommenderStorage
 from closet_canvas.rl_recommender.types import (
     Interaction,
     PolicyDecision,
+    RankingFeedback,
     RecommendationItem,
     RecommendationSlate,
     UserPreferenceState,
@@ -77,6 +78,16 @@ def interaction(timestamp):
         policy_name="linucb",
         policy_version="1.0",
         displayed_at=timestamp,
+    )
+
+
+@pytest.fixture
+def ranking_feedback(timestamp):
+    return RankingFeedback(
+        recommendation_id="recommendation-1",
+        user_id="user-1",
+        ranked_product_ids=("product-2", "product-1"),
+        submitted_at=timestamp,
     )
 
 
@@ -321,6 +332,236 @@ class TestInteractionStorage:
         assert storage.list_interactions() == ()
 
 
+class TestFeedbackStorage:
+    def test_save_and_load_feedback(
+        self,
+        storage,
+        ranking_feedback,
+    ):
+        storage.save_feedback(ranking_feedback)
+
+        loaded = storage.load_feedback("recommendation-1")
+
+        assert loaded == ranking_feedback
+
+    def test_preserves_ranking_order(
+        self,
+        storage,
+        ranking_feedback,
+    ):
+        storage.save_feedback(ranking_feedback)
+
+        loaded = storage.load_feedback("recommendation-1")
+
+        assert loaded.ranked_product_ids == (
+            "product-2",
+            "product-1",
+        )
+
+    def test_feedback_claim_rejects_concurrent_claim(
+        self,
+        storage,
+    ):
+        with (
+            storage.feedback_claim(
+                "user-1",
+                "recommendation-1",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+            pytest.raises(
+                ValueError,
+                match="already being processed",
+            ),
+            storage.feedback_claim(
+                "user-1",
+                "recommendation-1",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+        ):
+            pass
+
+    def test_feedback_claim_releases_lock_after_exception(
+        self,
+        storage,
+    ):
+        with (
+            pytest.raises(RuntimeError, match="Simulated failure"),
+            storage.feedback_claim(
+                "user-1",
+                "recommendation-1",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+        ):
+            raise RuntimeError("Simulated failure")
+
+        with storage.feedback_claim(
+            "user-1",
+            "recommendation-1",
+            policy_name="linucb",
+            policy_version="1.0",
+        ):
+            pass
+
+    def test_feedback_claims_are_isolated_across_different_policies(
+        self,
+        storage,
+    ):
+        with (
+            storage.feedback_claim(
+                "user-1",
+                "recommendation-1",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+            storage.feedback_claim(
+                "user-2",
+                "recommendation-2",
+                policy_name="linucb",
+                policy_version="2.0",
+            ),
+        ):
+            pass
+
+    def test_feedback_update_saves_all_records(
+        self,
+        storage,
+        ranking_feedback,
+        preference_state,
+    ):
+        policy_state = {
+            "schema_version": 1,
+            "users": {},
+        }
+
+        storage.save_feedback_update(
+            feedback=ranking_feedback,
+            preference_state=preference_state,
+            policy_name="linucb",
+            policy_version="1.0",
+            policy_state=policy_state,
+        )
+
+        assert storage.load_feedback("recommendation-1") == ranking_feedback
+        assert storage.load_preference_state("user-1") == preference_state
+        assert storage.load_policy_state("linucb", "1.0") == policy_state
+
+    def test_feedback_claim_rejects_concurrent_updates_to_same_policy(
+        self,
+        storage,
+    ):
+        with (
+            storage.feedback_claim(
+                "user-1",
+                "recommendation-1",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+            pytest.raises(
+                ValueError,
+                match="already being processed",
+            ),
+            storage.feedback_claim(
+                "user-2",
+                "recommendation-2",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+        ):
+            pass
+
+    def test_feedback_claim_allows_different_policy_names(
+        self,
+        storage,
+    ):
+        with (
+            storage.feedback_claim(
+                "user-1",
+                "recommendation-1",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+            storage.feedback_claim(
+                "user-2",
+                "recommendation-2",
+                policy_name="random",
+                policy_version="1.0",
+            ),
+        ):
+            pass
+
+    def test_feedback_update_rolls_back_when_feedback_save_fails(
+        self,
+        storage,
+        ranking_feedback,
+        preference_state,
+        monkeypatch,
+    ):
+        previous_preference = preference_state
+
+        storage.save_preference_state(previous_preference)
+
+        previous_policy = {
+            "schema_version": 1,
+            "users": {"user-1": {"update_count": 1}},
+        }
+
+        storage.save_policy_state(
+            "linucb",
+            "1.0",
+            previous_policy,
+        )
+
+        def failing_save_feedback(feedback):
+            raise OSError("Simulated feedback write failure.")
+
+        monkeypatch.setattr(
+            storage,
+            "save_feedback",
+            failing_save_feedback,
+        )
+
+        updated_preference = UserPreferenceState(
+            user_id="user-1",
+            preference=(0.8, 0.6, 0.4),
+            interaction_count=6,
+            updated_at=preference_state.updated_at,
+        )
+
+        with pytest.raises(OSError, match="Simulated feedback write failure"):
+            storage.save_feedback_update(
+                feedback=ranking_feedback,
+                preference_state=updated_preference,
+                policy_name="linucb",
+                policy_version="1.0",
+                policy_state={"schema_version": 1, "users": {}},
+            )
+
+        assert storage.load_preference_state("user-1") == previous_preference
+        assert storage.load_policy_state("linucb", "1.0") == previous_policy
+        assert storage.load_feedback("recommendation-1") is None
+
+    def test_preserves_submission_timestamp(
+        self,
+        storage,
+        ranking_feedback,
+    ):
+        storage.save_feedback(ranking_feedback)
+
+        loaded = storage.load_feedback("recommendation-1")
+
+        assert loaded.submitted_at == ranking_feedback.submitted_at
+
+    def test_missing_feedback_returns_none(self, storage):
+        assert storage.load_feedback("missing-recommendation") is None
+
+    def test_rejects_wrong_feedback_type(self, storage):
+        with pytest.raises(TypeError):
+            storage.save_feedback({})
+
+
 class TestPolicyStorage:
     def test_save_and_load_policy_state(self, storage):
         policy_state = {
@@ -465,3 +706,51 @@ class TestRecordValidation:
     def test_rejects_non_string_mapping_keys(self, storage):
         with pytest.raises(TypeError, match="keys must be strings"):
             storage.normalize_json_value({1: "value"})
+
+    def test_feedback_claim_rejects_concurrent_claim_for_same_user(
+        self,
+        storage,
+    ):
+        with (
+            storage.feedback_claim(
+                "user-1",
+                "recommendation-1",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+            pytest.raises(
+                ValueError,
+                match="already being processed",
+            ),
+            storage.feedback_claim(
+                "user-1",
+                "recommendation-2",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+        ):
+            pass
+
+    def test_feedback_claim_rejects_same_recommendation_for_different_users(
+        self,
+        storage,
+    ):
+        with (
+            storage.feedback_claim(
+                "user-1",
+                "recommendation-1",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+            pytest.raises(
+                ValueError,
+                match="already being processed",
+            ),
+            storage.feedback_claim(
+                "user-2",
+                "recommendation-1",
+                policy_name="linucb",
+                policy_version="1.0",
+            ),
+        ):
+            pass

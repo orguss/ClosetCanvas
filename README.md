@@ -1,6 +1,6 @@
 # Closet Canvas
 
-Closet Canvas is a RL-based personalized recommendation system that learns an individual's evolving preferences through sequential ranking feedback and adapts its recommendation policy to maximize preference satisfaction over successive interactions.
+Closet Canvas is a personalized garment recommender. It learns a user's preferences from their rankings of five-product slates and updates the next slate after each round.
 
 This repo currently includes a **size-chart extraction pipeline**: it downloads product listings from a Hugging Face dataset, OCRs the size-chart image for each item with PaddleOCR, and uses an LLM (via [litellm](https://docs.litellm.ai/), so any provider works — Ollama, Gemini, OpenAI, etc.) to turn the raw OCR text into a clean, standardized JSON size chart.
 

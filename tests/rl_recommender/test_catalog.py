@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
+import polars as pl
 import pytest
 
 from closet_canvas.rl_recommender.catalog import ProductCatalog
@@ -404,12 +404,14 @@ def test_catalog_rejects_wrong_configured_embedding_dimension(
 def test_catalog_normalizes_embeddings_by_default(
     catalog: ProductCatalog,
 ) -> None:
-    """Embedding vectors should have unit norm by default."""
-    norms = np.linalg.norm(catalog.embeddings, axis=1)
+    """Retrieved embedding vectors should have unit norm by default."""
+    embeddings = catalog.get_embeddings(catalog.product_ids)
+
+    norms = np.linalg.norm(embeddings, axis=1)
 
     np.testing.assert_allclose(
         norms,
-        np.ones(4),
+        np.ones(len(catalog.product_ids)),
         rtol=1e-6,
         atol=1e-6,
     )
@@ -951,7 +953,7 @@ def test_load_metadata_from_parquet(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Parquet metadata loading should return records from the DataFrame."""
+    """Parquet metadata loading should return records from Polars."""
     metadata_path = tmp_path / "metadata.parquet"
     metadata_path.touch()
 
@@ -962,13 +964,15 @@ def test_load_metadata_from_parquet(
         }
     ]
 
-    expected_frame = pd.DataFrame(records)
+    class MockDataFrame:
+        def to_dicts(self) -> list[dict]:
+            return records
 
-    def mock_read_parquet(path: Path) -> pd.DataFrame:
+    def mock_read_parquet(path: Path) -> MockDataFrame:
         assert path == metadata_path
-        return expected_frame
+        return MockDataFrame()
 
-    monkeypatch.setattr(pd, "read_parquet", mock_read_parquet)
+    monkeypatch.setattr(pl, "read_parquet", mock_read_parquet)
 
     loaded = ProductCatalog.load_metadata(metadata_path)
 

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,7 @@ from closet_canvas.rl_recommender.config import StorageConfig
 from closet_canvas.rl_recommender.types import (
     Interaction,
     PolicyDecision,
+    RankingFeedback,
     RecommendationItem,
     RecommendationSlate,
     UserPreferenceState,
@@ -44,6 +47,7 @@ class RecommenderStorage:
             "recommendations",
             "interactions",
             "policies",
+            "feedbacks",
         }
 
         if record_type not in valid_record_types:
@@ -55,6 +59,67 @@ class RecommenderStorage:
         identifier_hash = hashlib.sha256(identifier.encode("utf-8")).hexdigest()
 
         return self.directory / record_type / f"{identifier_hash}.json"
+
+    @contextmanager
+    def feedback_claim(
+        self,
+        user_id: str,
+        recommendation_id: str,
+        policy_name: str,
+        policy_version: str,
+    ) -> Iterator[None]:
+        """Acquire exclusive user, recommendation, and policy locks."""
+
+        preference_path = self.record_path(
+            "preferences",
+            user_id,
+        )
+
+        feedback_path = self.record_path(
+            "feedbacks",
+            recommendation_id,
+        )
+
+        policy_identifier = f"{policy_name}:{policy_version}"
+        policy_path = self.record_path(
+            "policies",
+            policy_identifier,
+        )
+
+        lock_directory = feedback_path.parent / ".locks"
+        lock_directory.mkdir(parents=True, exist_ok=True)
+
+        lock_paths = sorted(
+            [
+                lock_directory / f"user-{preference_path.stem}.lock",
+                lock_directory / f"recommendation-{feedback_path.stem}.lock",
+                lock_directory / f"policy-{policy_path.stem}.lock",
+            ],
+            key=str,
+        )
+
+        with ExitStack() as stack:
+            for lock_path in lock_paths:
+                lock_file = stack.enter_context(lock_path.open("a", encoding="utf-8"))
+
+                try:
+                    fcntl.flock(
+                        lock_file.fileno(),
+                        fcntl.LOCK_EX | fcntl.LOCK_NB,
+                    )
+                except BlockingIOError:
+                    raise ValueError(
+                        "Feedback is already being processed for this "
+                        "user, recommendation, or policy."
+                    ) from None
+
+                stack.callback(
+                    fcntl.flock,
+                    lock_file.fileno(),
+                    fcntl.LOCK_UN,
+                )
+
+            yield
 
     def normalize_json_value(self, value: Any) -> Any:
         """Convert supported Python and NumPy values into JSON values."""
@@ -139,6 +204,42 @@ class RecommenderStorage:
                 temporary_path.unlink(missing_ok=True)
 
             raise
+
+    def restore_record_files(
+        self,
+        snapshots: Mapping[Path, bytes | None],
+    ) -> None:
+        """Restore files to their contents before a failed operation."""
+
+        for path, contents in snapshots.items():
+            if contents is None:
+                path.unlink(missing_ok=True)
+                continue
+
+            path.parent.mkdir(parents=True, exist_ok=True)
+
+            temporary_path = None
+
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="wb",
+                    dir=path.parent,
+                    prefix=f".{path.name}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as temporary_file:
+                    temporary_path = Path(temporary_file.name)
+                    temporary_file.write(contents)
+                    temporary_file.flush()
+                    os.fsync(temporary_file.fileno())
+
+                os.replace(temporary_path, path)
+
+            except Exception:
+                if temporary_path is not None:
+                    temporary_path.unlink(missing_ok=True)
+
+                raise
 
     def read_record(
         self,
@@ -390,6 +491,124 @@ class RecommenderStorage:
             policy_name=data["policy_name"],
             policy_version=data["policy_version"],
             displayed_at=self.parse_timestamp(data["displayed_at"]),
+        )
+
+    def save_feedback(
+        self,
+        feedback: RankingFeedback,
+    ) -> None:
+        """Persist a user's original ranking feedback."""
+
+        if not isinstance(feedback, RankingFeedback):
+            raise TypeError("feedback must be a RankingFeedback.")
+
+        path = self.record_path(
+            "feedbacks",
+            feedback.recommendation_id,
+        )
+
+        data = {
+            "recommendation_id": feedback.recommendation_id,
+            "user_id": feedback.user_id,
+            "ranked_product_ids": feedback.ranked_product_ids,
+            "submitted_at": feedback.submitted_at.isoformat(),
+        }
+
+        self.write_record(path, "ranking_feedback", data)
+
+    def save_feedback_update(
+        self,
+        feedback: RankingFeedback,
+        preference_state: UserPreferenceState,
+        policy_name: str,
+        policy_version: str,
+        policy_state: Mapping[str, Any],
+    ) -> None:
+        """Persist feedback and learning updates with rollback on failure."""
+
+        if not isinstance(feedback, RankingFeedback):
+            raise TypeError("feedback must be a RankingFeedback.")
+
+        if not isinstance(preference_state, UserPreferenceState):
+            raise TypeError("preference_state must be a UserPreferenceState.")
+
+        feedback_path = self.record_path(
+            "feedbacks",
+            feedback.recommendation_id,
+        )
+
+        preference_path = self.record_path(
+            "preferences",
+            preference_state.user_id,
+        )
+
+        policy_identifier = f"{policy_name}:{policy_version}"
+        policy_path = self.record_path(
+            "policies",
+            policy_identifier,
+        )
+
+        paths = (
+            feedback_path,
+            preference_path,
+            policy_path,
+        )
+
+        snapshots = {
+            path: path.read_bytes() if path.exists() else None for path in paths
+        }
+
+        try:
+            self.save_preference_state(preference_state)
+
+            self.save_policy_state(
+                policy_name=policy_name,
+                policy_version=policy_version,
+                state=policy_state,
+            )
+
+            self.save_feedback(feedback)
+
+        except Exception as original_error:
+            try:
+                self.restore_record_files(snapshots)
+            except Exception as rollback_error:
+                raise RuntimeError(
+                    "Feedback persistence failed and rollback was "
+                    "unsuccessful. Manual storage recovery may be required."
+                ) from rollback_error
+
+            raise original_error
+
+    def load_feedback(
+        self,
+        recommendation_id: str,
+    ) -> RankingFeedback | None:
+        """Load submitted ranking feedback by recommendation identifier."""
+
+        path = self.record_path(
+            "feedbacks",
+            recommendation_id,
+        )
+
+        data = self.read_record(path, "ranking_feedback")
+
+        if data is None:
+            return None
+
+        if data.get("recommendation_id") != recommendation_id:
+            raise ValueError("Stored recommendation identifier does not match.")
+
+        ranked_product_ids = data.get("ranked_product_ids")
+
+        if not isinstance(ranked_product_ids, list):
+            raise ValueError("Stored ranked product identifiers must be a list.")
+
+        return RankingFeedback(
+            recommendation_id=data["recommendation_id"],
+            user_id=data["user_id"],
+            ranked_product_ids=tuple(ranked_product_ids),
+            submitted_at=self.parse_timestamp(data["submitted_at"]),
         )
 
     def list_interactions(

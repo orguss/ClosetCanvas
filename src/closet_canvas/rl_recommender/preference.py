@@ -50,10 +50,7 @@ class PreferenceEstimator:
         ):
             raise ValueError("embedding_dimension must be a positive integer")
 
-        if self.config.initialization == "weighted_average":
-            return UserPreferenceState(user_id=user_id)
-
-        if self.config.initialization != "zero":
+        if self.config.initialization not in ("zero", "weighted_average"):
             raise ValueError(
                 f"unsupported preference initialization: {self.config.initialization}"
             )
@@ -83,7 +80,10 @@ class PreferenceEstimator:
             catalog,
         )
 
-        if state.preference is None:
+        if state.preference is None or (
+            self.config.initialization == "weighted_average"
+            and state.interaction_count == 0
+        ):
             preference = self._initialize_preference(embeddings)
         else:
             preference = np.asarray(

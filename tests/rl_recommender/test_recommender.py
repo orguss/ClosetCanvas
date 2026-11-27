@@ -1,11 +1,13 @@
 """Tests for recommender integration."""
 
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
+from closet_canvas.rl_recommender.config import SlateConfig
 from closet_canvas.rl_recommender.policies.base import BasePolicy, PolicyContext
 from closet_canvas.rl_recommender.recommender import Recommender
 from closet_canvas.rl_recommender.types import (
@@ -71,10 +73,16 @@ def feedback():
 @pytest.fixture
 def components(user_state, recommendation_slate, interaction):
     catalog = Mock()
-    catalog.get_candidates.return_value = (
-        Mock(product_id="product-1"),
-        Mock(product_id="product-2"),
+
+    # Match the embedding matrix interface used by ProductCatalog.
+    catalog.embeddings = np.zeros((2, 3), dtype=np.float32)
+
+    # Match the updated candidate retrieval interface.
+    catalog.get_top_candidates.return_value = (
+        "product-1",
+        "product-2",
     )
+
     catalog.get_embedding.side_effect = {
         "product-1": np.array([1.0, 0.0, 0.0]),
         "product-2": np.array([0.0, 1.0, 0.0]),
@@ -96,6 +104,7 @@ def components(user_state, recommendation_slate, interaction):
     policy.state_dict.return_value = {"schema_version": 1}
 
     slate_builder = Mock()
+    slate_builder.config = SlateConfig()
     slate_builder.build.return_value = recommendation_slate
 
     storage = Mock()
@@ -103,6 +112,8 @@ def components(user_state, recommendation_slate, interaction):
     storage.load_preference_state.return_value = user_state
     storage.load_interaction.return_value = interaction
     storage.load_recommendation_slate.return_value = recommendation_slate
+    storage.load_feedback.return_value = None
+    storage.feedback_claim.return_value = nullcontext()
 
     recommender = Recommender(
         catalog=catalog,
@@ -269,7 +280,9 @@ class TestRecommendation:
             department="Men",
         )
 
-        components["catalog"].get_candidates.assert_called_once_with(
+        components["catalog"].get_top_candidates.assert_called_once_with(
+            query_embedding=(0.2, 0.4, 0.6),
+            limit=100,
             product_ids=None,
             department="Men",
         )
@@ -280,13 +293,15 @@ class TestRecommendation:
             product_ids=("product-1",),
         )
 
-        components["catalog"].get_candidates.assert_called_once_with(
+        components["catalog"].get_top_candidates.assert_called_once_with(
+            query_embedding=(0.2, 0.4, 0.6),
+            limit=100,
             product_ids=("product-1",),
             department=None,
         )
 
     def test_rejects_empty_candidate_set(self, components):
-        components["catalog"].get_candidates.return_value = ()
+        components["catalog"].get_top_candidates.return_value = ()
 
         with pytest.raises(ValueError, match="No candidate"):
             components["recommender"].recommend(user_id="user-1")
@@ -343,11 +358,127 @@ class TestFeedbackProcessing:
 
         assert result == user_state
 
+        components["storage"].feedback_claim.assert_called_once_with(
+            user_id=feedback.user_id,
+            recommendation_id=feedback.recommendation_id,
+            policy_name="linucb",
+            policy_version="1.0",
+        )
+
         components["feedback_processor"].process.assert_called_once()
+        components["storage"].load_feedback.assert_called_once_with(
+            feedback.recommendation_id
+        )
+        components["storage"].save_feedback_update.assert_called_once()
+
+        components["storage"].save_feedback.assert_not_called()
+        components["storage"].save_preference_state.assert_not_called()
+        components["storage"].save_policy_state.assert_not_called()
+
         components["policy"].update.assert_called_once()
         components["preference_estimator"].update.assert_called_once()
-        components["storage"].save_preference_state.assert_called_once()
-        components["storage"].save_policy_state.assert_called_once()
+
+    def test_restores_policy_state_when_persistence_fails(
+        self,
+        components,
+        feedback,
+    ):
+        components["storage"].save_feedback_update.side_effect = OSError(
+            "Simulated storage failure."
+        )
+
+        with pytest.raises(OSError, match="Simulated storage failure"):
+            components["recommender"].process_feedback(feedback)
+
+        components["policy"].load_state_dict.assert_called_once_with(
+            {"schema_version": 1}
+        )
+
+        components["storage"].save_feedback_update.assert_called_once()
+
+    def test_restores_policy_state_when_preference_update_fails(
+        self,
+        components,
+        feedback,
+    ):
+        components["preference_estimator"].update.side_effect = ValueError(
+            "Simulated preference update failure."
+        )
+
+        with pytest.raises(
+            ValueError,
+            match="Simulated preference update failure",
+        ):
+            components["recommender"].process_feedback(feedback)
+
+        components["policy"].load_state_dict.assert_called_once_with(
+            {"schema_version": 1}
+        )
+
+        components["storage"].save_feedback_update.assert_not_called()
+
+    def test_reloads_latest_policy_state_before_learning(
+        self,
+        components,
+        feedback,
+    ):
+        latest_policy_state = {
+            "schema_version": 2,
+            "users": {
+                "another-user": {
+                    "update_count": 5,
+                },
+            },
+        }
+
+        components["storage"].load_policy_state.return_value = latest_policy_state
+
+        components["recommender"].process_feedback(feedback)
+
+        components["storage"].load_policy_state.assert_called_with(
+            policy_name="linucb",
+            policy_version="1.0",
+        )
+
+        components["policy"].load_state_dict.assert_called_once_with(
+            latest_policy_state
+        )
+
+        components["policy"].update.assert_called_once()
+
+    def test_rejects_duplicate_feedback(
+        self,
+        components,
+        feedback,
+    ):
+        components["storage"].load_feedback.return_value = feedback
+
+        with pytest.raises(
+            ValueError,
+            match="already been submitted",
+        ):
+            components["recommender"].process_feedback(feedback)
+
+        components["feedback_processor"].process.assert_not_called()
+        components["storage"].save_feedback.assert_not_called()
+        components["policy"].update.assert_not_called()
+        components["preference_estimator"].update.assert_not_called()
+
+    def test_does_not_save_feedback_when_validation_fails(
+        self,
+        components,
+        feedback,
+    ):
+        components["feedback_processor"].process.side_effect = ValueError(
+            "Invalid feedback."
+        )
+
+        with pytest.raises(ValueError, match="Invalid feedback"):
+            components["recommender"].process_feedback(feedback)
+
+        components["storage"].save_feedback.assert_not_called()
+        components["policy"].update.assert_not_called()
+        components["preference_estimator"].update.assert_not_called()
 
     def test_rejects_unknown_recommendation(
         self,

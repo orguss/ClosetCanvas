@@ -102,34 +102,26 @@ class Recommender:
         if not isinstance(user_id, str) or not user_id.strip():
             raise ValueError("user_id must be a non-empty string.")
 
-        candidates = self.catalog.get_candidates(
-            product_ids=product_ids,
-            department=department,
-        )
-
-        if not candidates:
-            raise ValueError("No candidate products are available.")
-
-        candidate_ids = tuple(product.product_id for product in candidates)
-
-        if len(candidate_ids) != len(set(candidate_ids)):
-            raise ValueError("Candidate product identifiers must be unique.")
-
-        candidate_embeddings = {
-            product_id: self.catalog.get_embedding(product_id)
-            for product_id in candidate_ids
-        }
-
-        embedding_dimension = len(next(iter(candidate_embeddings.values())))
+        embedding_dimension = self.catalog.embeddings.shape[1]
 
         user_state = self.get_user_state(
             user_id=user_id,
             embedding_dimension=embedding_dimension,
         )
 
-        context = PolicyContext(
+        candidate_ids = self.catalog.get_top_candidates(
+            query_embedding=user_state.preference,
+            limit=self.slate_builder.config.candidate_pool_size,
+            product_ids=product_ids,
+            department=department,
+        )
+
+        if not candidate_ids:
+            raise ValueError("No candidate products are available.")
+
+        context = self.create_policy_context(
             user_state=user_state,
-            candidate_embeddings=candidate_embeddings,
+            product_ids=candidate_ids,
         )
 
         slate = self.slate_builder.build(
@@ -174,10 +166,31 @@ class Recommender:
         self,
         feedback: RankingFeedback,
     ) -> UserPreferenceState:
-        """Process feedback and update user and policy state."""
+        """Process feedback under exclusive user and recommendation locks."""
 
         if not isinstance(feedback, RankingFeedback):
             raise TypeError("feedback must be a RankingFeedback.")
+
+        with self.storage.feedback_claim(
+            user_id=feedback.user_id,
+            recommendation_id=feedback.recommendation_id,
+            policy_name=self.policy.name,
+            policy_version=self.policy.version,
+        ):
+            return self._process_feedback_locked(feedback)
+
+    def _process_feedback_locked(
+        self,
+        feedback: RankingFeedback,
+    ) -> UserPreferenceState:
+        """Validate, learn from, and persist feedback while holding its lock."""
+
+        existing_feedback = self.storage.load_feedback(feedback.recommendation_id)
+
+        if existing_feedback is not None:
+            raise ValueError(
+                "Feedback has already been submitted for this recommendation."
+            )
 
         interaction = self.storage.load_interaction(feedback.recommendation_id)
 
@@ -218,31 +231,45 @@ class Recommender:
         if user_state is None:
             raise ValueError("No stored preference state exists for this user.")
 
-        # Build the context from the products actually displayed.
-        # The preference state is still the pre-feedback state here.
         context = self.create_policy_context(
             user_state=user_state,
             product_ids=interaction.displayed_product_ids,
         )
 
-        # Update the policy before changing the preference state.
-        self.policy.update(
-            feedback=processed_feedback,
-            context=context,
-        )
+        previous_policy_state = self.policy.state_dict()
 
-        updated_state = self.preference_estimator.update(
-            state=user_state,
-            feedback=feedback,
-            catalog=self.catalog,
-        )
-
-        self.storage.save_preference_state(updated_state)
-
-        self.storage.save_policy_state(
+        latest_policy_state = self.storage.load_policy_state(
             policy_name=self.policy.name,
             policy_version=self.policy.version,
-            state=self.policy.state_dict(),
         )
+
+        if latest_policy_state is not None:
+            self.policy.load_state_dict(latest_policy_state)
+
+        previous_policy_state = self.policy.state_dict()
+
+        try:
+            self.policy.update(
+                feedback=processed_feedback,
+                context=context,
+            )
+
+            updated_state = self.preference_estimator.update(
+                state=user_state,
+                feedback=feedback,
+                catalog=self.catalog,
+            )
+
+            self.storage.save_feedback_update(
+                feedback=feedback,
+                preference_state=updated_state,
+                policy_name=self.policy.name,
+                policy_version=self.policy.version,
+                policy_state=self.policy.state_dict(),
+            )
+
+        except Exception:
+            self.policy.load_state_dict(previous_policy_state)
+            raise
 
         return updated_state

@@ -82,7 +82,7 @@ class TestLinUCBInitialization:
         policy = LinUCBPolicy()
 
         assert policy.name == "linucb"
-        assert policy.version == "1.0.0"
+        assert policy.version == "2.0.0"
         assert policy.models == {}
 
     def test_custom_configuration(self) -> None:
@@ -315,9 +315,9 @@ class TestLinUCBUpdates:
 
         policy.update(create_feedback(), context)
 
-        matrix, vector, update_count = policy.models["user-1"]
+        diagonal, vector, update_count = policy.models["user-1"]
 
-        assert matrix.shape == (2, 2)
+        assert diagonal.shape == (2,)
         assert vector.shape == (2,)
         assert update_count == 2
 
@@ -334,18 +334,12 @@ class TestLinUCBUpdates:
             context,
         )
 
-        matrix, vector, update_count = policy.models["user-1"]
+        diagonal, vector, update_count = policy.models["user-1"]
 
-        expected_matrix = np.eye(2) + np.array(
-            [
-                [1.0, 0.0],
-                [0.0, 0.0],
-            ]
-        )
-
+        expected_diagonal = np.array([2.0, 1.0])
         expected_vector = np.array([1.0, 0.0])
 
-        np.testing.assert_allclose(matrix, expected_matrix)
+        np.testing.assert_allclose(diagonal, expected_diagonal)
         np.testing.assert_allclose(vector, expected_vector)
 
         assert update_count == 1
@@ -467,9 +461,9 @@ class TestLinUCBState:
 
         state = policy.state_dict()
 
-        assert state["schema_version"] == 1
+        assert state["schema_version"] == 2
         assert state["policy_name"] == "linucb"
-        assert state["policy_version"] == "1.0.0"
+        assert state["policy_version"] == "2.0.0"
         assert "user-1" in state["users"]
 
     def test_restores_model_state(
@@ -498,6 +492,21 @@ class TestLinUCBState:
             assert original.expected_reward == pytest.approx(restored.expected_reward)
             assert original.uncertainty == pytest.approx(restored.uncertainty)
 
+    def test_rejects_previous_state_schema(
+        self,
+        context: PolicyContext,
+    ) -> None:
+        policy = LinUCBPolicy()
+        policy.score_candidates(context)
+
+        state = policy.state_dict()
+        state["schema_version"] = 1
+
+        restored_policy = LinUCBPolicy()
+
+        with pytest.raises(ValueError, match="schema version"):
+            restored_policy.load_state_dict(state)
+
     def test_rejects_incompatible_configuration(
         self,
         context: PolicyContext,
@@ -512,7 +521,7 @@ class TestLinUCBState:
         with pytest.raises(ValueError, match="exploration coefficient"):
             incompatible_policy.load_state_dict(state)
 
-    def test_rejects_invalid_matrix_shape(
+    def test_rejects_invalid_diagonal_shape(
         self,
         context: PolicyContext,
     ) -> None:
@@ -520,14 +529,14 @@ class TestLinUCBState:
         policy.score_candidates(context)
 
         state = policy.state_dict()
-        state["users"]["user-1"]["a_matrix"] = [[1.0]]
+        state["users"]["user-1"]["a_diagonal"] = [[1.0]]
 
         restored_policy = LinUCBPolicy()
 
         with pytest.raises(ValueError, match="invalid shape"):
             restored_policy.load_state_dict(state)
 
-    def test_rejects_non_positive_definite_matrix(
+    def test_rejects_non_positive_diagonal_value(
         self,
         context: PolicyContext,
     ) -> None:
@@ -535,10 +544,7 @@ class TestLinUCBState:
         policy.score_candidates(context)
 
         state = policy.state_dict()
-        state["users"]["user-1"]["a_matrix"] = [
-            [1.0, 2.0],
-            [2.0, 1.0],
-        ]
+        state["users"]["user-1"]["a_diagonal"] = [1.0, 0.0]
 
         restored_policy = LinUCBPolicy()
 

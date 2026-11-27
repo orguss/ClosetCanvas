@@ -1,8 +1,7 @@
 *.cache
-.github/
 *.csv
 *.json
-.jsonl
+*.jsonl
 *.jsonl.gz
 .env
 __pycache__/

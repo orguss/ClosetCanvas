@@ -98,7 +98,7 @@ def test_initialize_defers_weighted_average() -> None:
     )
 
     assert result.user_id == "user-1"
-    assert result.preference is None
+    assert result.preference == (0.0, 0.0, 0.0)
     assert result.interaction_count == 0
 
 

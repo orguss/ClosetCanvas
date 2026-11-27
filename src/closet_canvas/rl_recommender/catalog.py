@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from numpy.typing import NDArray
 
 from closet_canvas.rl_recommender.config import CatalogConfig
@@ -52,9 +52,6 @@ class ProductCatalog:
             expected_rows=len(self.product_ids),
             expected_dimension=self.config.embedding_dimension,
         )
-
-        if self.config.normalize_embeddings:
-            self.embeddings = self.normalize_embedding_matrix(self.embeddings)
 
     @classmethod
     def from_config(cls, config: CatalogConfig) -> "ProductCatalog":
@@ -119,7 +116,7 @@ class ProductCatalog:
                         records.append(dict(record))
 
             elif suffix == ".parquet":
-                records = pd.read_parquet(path).to_dict(orient="records")
+                records = pl.read_parquet(path).to_dicts()
 
             else:
                 raise ValueError(
@@ -411,10 +408,15 @@ class ProductCatalog:
             dtype=np.float32,
         )
 
-        if self.config.normalize_embeddings:
+        if not self.config.normalize_embeddings:
             return embedding
 
-        return embedding
+        norm = float(np.linalg.norm(embedding))
+
+        if norm == 0.0:
+            raise ValueError(f"Embedding for product {product_id!r} has zero norm.")
+
+        return embedding / norm
 
     def get_embeddings(
         self,
@@ -437,10 +439,24 @@ class ProductCatalog:
 
         indices = [self.get_embedding_index(product_id) for product_id in requested_ids]
 
-        return np.asarray(
+        embeddings = np.asarray(
             self.embeddings[indices],
             dtype=np.float32,
         )
+
+        if not self.config.normalize_embeddings:
+            return embeddings
+
+        norms = np.linalg.norm(
+            embeddings,
+            axis=1,
+            keepdims=True,
+        )
+
+        if np.any(norms == 0.0):
+            raise ValueError("Embedding vectors cannot have zero norm.")
+
+        return embeddings / norms
 
     @staticmethod
     def normalize_query_embedding(
@@ -464,6 +480,188 @@ class ProductCatalog:
             raise ValueError("Query embedding cannot have zero norm.")
 
         return query / norm
+
+    def get_top_candidates(
+        self,
+        query_embedding: NDArray[Any],
+        limit: int,
+        product_ids: Iterable[str] | None = None,
+        department: str | None = None,
+        chunk_size: int = 65_536,
+    ) -> tuple[str, ...]:
+        """Retrieve the most similar products using chunked exact search."""
+        if isinstance(limit, bool) or not isinstance(limit, Integral):
+            raise TypeError("Limit must be an integer.")
+
+        if limit <= 0:
+            raise ValueError("Limit must be greater than zero.")
+
+        if isinstance(chunk_size, bool) or not isinstance(chunk_size, Integral):
+            raise TypeError("chunk_size must be an integer.")
+
+        if chunk_size <= 0:
+            raise ValueError("chunk_size must be greater than zero.")
+
+        query = np.asarray(
+            query_embedding,
+            dtype=np.float32,
+        )
+
+        if query.ndim != 1:
+            raise ValueError("Query embedding must be one-dimensional.")
+
+        if query.size == 0:
+            raise ValueError("Query embedding cannot be empty.")
+
+        if not np.isfinite(query).all():
+            raise ValueError("Query embedding must contain finite values.")
+
+        if query.shape[0] != self.embeddings.shape[1]:
+            raise ValueError(
+                "Query embedding dimension does not match catalog embeddings. "
+                f"Expected {self.embeddings.shape[1]}, found {query.shape[0]}."
+            )
+
+        query_norm = float(np.linalg.norm(query))
+
+        is_cold_start = query_norm == 0.0
+
+        if not is_cold_start:
+            query = query / query_norm
+
+        if department is not None:
+            if not isinstance(department, str) or not department.strip():
+                raise ValueError("Department must be a non-empty string.")
+
+            normalized_department = department.strip().casefold()
+        else:
+            normalized_department = None
+
+        allowed_ids = None
+
+        if product_ids is not None:
+            requested_ids = self.validate_candidate_ids(product_ids)
+            allowed_ids = set(requested_ids)
+
+            unknown_ids = allowed_ids.difference(self.product_to_index)
+
+            if unknown_ids:
+                raise KeyError(
+                    "Unknown candidate product IDs: " + ", ".join(sorted(unknown_ids))
+                )
+
+            if not allowed_ids:
+                return ()
+
+        if is_cold_start:
+            rng = np.random.default_rng()
+
+            reservoir = []
+            eligible_count = 0
+
+            catalog_size = len(self.product_ids)
+
+            for start in range(0, catalog_size, int(chunk_size)):
+                end = min(start + int(chunk_size), catalog_size)
+
+                for index in range(start, end):
+                    product_id = self.product_ids[index]
+
+                    if allowed_ids is not None and product_id not in allowed_ids:
+                        continue
+
+                    if (
+                        normalized_department is not None
+                        and not self.matches_department(
+                            self.metadata_by_id[product_id],
+                            normalized_department,
+                        )
+                    ):
+                        continue
+
+                    eligible_count += 1
+
+                    if len(reservoir) < limit:
+                        reservoir.append(index)
+                    else:
+                        replacement_index = int(rng.integers(0, eligible_count))
+
+                        if replacement_index < limit:
+                            reservoir[replacement_index] = index
+
+            return tuple(self.product_ids[index] for index in reservoir)
+
+        best_indices = np.empty(0, dtype=np.int64)
+        best_scores = np.empty(0, dtype=np.float32)
+
+        catalog_size = len(self.product_ids)
+
+        for start in range(0, catalog_size, int(chunk_size)):
+            end = min(start + int(chunk_size), catalog_size)
+
+            eligible_indices = [
+                index
+                for index in range(start, end)
+                if (allowed_ids is None or self.product_ids[index] in allowed_ids)
+                and (
+                    normalized_department is None
+                    or self.matches_department(
+                        self.metadata_by_id[self.product_ids[index]],
+                        normalized_department,
+                    )
+                )
+            ]
+
+            if not eligible_indices:
+                continue
+
+            indices = np.asarray(
+                eligible_indices,
+                dtype=np.int64,
+            )
+
+            embeddings = np.asarray(
+                self.embeddings[indices],
+                dtype=np.float32,
+            )
+
+            norms = np.linalg.norm(
+                embeddings,
+                axis=1,
+            )
+
+            valid_mask = norms > 0.0
+
+            if not np.all(valid_mask):
+                raise ValueError("Catalog contains an embedding with zero norm.")
+
+            normalized_embeddings = embeddings / norms[:, None]
+
+            scores = normalized_embeddings @ query
+
+            candidate_count = min(int(limit), len(scores))
+
+            local_indices = np.argpartition(
+                -scores,
+                candidate_count - 1,
+            )[:candidate_count]
+
+            chunk_best_indices = indices[local_indices]
+            chunk_best_scores = scores[local_indices]
+
+            combined_indices = np.concatenate((best_indices, chunk_best_indices))
+
+            combined_scores = np.concatenate((best_scores, chunk_best_scores))
+
+            ordering = np.lexsort((combined_indices, -combined_scores))
+
+            keep_count = min(int(limit), len(ordering))
+            selected = ordering[:keep_count]
+
+            best_indices = combined_indices[selected]
+            best_scores = combined_scores[selected]
+
+        return tuple(self.product_ids[int(index)] for index in best_indices)
 
     def get_candidates(
         self,

@@ -1,4 +1,4 @@
-"""LinUCB contextual bandit policy."""
+"""Diagonal LinUCB contextual bandit policy."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from closet_canvas.rl_recommender.types import PolicyDecision
 
 
 class LinUCBPolicy(BasePolicy):
-    """Per-user linear contextual bandit using the LinUCB algorithm."""
+    """Per-user diagonal linear contextual bandit policy."""
 
     def __init__(
         self,
@@ -42,79 +42,108 @@ class LinUCBPolicy(BasePolicy):
     @property
     def version(self) -> str:
         """Return the policy version."""
-        return "1.0.0"
+        return "2.0.0"
 
     def get_or_create_user_model(
         self,
         user_id: str,
         feature_dimension: int,
     ) -> tuple[np.ndarray, np.ndarray, int]:
-        """Retrieve or initialize a user's linear model."""
+        """Retrieve or initialize a user's diagonal linear model."""
         if user_id not in self.models:
-            matrix = self.config.regularization * np.eye(
-                feature_dimension, dtype=np.float64
+            diagonal = np.full(
+                feature_dimension,
+                self.config.regularization,
+                dtype=np.float64,
             )
 
-            vector = np.zeros(feature_dimension, dtype=np.float64)
+            vector = np.zeros(
+                feature_dimension,
+                dtype=np.float64,
+            )
 
-            self.models[user_id] = (matrix, vector, 0)
+            self.models[user_id] = (diagonal, vector, 0)
 
-        matrix, vector, update_count = self.models[user_id]
+        diagonal, vector, update_count = self.models[user_id]
 
-        if matrix.shape != (feature_dimension, feature_dimension):
+        if diagonal.shape != (feature_dimension,):
             raise ValueError("feature dimension does not match the existing user model")
 
         if vector.shape != (feature_dimension,):
             raise ValueError("feature dimension does not match the existing user model")
 
-        return matrix, vector, update_count
+        return diagonal, vector, update_count
 
     def score_candidates(
         self,
         context: PolicyContext,
     ) -> tuple[PolicyScore, ...]:
-        """Calculate expected rewards and uncertainty bonuses."""
+        """Calculate expected rewards and diagonal uncertainty bonuses."""
         if not isinstance(context, PolicyContext):
             raise TypeError("context must be a PolicyContext")
 
         user_id = context.user_state.user_id
-
         feature_dimension = len(context.user_state.preference)
 
-        matrix, vector, _ = self.get_or_create_user_model(
+        diagonal, vector, _ = self.get_or_create_user_model(
             user_id=user_id,
             feature_dimension=feature_dimension,
         )
 
-        theta = np.linalg.solve(matrix, vector)
+        candidate_ids = tuple(context.candidate_embeddings)
 
-        scores: list[PolicyScore] = []
+        if not candidate_ids:
+            return ()
 
-        for product_id, embedding in context.candidate_embeddings.items():
-            features = np.asarray(embedding, dtype=np.float64)
+        features_matrix = np.asarray(
+            [context.candidate_embeddings[product_id] for product_id in candidate_ids],
+            dtype=np.float64,
+        )
 
-            expected_reward = float(np.dot(theta, features))
-
-            solved_features = np.linalg.solve(matrix, features)
-
-            variance = float(np.dot(features, solved_features))
-
-            if not np.isfinite(expected_reward) or not np.isfinite(variance):
-                raise FloatingPointError("LinUCB produced a non-finite candidate score")
-
-            standard_deviation = np.sqrt(max(0.0, variance))
-
-            uncertainty_bonus = self.config.exploration_coefficient * standard_deviation
-
-            scores.append(
-                PolicyScore(
-                    product_id=product_id,
-                    expected_reward=expected_reward,
-                    uncertainty=float(uncertainty_bonus),
-                )
+        if features_matrix.shape != (
+            len(candidate_ids),
+            feature_dimension,
+        ):
+            raise ValueError(
+                "candidate embedding dimensions do not match "
+                "the user preference dimension"
             )
 
-        return tuple(scores)
+        # Diagonal approximation:
+        # theta_i = b_i / A_ii
+        theta = vector / diagonal
+
+        # Expected reward for each candidate:
+        # x.T @ theta
+        expected_rewards = features_matrix @ theta
+
+        # Approximate variance:
+        # x.T @ A^-1 @ x = sum(x_i^2 / A_ii)
+        variances = np.sum(
+            np.square(features_matrix) / diagonal,
+            axis=1,
+        )
+
+        if not np.isfinite(expected_rewards).all() or not np.isfinite(variances).all():
+            raise FloatingPointError("LinUCB produced a non-finite candidate score")
+
+        standard_deviations = np.sqrt(np.maximum(0.0, variances))
+
+        uncertainty_bonuses = self.config.exploration_coefficient * standard_deviations
+
+        return tuple(
+            PolicyScore(
+                product_id=product_id,
+                expected_reward=float(expected_reward),
+                uncertainty=float(uncertainty),
+            )
+            for product_id, expected_reward, uncertainty in zip(
+                candidate_ids,
+                expected_rewards,
+                uncertainty_bonuses,
+                strict=True,
+            )
+        )
 
     def select_action(
         self,
@@ -133,8 +162,11 @@ class LinUCBPolicy(BasePolicy):
         if position < 0:
             raise ValueError("position must be non-negative")
 
+        if not scores:
+            raise ValueError("cannot select an action without candidates")
+
         optimistic_scores = {
-            score.product_id: (score.expected_reward + score.uncertainty)
+            score.product_id: score.expected_reward + score.uncertainty
             for score in scores
         }
 
@@ -170,7 +202,7 @@ class LinUCBPolicy(BasePolicy):
         feedback: ProcessedFeedback,
         context: PolicyContext,
     ) -> None:
-        """Update the user's linear model using observed ranking rewards."""
+        """Update the user's diagonal model using observed ranking rewards."""
         if not isinstance(feedback, ProcessedFeedback):
             raise TypeError("feedback must be ProcessedFeedback")
 
@@ -222,20 +254,20 @@ class LinUCBPolicy(BasePolicy):
 
         feature_dimension = len(context.user_state.preference)
 
-        matrix, vector, update_count = self.get_or_create_user_model(
+        diagonal, vector, update_count = self.get_or_create_user_model(
             user_id=user_id,
             feature_dimension=feature_dimension,
         )
 
-        updated_matrix = matrix.copy()
+        updated_diagonal = diagonal.copy()
         updated_vector = vector.copy()
 
         for features, reward in validated_rewards:
-            updated_matrix += np.outer(features, features)
+            updated_diagonal += np.square(features)
             updated_vector += reward * features
 
         self.models[user_id] = (
-            updated_matrix,
+            updated_diagonal,
             updated_vector,
             update_count + len(validated_rewards),
         )
@@ -244,19 +276,19 @@ class LinUCBPolicy(BasePolicy):
         """Serialize all user models into a portable state dictionary."""
         users: dict[str, dict[str, Any]] = {}
 
-        for user_id, (matrix, vector, update_count) in self.models.items():
+        for user_id, (diagonal, vector, update_count) in self.models.items():
             users[user_id] = {
                 "feature_dimension": int(vector.shape[0]),
-                "a_matrix": matrix.tolist(),
+                "a_diagonal": diagonal.tolist(),
                 "b_vector": vector.tolist(),
                 "update_count": update_count,
             }
 
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "policy_name": self.name,
             "policy_version": self.version,
-            "exploration_coefficient": (self.config.exploration_coefficient),
+            "exploration_coefficient": self.config.exploration_coefficient,
             "regularization": self.config.regularization,
             "users": users,
         }
@@ -265,7 +297,7 @@ class LinUCBPolicy(BasePolicy):
         self,
         state: Mapping[str, Any],
     ) -> None:
-        """Restore user models from a validated state dictionary."""
+        """Restore user models from a validated diagonal state dictionary."""
         if not isinstance(state, Mapping):
             raise TypeError("state must be a mapping")
 
@@ -281,7 +313,7 @@ class LinUCBPolicy(BasePolicy):
         if set(state) != required_keys:
             raise ValueError("state contains missing or unexpected fields")
 
-        if state["schema_version"] != 1:
+        if state["schema_version"] != 2:
             raise ValueError("unsupported LinUCB state schema version")
 
         if state["policy_name"] != self.name:
@@ -290,7 +322,7 @@ class LinUCBPolicy(BasePolicy):
         if state["policy_version"] != self.version:
             raise ValueError("unsupported LinUCB policy version")
 
-        if state["exploration_coefficient"] != (self.config.exploration_coefficient):
+        if state["exploration_coefficient"] != self.config.exploration_coefficient:
             raise ValueError(
                 "state exploration coefficient does not match configuration"
             )
@@ -317,7 +349,7 @@ class LinUCBPolicy(BasePolicy):
 
             expected_keys = {
                 "feature_dimension",
-                "a_matrix",
+                "a_diagonal",
                 "b_vector",
                 "update_count",
             }
@@ -343,8 +375,8 @@ class LinUCBPolicy(BasePolicy):
                 raise ValueError("update_count must be a non-negative integer")
 
             try:
-                matrix = np.asarray(
-                    user_state["a_matrix"],
+                diagonal = np.asarray(
+                    user_state["a_diagonal"],
                     dtype=np.float64,
                 )
 
@@ -357,9 +389,9 @@ class LinUCBPolicy(BasePolicy):
                     f"user model for {user_id} contains invalid arrays"
                 ) from error
 
-            if matrix.shape != (dimension, dimension):
+            if diagonal.shape != (dimension,):
                 raise ValueError(
-                    f"user model matrix for {user_id} has an invalid shape"
+                    f"user model diagonal for {user_id} has an invalid shape"
                 )
 
             if vector.shape != (dimension,):
@@ -367,9 +399,9 @@ class LinUCBPolicy(BasePolicy):
                     f"user model vector for {user_id} has an invalid shape"
                 )
 
-            if not np.isfinite(matrix).all():
+            if not np.isfinite(diagonal).all():
                 raise ValueError(
-                    f"user model matrix for {user_id} contains non-finite values"
+                    f"user model diagonal for {user_id} contains non-finite values"
                 )
 
             if not np.isfinite(vector).all():
@@ -377,18 +409,13 @@ class LinUCBPolicy(BasePolicy):
                     f"user model vector for {user_id} contains non-finite values"
                 )
 
-            if not np.allclose(matrix, matrix.T, rtol=1e-10, atol=1e-10):
-                raise ValueError(f"user model matrix for {user_id} must be symmetric")
-
-            try:
-                np.linalg.cholesky(matrix)
-            except np.linalg.LinAlgError as error:
+            if np.any(diagonal <= 0.0):
                 raise ValueError(
-                    f"user model matrix for {user_id} must be positive definite"
-                ) from error
+                    f"user model diagonal for {user_id} must be positive definite"
+                )
 
             loaded_models[user_id] = (
-                matrix.copy(),
+                diagonal.copy(),
                 vector.copy(),
                 int(update_count),
             )
