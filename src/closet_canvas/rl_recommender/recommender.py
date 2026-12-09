@@ -236,8 +236,6 @@ class Recommender:
             product_ids=interaction.displayed_product_ids,
         )
 
-        previous_policy_state = self.policy.state_dict()
-
         latest_policy_state = self.storage.load_policy_state(
             policy_name=self.policy.name,
             policy_version=self.policy.version,

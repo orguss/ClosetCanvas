@@ -705,6 +705,43 @@ def test_get_image_reference_prefers_local_image(
     assert result == local_image
 
 
+def test_get_image_reference_falls_back_to_main_image_url() -> None:
+    """Image lookup should fall back to main_image_url when images is absent."""
+    catalog = ProductCatalog(
+        embeddings=np.array([[1.0, 0.0]], dtype=np.float32),
+        product_ids=["B000000010"],
+        metadata_records=[
+            {
+                "parent_asin": "B000000010",
+                "main_image_url": "https://example.com/main.jpg",
+            }
+        ],
+    )
+
+    assert catalog.get_image_reference("B000000010") == "https://example.com/main.jpg"
+
+
+def test_get_image_reference_ignores_invalid_main_image_url() -> None:
+    """Non-HTTP or blank main_image_url values should be ignored."""
+    catalog = ProductCatalog(
+        embeddings=np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32),
+        product_ids=["B000000011", "B000000012"],
+        metadata_records=[
+            {
+                "parent_asin": "B000000011",
+                "main_image_url": "ftp://example.com/bad.jpg",
+            },
+            {
+                "parent_asin": "B000000012",
+                "main_image_url": "   ",
+            },
+        ],
+    )
+
+    assert catalog.get_image_reference("B000000011") is None
+    assert catalog.get_image_reference("B000000012") is None
+
+
 # ---------------------------------------------------------------------------
 # Similarity calculations
 # ---------------------------------------------------------------------------

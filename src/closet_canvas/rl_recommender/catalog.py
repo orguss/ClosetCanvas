@@ -786,6 +786,10 @@ class ProductCatalog:
                 return image_path
 
         image_urls = self.extract_image_urls(metadata.get("images"))
+        if not image_urls:
+            image_urls = self.extract_image_urls(
+                {"hi_res": metadata.get("main_image_url")}
+            )
 
         if not image_urls:
             return None
