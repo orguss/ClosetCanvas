@@ -1,8 +1,8 @@
 # Closet Canvas
 
-Closet Canvas is a RL-based personalized recommendation system that learns an individual's evolving preferences through sequential ranking feedback and adapts its recommendation policy to maximize preference satisfaction over successive interactions.
+Closet Canvas is a personalized garment recommender. It learns a user's preferences from their rankings of five-product slates and updates the next slate after each round.
 
-This repo currently includes a **size-chart extraction pipeline**: it downloads product listings from a Hugging Face dataset, OCRs the size-chart image for each item with PaddleOCR, and uses an LLM (via [litellm](https://docs.litellm.ai/), so any provider works — Ollama, Gemini, OpenAI, etc.) to turn the raw OCR text into a clean, standardized JSON size chart.
+This repo includes a **size-chart extraction pipeline** (`app/`) and an **RL garment recommender** (`src/closet_canvas/rl_recommender/`). The size-chart pipeline downloads product listings from a Hugging Face dataset, OCRs the size-chart image for each item with PaddleOCR, and uses an LLM (via [litellm](https://docs.litellm.ai/), so any provider works — Ollama, Gemini, OpenAI, etc.) to turn the raw OCR text into a clean, standardized JSON size chart.
 
 ## Project structure
 
@@ -20,13 +20,21 @@ app/
     dataset.py            # HF dataset download/load, last-image-url lookup, per-item OCR
     size_standardizer.py  # LLM prompt + parsing that standardizes OCR text into a size chart
     pipeline.py            # batches items, overlaps OCR with LLM calls, appends output
+src/
+  closet_canvas/
+    rl_recommender/      # catalog, preference estimation, feedback, policies, slate, storage, eval
+docs/
+  rl_recommender_design.md
 scripts/
-  dataset_converter.py   # one-off utility: JSONL -> CSV/JSON
+  source_data/           # raw data conversion and inventory scripts
+  raw_data/              # raw metadata and review filtering/inspection scripts
+  processed_data/        # processed metadata and review creation scripts
 tests/
   test_size_extractor.py
   test_size_standardizer.py
   test_pipeline.py
   test_jobs_api.py
+  rl_recommender/        # unit tests for rl_recommender
 main.py                  # root shim: ASGI app for `fastapi run main.py`, CLI when run directly
 .env.example             # every documented env var, ready to copy to .env
 Dockerfile
