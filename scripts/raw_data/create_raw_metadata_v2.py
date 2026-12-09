@@ -11,13 +11,13 @@ Gradio interface lets the user accept, reject, skip, or undo
 review decisions. Manual decisions are persisted in SQLite.
 ------------------------------------------------------------
 Usage:
-> uv run python scripts/raw_data/create_raw_metadata_v2.py
+> uv run --extra data python scripts/raw_data/create_raw_metadata_v2.py
   classify
-> uv run python scripts/raw_data/create_raw_metadata_v2.py
+> uv run --extra data python scripts/raw_data/create_raw_metadata_v2.py
   review
-> uv run python scripts/raw_data/create_raw_metadata_v2.py
+> uv run --extra data python scripts/raw_data/create_raw_metadata_v2.py
   finalize
-> uv run python scripts/raw_data/create_raw_metadata_v2.py
+> uv run --extra data python scripts/raw_data/create_raw_metadata_v2.py
   all
 ------------------------------------------------------------
 Functionality:

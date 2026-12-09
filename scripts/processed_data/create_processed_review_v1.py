@@ -8,7 +8,7 @@ Parquet file, validating product references against Processed
 Metadata v1.
 ------------------------------------------------------------
 Usage:
-> python scripts/processed_data/create_processed_review_v1.py
+> uv run --extra data python scripts/processed_data/create_processed_review_v1.py
 ------------------------------------------------------------
 Functionality:
 - Retain `user_id`, `parent_asin`, `rating`, and `timestamp`.

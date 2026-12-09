@@ -9,7 +9,7 @@ metadata and customer review datasets stored in JSONL and
 Parquet formats.
 ------------------------------------------------------------
 Usage:
-> python scripts/generate_file_inventory.py
+> uv run --extra data python scripts/source_data/generate_file_inventory.py
 ------------------------------------------------------------
 Functionality:
 - Accepts a directory or dataset file path from the user.

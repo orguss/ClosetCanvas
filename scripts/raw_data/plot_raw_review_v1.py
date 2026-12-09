@@ -7,7 +7,7 @@ Visualize the distribution of reviews submitted by individual
 customers in the Closet Canvas Raw Review V1 dataset.
 ------------------------------------------------------------
 Usage:
->  uv run python scripts/raw_data/plot_raw_review_v1.py
+> uv run --extra data python scripts/raw_data/plot_raw_review_v1.py
 ------------------------------------------------------------
 Functionality:
 - Read customer-level review counts from the analysis output.

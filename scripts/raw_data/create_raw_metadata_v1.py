@@ -7,7 +7,7 @@ Create Closet Canvas Raw Metadata v1 from the source product
 metadata Parquet file.
 ------------------------------------------------------------
 Usage:
-> python scripts/raw_data/create_raw_metadata_v1.py
+> uv run --extra data python scripts/raw_data/create_raw_metadata_v1.py
 ------------------------------------------------------------
 Functionality:
 - Inspect every record's `images` and `parent_asin` values.

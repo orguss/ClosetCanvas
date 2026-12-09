@@ -11,7 +11,7 @@ robust, handling large datasets without loading them
 entirely into memory.
 ------------------------------------------------------------
 Usage:
-> python scripts/convert_source_to_parquet.py
+> uv run --extra data python scripts/source_data/convert_source_to_parquet.py
 ------------------------------------------------------------
 Functionality:
 - Checks for the existence of source files.
@@ -43,7 +43,7 @@ import duckdb
 # CONFIGURATION
 # ============================================================
 
-SOURCE_DIR = Path("/work/PROJECTS/Closet_Canvas/data/source")
+SOURCE_DIR = Path("data/source")
 
 FILES = [
     "meta_Clothing_Shoes_and_Jewelry.jsonl",

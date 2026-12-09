@@ -7,7 +7,7 @@ Create Closet Canvas Processed Metadata v1 from the
 classified clothing metadata Parquet file.
 ------------------------------------------------------------
 Usage:
-> python scripts/processed_data/create_processed_metadata_v1.py
+> uv run --extra data python scripts/processed_data/create_processed_metadata_v1.py
 ------------------------------------------------------------
 Functionality:
 - Retain one record per `parent_asin`.
