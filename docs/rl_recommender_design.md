@@ -485,7 +485,7 @@ The recommender is being implemented incrementally.
 | State and interaction persistence | Implemented |
 | Recommender integration | Implemented |
 | Evaluation framework | Implemented |
-| Synthetic-user simulator | Implemented |
+| Synthetic-user simulator and persona calibration | Implemented |
 
 ## 11. Design Limitations and Future Considerations
 
@@ -561,3 +561,7 @@ A `SyntheticUser` holds one or more latent anchors in the catalog's embedding sp
 Two properties of the metrics matter. Within-slate NDCG (scoring the displayed order against the utilities of the displayed items) saturates on five-item slates; Kendall tau is the order-sensitive policy metric. Preference recovery is slow in 768 dimensions at five items per round; compare the 256-dimensional matrix before drawing conclusions about learning speed.
 
 The simulator validates the loop, the feedback budget and the metrics. Its utility is embedding similarity, so a policy trained on it learns to imitate Greedy; evaluating visual-preference accuracy still requires real user choices (§11, Evaluation validity).
+
+### Calibration on real data
+
+`scripts/fit_personas.py` fits one anchor per user from positively rated items in `working_set/v1`. On `catalog_1k_v1` with at least three items rated 4 or higher it yields 291 users. In the raw embedding space, median concentration is 0.88 and half-history stability is 0.82. Centering by removing the catalog's mean normalized embedding drops concentration to 0.61 and stability to 0.14 across 66 users with four or more items, showing that raw-space coherence is inflated by a common component across items.
