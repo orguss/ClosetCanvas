@@ -1,4 +1,4 @@
-# Dataset
+*.cache
 *.csv
 *.json
 *.jsonl
@@ -6,3 +6,9 @@
 .env
 __pycache__/
 results/
+data/
+Closet Canvas.one
+OLD/
+raw/images/
+models/
+scripts/raw_data/work/

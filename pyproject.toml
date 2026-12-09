@@ -17,8 +17,27 @@ dependencies = [
     "typer>=0.15",
 ]
 
+[project.optional-dependencies]
+# Data-pipeline scripts under scripts/ only. Kept out of the default dependencies so the
+# published API image does not carry torch, open-clip and the GUI stack.
+# Run them with `uv run --extra data ...`.
+data = [
+    "pyarrow>=25.0.1",
+    "duckdb>=1.5.6",
+    "gradio>=6.30.0",
+    "requests>=2.34.2",
+    "pillow>=12.3.0",
+    "torch>=2.14.1",
+    "open-clip-torch>=3.3.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.3.5",
+]
+
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
+    "pandas>=3.0.5",
+    "pip>=26.2.2",
     "pre-commit>=4.5.1",
     "pytest>=9.1.1",
     "ruff>=0.16.6",
