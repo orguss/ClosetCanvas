@@ -36,12 +36,10 @@ class LinUCBPolicy(BasePolicy):
 
     @property
     def name(self) -> str:
-        """Return the policy name."""
         return "linucb"
 
     @property
     def version(self) -> str:
-        """Return the policy version."""
         return "2.0.0"
 
     def get_or_create_user_model(
@@ -92,29 +90,15 @@ class LinUCBPolicy(BasePolicy):
 
         candidate_ids = tuple(context.candidate_embeddings)
 
-        if not candidate_ids:
-            return ()
-
         features_matrix = np.asarray(
             [context.candidate_embeddings[product_id] for product_id in candidate_ids],
             dtype=np.float64,
         )
 
-        if features_matrix.shape != (
-            len(candidate_ids),
-            feature_dimension,
-        ):
-            raise ValueError(
-                "candidate embedding dimensions do not match "
-                "the user preference dimension"
-            )
-
         # Diagonal approximation:
         # theta_i = b_i / A_ii
         theta = vector / diagonal
 
-        # Expected reward for each candidate:
-        # x.T @ theta
         expected_rewards = features_matrix @ theta
 
         # Approximate variance:

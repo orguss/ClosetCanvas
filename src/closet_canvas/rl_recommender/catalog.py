@@ -326,40 +326,13 @@ class ProductCatalog:
 
         return embedding_matrix
 
-    @staticmethod
-    def normalize_embedding_matrix(
-        embeddings: NDArray[Any],
-    ) -> NDArray[np.float32]:
-        """Return a float32 matrix with unit-normalized embedding rows."""
-        embedding_matrix = np.asarray(embeddings, dtype=np.float32)
-
-        if not np.isfinite(embedding_matrix).all():
-            raise ValueError(
-                "Embeddings must contain finite values before normalization."
-            )
-
-        norms = np.linalg.norm(embedding_matrix, axis=1, keepdims=True)
-
-        if np.any(norms == 0):
-            raise ValueError("Cannot normalize zero-length embedding vectors.")
-
-        normalized = embedding_matrix / norms
-
-        if not np.isfinite(normalized).all():
-            raise ValueError("Embedding normalization produced invalid values.")
-
-        return normalized.astype(np.float32, copy=False)
-
     def __len__(self) -> int:
-        """Return the number of products in the catalog."""
         return len(self.product_ids)
 
     def __contains__(self, product_id: object) -> bool:
-        """Check whether a product ID exists in the catalog."""
         return product_id in self.product_to_index
 
     def get_product(self, product_id: str) -> Product:
-        """Return a Product instance for the requested product ID."""
         embedding_index = self.get_embedding_index(product_id)
 
         return Product(
@@ -369,12 +342,10 @@ class ProductCatalog:
         )
 
     def get_metadata(self, product_id: str) -> dict[str, Any]:
-        """Return metadata for a product."""
         self.get_embedding_index(product_id)
         return dict(self.metadata_by_id[product_id])
 
     def get_embedding_index(self, product_id: str) -> int:
-        """Return the embedding row associated with a product ID."""
         if not isinstance(product_id, str):
             raise TypeError("Product ID must be a string.")
 
@@ -386,7 +357,6 @@ class ProductCatalog:
             ) from error
 
     def get_product_id(self, embedding_index: int) -> str:
-        """Return the product ID associated with an embedding row."""
         if isinstance(embedding_index, bool) or not isinstance(
             embedding_index, Integral
         ):
@@ -400,7 +370,6 @@ class ProductCatalog:
         return self.product_ids[index]
 
     def get_embedding(self, product_id: str) -> NDArray[np.float32]:
-        """Return the embedding vector for one product."""
         index = self.get_embedding_index(product_id)
 
         embedding = np.asarray(
@@ -775,8 +744,8 @@ class ProductCatalog:
     ) -> str | Path | None:
         """Return a local image path when available, otherwise an image URL.
 
-        Amazon product metadata commonly stores image variants in an ``images``
-        field. The highest-resolution available URL is preferred.
+        Prefers a local ``{product_id}.jpg`` file under ``image_directory``, then
+        the highest-resolution HTTP(S) URL in ``images``, and finally ``main_image_url``.
         """
         metadata = self.get_metadata(product_id)
 

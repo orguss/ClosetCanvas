@@ -7,41 +7,22 @@ import pytest
 
 from closet_canvas.rl_recommender.config import (
     CatalogConfig,
-    EvaluationConfig,
     FeedbackConfig,
     PolicyConfig,
     PreferenceConfig,
-    RecommenderConfig,
     SlateConfig,
     StorageConfig,
 )
 
 
-def test_recommender_config_provides_default_sections() -> None:
-    """The top-level configuration should initialize every section."""
-    config = RecommenderConfig()
-
-    assert isinstance(config.catalog, CatalogConfig)
-    assert isinstance(config.preference, PreferenceConfig)
-    assert isinstance(config.feedback, FeedbackConfig)
-    assert isinstance(config.policy, PolicyConfig)
-    assert isinstance(config.slate, SlateConfig)
-    assert isinstance(config.evaluation, EvaluationConfig)
-    assert isinstance(config.storage, StorageConfig)
-
-
 def test_default_configuration_values() -> None:
     """Default values should represent the initial recommender setup."""
-    config = RecommenderConfig()
-
-    assert config.preference.learning_rate == 0.1
-    assert config.preference.optimization_steps == 100
-    assert config.feedback.minimum_ranked_items == 2
-    assert config.policy.name == "linucb"
-    assert config.slate.size == 5
-    assert config.slate.candidate_pool_size == 100
-    assert config.evaluation.cutoffs == (5, 10)
-    assert config.evaluation.random_seed == 42
+    assert PreferenceConfig().learning_rate == 0.1
+    assert PreferenceConfig().optimization_steps == 100
+    assert FeedbackConfig().minimum_ranked_items == 2
+    assert PolicyConfig().name == "linucb"
+    assert SlateConfig().size == 5
+    assert SlateConfig().candidate_pool_size == 100
 
 
 def test_catalog_config_normalizes_paths() -> None:
@@ -211,37 +192,6 @@ def test_slate_config_rejects_invalid_diversity_weight(
         SlateConfig(diversity_weight=diversity_weight)
 
 
-def test_evaluation_config_normalizes_cutoffs() -> None:
-    """Evaluation cutoffs should be stored as a tuple."""
-    config = EvaluationConfig(cutoffs=[1, 5, 10])
-
-    assert config.cutoffs == (1, 5, 10)
-
-
-def test_evaluation_config_rejects_empty_cutoffs() -> None:
-    """At least one evaluation cutoff must be configured."""
-    with pytest.raises(ValueError, match="at least one"):
-        EvaluationConfig(cutoffs=())
-
-
-def test_evaluation_config_rejects_duplicate_cutoffs() -> None:
-    """Evaluation cutoffs must be unique."""
-    with pytest.raises(ValueError, match="duplicate"):
-        EvaluationConfig(cutoffs=(5, 5, 10))
-
-
-def test_evaluation_config_rejects_nonpositive_cutoffs() -> None:
-    """Evaluation cutoffs must be positive integers."""
-    with pytest.raises(ValueError, match="cutoff"):
-        EvaluationConfig(cutoffs=(5, 0))
-
-
-def test_evaluation_config_rejects_negative_random_seed() -> None:
-    """Random seed must be a non-negative integer."""
-    with pytest.raises(ValueError, match="random_seed"):
-        EvaluationConfig(random_seed=-1)
-
-
 def test_storage_config_normalizes_directory() -> None:
     """Storage directory should be normalized to a Path."""
     config = StorageConfig(directory="data/recommender")
@@ -249,15 +199,9 @@ def test_storage_config_normalizes_directory() -> None:
     assert config.directory == Path("data/recommender")
 
 
-def test_recommender_config_rejects_invalid_section_type() -> None:
-    """Every top-level section must use its corresponding config model."""
-    with pytest.raises(ValueError, match="policy"):
-        RecommenderConfig(policy="linucb")
-
-
 def test_configuration_models_are_immutable() -> None:
     """Configuration fields should not be mutable after initialization."""
-    config = RecommenderConfig()
+    config = SlateConfig()
 
     with pytest.raises(FrozenInstanceError):
-        config.slate = SlateConfig(size=10)
+        config.size = 10

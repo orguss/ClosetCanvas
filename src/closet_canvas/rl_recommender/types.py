@@ -24,20 +24,31 @@ def validate_timestamp(value: datetime, field_name: str) -> None:
         raise ValueError(f"{field_name} must be a timezone-aware datetime.")
 
 
-def validate_nonnegative_integer(value: int, field_name: str) -> None:
-    """Ensure a value is a non-negative integer."""
+def validate_nonnegative_integer(value: Any, field_name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError(f"{field_name} must be a non-negative integer.")
 
+    return value
 
-def validate_finite_number(value: Real, field_name: str) -> float:
-    """Convert a real number to float and reject non-finite values."""
+
+def validate_finite_number(
+    value: Any,
+    field_name: str,
+    minimum: float | None = None,
+    maximum: float | None = None,
+) -> float:
     if isinstance(value, bool) or not isinstance(value, Real):
         raise ValueError(f"{field_name} must be a finite number.")
 
     number = float(value)
     if not isfinite(number):
         raise ValueError(f"{field_name} must be a finite number.")
+
+    if minimum is not None and number < minimum:
+        raise ValueError(f"{field_name} must be at least {minimum}.")
+
+    if maximum is not None and number > maximum:
+        raise ValueError(f"{field_name} must be at most {maximum}.")
 
     return number
 
@@ -70,7 +81,6 @@ class Product:
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Validate product fields and copy metadata."""
         validate_id(self.product_id, "product_id")
         validate_nonnegative_integer(self.embedding_index, "embedding_index")
 
@@ -90,7 +100,6 @@ class UserPreferenceState:
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
-        """Validate and normalize the user's preference state."""
         validate_id(self.user_id, "user_id")
         validate_nonnegative_integer(self.interaction_count, "interaction_count")
         validate_timestamp(self.updated_at, "updated_at")
@@ -124,7 +133,6 @@ class RankingFeedback:
     submitted_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
-        """Validate feedback identifiers, ranking, and submission time."""
         validate_id(self.recommendation_id, "recommendation_id")
         validate_id(self.user_id, "user_id")
         validate_timestamp(self.submitted_at, "submitted_at")
@@ -144,7 +152,6 @@ class RecommendationItem:
     position: int
 
     def __post_init__(self) -> None:
-        """Validate the product identifier and display position."""
         validate_id(self.product_id, "product_id")
         validate_nonnegative_integer(self.position, "position")
 
@@ -160,7 +167,6 @@ class PolicyDecision:
     selection_probability: float | None = None
 
     def __post_init__(self) -> None:
-        """Validate the decision position and optional policy estimates."""
         validate_id(self.product_id, "product_id")
         validate_nonnegative_integer(self.position, "position")
 
@@ -172,24 +178,27 @@ class PolicyDecision:
             )
 
         if self.uncertainty is not None:
-            uncertainty = validate_finite_number(
-                self.uncertainty,
+            object.__setattr__(
+                self,
                 "uncertainty",
+                validate_finite_number(
+                    self.uncertainty,
+                    "uncertainty",
+                    minimum=0.0,
+                ),
             )
-            if uncertainty < 0:
-                raise ValueError("uncertainty must be non-negative.")
-
-            object.__setattr__(self, "uncertainty", uncertainty)
 
         if self.selection_probability is not None:
-            probability = validate_finite_number(
-                self.selection_probability,
+            object.__setattr__(
+                self,
                 "selection_probability",
+                validate_finite_number(
+                    self.selection_probability,
+                    "selection_probability",
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
             )
-            if not 0.0 <= probability <= 1.0:
-                raise ValueError("selection_probability must be between 0 and 1.")
-
-            object.__setattr__(self, "selection_probability", probability)
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,7 +214,6 @@ class RecommendationSlate:
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
-        """Validate slate contents and match decisions to displayed products."""
         validate_id(self.recommendation_id, "recommendation_id")
         validate_id(self.user_id, "user_id")
         validate_id(self.policy_name, "policy_name")
@@ -265,7 +273,6 @@ class Interaction:
     displayed_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
-        """Validate impression identifiers, displayed products, and timestamp."""
         validate_id(self.recommendation_id, "recommendation_id")
         validate_id(self.user_id, "user_id")
         validate_id(self.policy_name, "policy_name")

@@ -11,10 +11,6 @@ from closet_canvas.rl_recommender.catalog import ProductCatalog
 from closet_canvas.rl_recommender.config import CatalogConfig
 from closet_canvas.rl_recommender.types import Product
 
-# ---------------------------------------------------------------------------
-# Initialization and catalog structure
-# ---------------------------------------------------------------------------
-
 
 def test_catalog_initializes_successfully(catalog: ProductCatalog) -> None:
     """The catalog should initialize with valid input data."""
@@ -125,11 +121,6 @@ def test_product_id_lookup_rejects_boolean_index(
         catalog.get_product_id(True)
 
 
-# ---------------------------------------------------------------------------
-# Product ID validation
-# ---------------------------------------------------------------------------
-
-
 def test_product_ids_must_not_be_empty() -> None:
     """An empty product ID collection should be rejected."""
     with pytest.raises(ValueError, match="cannot be empty"):
@@ -158,11 +149,6 @@ def test_product_ids_cannot_be_passed_as_a_single_string() -> None:
     """A single string should not be interpreted as an ID collection."""
     with pytest.raises(TypeError):
         ProductCatalog.validate_product_ids("B000000001")
-
-
-# ---------------------------------------------------------------------------
-# Metadata validation
-# ---------------------------------------------------------------------------
 
 
 def test_catalog_rejects_duplicate_metadata_records(
@@ -268,11 +254,6 @@ def test_catalog_rejects_non_mapping_metadata_record(
             product_ids=product_ids[:1],
             metadata_records=["invalid"],  # type: ignore[list-item]
         )
-
-
-# ---------------------------------------------------------------------------
-# Embedding validation and normalization
-# ---------------------------------------------------------------------------
 
 
 def test_catalog_rejects_one_dimensional_embeddings(
@@ -435,33 +416,6 @@ def test_catalog_can_disable_embedding_normalization(
     np.testing.assert_array_equal(catalog.embeddings, embeddings)
 
 
-def test_normalize_embedding_matrix_returns_unit_vectors() -> None:
-    """The normalization helper should produce unit-length rows."""
-    embeddings = np.array(
-        [
-            [3.0, 4.0],
-            [5.0, 12.0],
-        ],
-        dtype=np.float32,
-    )
-
-    normalized = ProductCatalog.normalize_embedding_matrix(embeddings)
-
-    norms = np.linalg.norm(normalized, axis=1)
-
-    np.testing.assert_allclose(
-        norms,
-        np.ones(2),
-        rtol=1e-6,
-        atol=1e-6,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Embedding access
-# ---------------------------------------------------------------------------
-
-
 def test_get_embedding_returns_correct_vector(
     catalog: ProductCatalog,
     embeddings: np.ndarray,
@@ -510,11 +464,6 @@ def test_get_embeddings_rejects_unknown_product(
     """Batch embedding lookup should reject unknown product IDs."""
     with pytest.raises(KeyError, match="does not exist"):
         catalog.get_embeddings(["UNKNOWN"])
-
-
-# ---------------------------------------------------------------------------
-# Candidate retrieval
-# ---------------------------------------------------------------------------
 
 
 def test_get_candidates_returns_all_products(
@@ -596,11 +545,6 @@ def test_get_candidates_combines_id_and_department_filters(
     )
 
     assert candidates == ("B000000001", "B000000003")
-
-
-# ---------------------------------------------------------------------------
-# Image references
-# ---------------------------------------------------------------------------
 
 
 def test_extract_image_urls_prefers_high_resolution_images() -> None:
@@ -740,11 +684,6 @@ def test_get_image_reference_ignores_invalid_main_image_url() -> None:
 
     assert catalog.get_image_reference("B000000011") is None
     assert catalog.get_image_reference("B000000012") is None
-
-
-# ---------------------------------------------------------------------------
-# Similarity calculations
-# ---------------------------------------------------------------------------
 
 
 def test_calculate_similarity_returns_cosine_similarity(
@@ -916,11 +855,6 @@ def test_find_similar_products_rejects_non_integer_limit(
             product_id="B000000001",
             limit=1.5,  # type: ignore[arg-type]
         )
-
-
-# ---------------------------------------------------------------------------
-# File loading
-# ---------------------------------------------------------------------------
 
 
 def test_load_metadata_from_json(tmp_path: Path) -> None:

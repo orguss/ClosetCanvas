@@ -10,6 +10,8 @@ from types import MappingProxyType
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from closet_canvas.rl_recommender.types import validate_id
+
 
 @dataclass(frozen=True, slots=True)
 class QueryEvaluation:
@@ -21,8 +23,7 @@ class QueryEvaluation:
     relevant_product_count: int
 
     def __post_init__(self) -> None:
-        if not self.query_id:
-            raise ValueError("query_id must not be empty.")
+        validate_id(self.query_id, "query_id")
 
         object.__setattr__(
             self,
@@ -95,7 +96,7 @@ def validate_rankings(
         raise ValueError("rankings and relevance must contain identical query IDs.")
 
     for query_id, product_ids in rankings.items():
-        if not isinstance(query_id, str) or not query_id:
+        if not isinstance(query_id, str) or not query_id.strip():
             raise ValueError("Every query ID must be a nonempty string.")
 
         if isinstance(product_ids, (str, bytes)):
@@ -108,7 +109,7 @@ def validate_rankings(
             raise TypeError(f"Ranking for query {query_id!r} must be a sequence.")
 
         if any(
-            not isinstance(product_id, str) or not product_id
+            not isinstance(product_id, str) or not product_id.strip()
             for product_id in product_ids
         ):
             raise ValueError(
@@ -132,7 +133,7 @@ def validate_rankings(
             raise TypeError(f"Relevance for query {query_id!r} must be a collection.")
 
         if any(
-            not isinstance(product_id, str) or not product_id
+            not isinstance(product_id, str) or not product_id.strip()
             for product_id in relevant_ids
         ):
             raise ValueError(
@@ -300,7 +301,7 @@ def calculate_query_metrics(
 def validate_embeddings(
     embeddings: Mapping[str, ArrayLike],
 ) -> dict[str, NDArray[np.float64]]:
-    """Validate product embeddings and return normalized arrays."""
+    """Validate product embeddings and convert them to float64 vectors."""
 
     if not embeddings:
         raise ValueError("embeddings must not be empty.")
@@ -309,7 +310,7 @@ def validate_embeddings(
     expected_dimension: int | None = None
 
     for product_id, embedding in embeddings.items():
-        if not isinstance(product_id, str) or not product_id:
+        if not isinstance(product_id, str) or not product_id.strip():
             raise ValueError("Embedding product IDs must be nonempty strings.")
 
         vector = np.asarray(embedding, dtype=np.float64)
@@ -338,20 +339,12 @@ def validate_embeddings(
     return validated
 
 
-def calculate_intra_list_diversity(
+def _mean_pairwise_cosine_distance(
     product_ids: Sequence[str],
-    embeddings: Mapping[str, ArrayLike],
+    validated_embeddings: Mapping[str, NDArray[np.float64]],
 ) -> float:
-    """Calculate mean pairwise cosine distance within a recommendation list.
-
-    Cosine distance is defined as 1 - cosine similarity.
-    The result ranges from 0 to 2.
-    """
-
     if len(product_ids) < 2:
         return 0.0
-
-    validated_embeddings = validate_embeddings(embeddings)
 
     missing_ids = set(product_ids).difference(validated_embeddings)
 
@@ -374,6 +367,24 @@ def calculate_intra_list_diversity(
     return float(np.mean(distances))
 
 
+def calculate_intra_list_diversity(
+    product_ids: Sequence[str],
+    embeddings: Mapping[str, ArrayLike],
+) -> float:
+    """Calculate mean pairwise cosine distance within a recommendation list.
+
+    Cosine distance is defined as 1 - cosine similarity.
+    The result ranges from 0 to 2.
+    """
+
+    if len(product_ids) < 2:
+        return 0.0
+
+    validated_embeddings = validate_embeddings(embeddings)
+
+    return _mean_pairwise_cosine_distance(product_ids, validated_embeddings)
+
+
 def evaluate_rankings(
     rankings: Mapping[str, Sequence[str]],
     relevance: Mapping[str, Collection[str]],
@@ -382,16 +393,6 @@ def evaluate_rankings(
     embeddings: Mapping[str, ArrayLike] | None = None,
 ) -> EvaluationReport:
     """Evaluate recommendation rankings against ground-truth relevance.
-
-    Args:
-        rankings: Query IDs mapped to ranked product IDs.
-        relevance: Query IDs mapped to relevant product IDs.
-        cutoffs: Ranking positions at which to calculate metrics.
-        catalog_product_ids: Optional complete catalog for coverage.
-        embeddings: Optional product embeddings for diversity.
-
-    Returns:
-        An evaluation report with per-query and aggregate metrics.
 
     Notes:
         Queries with no relevant products receive zero recall, NDCG,
@@ -411,7 +412,7 @@ def evaluate_rankings(
             raise TypeError("catalog_product_ids must be a collection.")
 
         if any(
-            not isinstance(product_id, str) or not product_id
+            not isinstance(product_id, str) or not product_id.strip()
             for product_id in catalog_product_ids
         ):
             raise ValueError("catalog_product_ids contains an invalid product ID.")
@@ -474,7 +475,7 @@ def evaluate_rankings(
 
     if validated_embeddings is not None:
         query_diversities = [
-            calculate_intra_list_diversity(
+            _mean_pairwise_cosine_distance(
                 result.recommended_product_ids,
                 validated_embeddings,
             )

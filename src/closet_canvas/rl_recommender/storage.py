@@ -26,6 +26,24 @@ from closet_canvas.rl_recommender.types import (
 )
 
 SCHEMA_VERSION = 1
+PREFERENCES_RECORD_TYPE = "preferences"
+RECOMMENDATIONS_RECORD_TYPE = "recommendations"
+INTERACTIONS_RECORD_TYPE = "interactions"
+POLICIES_RECORD_TYPE = "policies"
+FEEDBACKS_RECORD_TYPE = "feedbacks"
+VALID_RECORD_TYPES = frozenset(
+    {
+        PREFERENCES_RECORD_TYPE,
+        RECOMMENDATIONS_RECORD_TYPE,
+        INTERACTIONS_RECORD_TYPE,
+        POLICIES_RECORD_TYPE,
+        FEEDBACKS_RECORD_TYPE,
+    }
+)
+
+
+def _policy_identifier(policy_name: str, policy_version: str) -> str:
+    return f"{policy_name}:{policy_version}"
 
 
 class RecommenderStorage:
@@ -42,15 +60,7 @@ class RecommenderStorage:
     ) -> Path:
         """Return a deterministic path for a stored record."""
 
-        valid_record_types = {
-            "preferences",
-            "recommendations",
-            "interactions",
-            "policies",
-            "feedbacks",
-        }
-
-        if record_type not in valid_record_types:
+        if record_type not in VALID_RECORD_TYPES:
             raise ValueError("Unsupported record type.")
 
         if not isinstance(identifier, str) or not identifier.strip():
@@ -71,18 +81,18 @@ class RecommenderStorage:
         """Acquire exclusive user, recommendation, and policy locks."""
 
         preference_path = self.record_path(
-            "preferences",
+            PREFERENCES_RECORD_TYPE,
             user_id,
         )
 
         feedback_path = self.record_path(
-            "feedbacks",
+            FEEDBACKS_RECORD_TYPE,
             recommendation_id,
         )
 
-        policy_identifier = f"{policy_name}:{policy_version}"
+        policy_identifier = _policy_identifier(policy_name, policy_version)
         policy_path = self.record_path(
-            "policies",
+            POLICIES_RECORD_TYPE,
             policy_identifier,
         )
 
@@ -299,7 +309,7 @@ class RecommenderStorage:
         if not isinstance(state, UserPreferenceState):
             raise TypeError("state must be a UserPreferenceState.")
 
-        path = self.record_path("preferences", state.user_id)
+        path = self.record_path(PREFERENCES_RECORD_TYPE, state.user_id)
 
         data = {
             "user_id": state.user_id,
@@ -316,7 +326,7 @@ class RecommenderStorage:
     ) -> UserPreferenceState | None:
         """Load a user's preference state."""
 
-        path = self.record_path("preferences", user_id)
+        path = self.record_path(PREFERENCES_RECORD_TYPE, user_id)
         data = self.read_record(path, "preference_state")
 
         if data is None:
@@ -347,7 +357,7 @@ class RecommenderStorage:
             raise TypeError("slate must be a RecommendationSlate.")
 
         path = self.record_path(
-            "recommendations",
+            RECOMMENDATIONS_RECORD_TYPE,
             slate.recommendation_id,
         )
 
@@ -385,7 +395,7 @@ class RecommenderStorage:
         """Load a recommendation slate."""
 
         path = self.record_path(
-            "recommendations",
+            RECOMMENDATIONS_RECORD_TYPE,
             recommendation_id,
         )
 
@@ -445,7 +455,7 @@ class RecommenderStorage:
             raise TypeError("interaction must be an Interaction.")
 
         path = self.record_path(
-            "interactions",
+            INTERACTIONS_RECORD_TYPE,
             interaction.recommendation_id,
         )
 
@@ -467,7 +477,7 @@ class RecommenderStorage:
         """Load an interaction by recommendation identifier."""
 
         path = self.record_path(
-            "interactions",
+            INTERACTIONS_RECORD_TYPE,
             recommendation_id,
         )
 
@@ -503,7 +513,7 @@ class RecommenderStorage:
             raise TypeError("feedback must be a RankingFeedback.")
 
         path = self.record_path(
-            "feedbacks",
+            FEEDBACKS_RECORD_TYPE,
             feedback.recommendation_id,
         )
 
@@ -533,18 +543,18 @@ class RecommenderStorage:
             raise TypeError("preference_state must be a UserPreferenceState.")
 
         feedback_path = self.record_path(
-            "feedbacks",
+            FEEDBACKS_RECORD_TYPE,
             feedback.recommendation_id,
         )
 
         preference_path = self.record_path(
-            "preferences",
+            PREFERENCES_RECORD_TYPE,
             preference_state.user_id,
         )
 
-        policy_identifier = f"{policy_name}:{policy_version}"
+        policy_identifier = _policy_identifier(policy_name, policy_version)
         policy_path = self.record_path(
-            "policies",
+            POLICIES_RECORD_TYPE,
             policy_identifier,
         )
 
@@ -587,7 +597,7 @@ class RecommenderStorage:
         """Load submitted ranking feedback by recommendation identifier."""
 
         path = self.record_path(
-            "feedbacks",
+            FEEDBACKS_RECORD_TYPE,
             recommendation_id,
         )
 
@@ -617,7 +627,7 @@ class RecommenderStorage:
     ) -> tuple[Interaction, ...]:
         """List stored interactions, optionally filtered by user."""
 
-        interaction_directory = self.directory / "interactions"
+        interaction_directory = self.directory / INTERACTIONS_RECORD_TYPE
 
         if not interaction_directory.exists():
             return ()
@@ -664,8 +674,8 @@ class RecommenderStorage:
         if not isinstance(state, Mapping):
             raise TypeError("state must be a mapping.")
 
-        identifier = f"{policy_name}:{policy_version}"
-        path = self.record_path("policies", identifier)
+        identifier = _policy_identifier(policy_name, policy_version)
+        path = self.record_path(POLICIES_RECORD_TYPE, identifier)
 
         data = {
             "policy_name": policy_name,
@@ -688,8 +698,8 @@ class RecommenderStorage:
         if not isinstance(policy_version, str) or not policy_version.strip():
             raise ValueError("policy_version must be a non-empty string.")
 
-        identifier = f"{policy_name}:{policy_version}"
-        path = self.record_path("policies", identifier)
+        identifier = _policy_identifier(policy_name, policy_version)
+        path = self.record_path(POLICIES_RECORD_TYPE, identifier)
 
         data = self.read_record(path, "policy_state")
 

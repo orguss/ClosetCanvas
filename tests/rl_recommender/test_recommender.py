@@ -74,10 +74,8 @@ def feedback():
 def components(user_state, recommendation_slate, interaction):
     catalog = Mock()
 
-    # Match the embedding matrix interface used by ProductCatalog.
     catalog.embeddings = np.zeros((2, 3), dtype=np.float32)
 
-    # Match the updated candidate retrieval interface.
     catalog.get_top_candidates.return_value = (
         "product-1",
         "product-2",

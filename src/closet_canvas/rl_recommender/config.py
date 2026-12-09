@@ -1,54 +1,20 @@
 """Configuration models for the Closet Canvas recommender."""
 
 from dataclasses import dataclass
-from math import isfinite
-from numbers import Real
 from pathlib import Path
 from typing import Any
 
+from closet_canvas.rl_recommender.types import validate_finite_number
+
 
 def validate_positive_integer(value: Any, field_name: str) -> int:
-    """Validate that a value is a positive integer."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"{field_name} must be a positive integer.")
 
     return value
 
 
-def validate_nonnegative_integer(value: Any, field_name: str) -> int:
-    """Validate that a value is a non-negative integer."""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"{field_name} must be a non-negative integer.")
-
-    return value
-
-
-def validate_finite_number(
-    value: Any,
-    field_name: str,
-    minimum: float | None = None,
-    maximum: float | None = None,
-) -> float:
-    """Validate a finite real number and optional inclusive bounds."""
-    if isinstance(value, bool) or not isinstance(value, Real):
-        raise ValueError(f"{field_name} must be a real number.")
-
-    validated_value = float(value)
-
-    if not isfinite(validated_value):
-        raise ValueError(f"{field_name} must be finite.")
-
-    if minimum is not None and validated_value < minimum:
-        raise ValueError(f"{field_name} must be at least {minimum}.")
-
-    if maximum is not None and validated_value > maximum:
-        raise ValueError(f"{field_name} must be at most {maximum}.")
-
-    return validated_value
-
-
 def validate_boolean(value: Any, field_name: str) -> bool:
-    """Validate that a value is a boolean."""
     if not isinstance(value, bool):
         raise ValueError(f"{field_name} must be a boolean.")
 
@@ -56,7 +22,6 @@ def validate_boolean(value: Any, field_name: str) -> bool:
 
 
 def validate_path(value: str | Path, field_name: str) -> Path:
-    """Normalize a non-empty string or path-like value to a Path."""
     if isinstance(value, str) and not value.strip():
         raise ValueError(f"{field_name} must not be empty.")
 
@@ -79,7 +44,6 @@ class CatalogConfig:
     normalize_embeddings: bool = True
 
     def __post_init__(self) -> None:
-        """Validate catalog paths and embedding settings."""
         path_fields = (
             "metadata_path",
             "embeddings_path",
@@ -126,7 +90,6 @@ class PreferenceConfig:
     initialization: str = "zero"
 
     def __post_init__(self) -> None:
-        """Validate preference estimation parameters."""
         object.__setattr__(
             self,
             "learning_rate",
@@ -178,7 +141,6 @@ class FeedbackConfig:
     allow_partial_rankings: bool = True
 
     def __post_init__(self) -> None:
-        """Validate ranking feedback rules."""
         object.__setattr__(
             self,
             "minimum_ranked_items",
@@ -213,7 +175,6 @@ class PolicyConfig:
     regularization: float = 1.0
 
     def __post_init__(self) -> None:
-        """Validate policy selection and exploration parameters."""
         valid_policies = {"linucb", "greedy", "random"}
 
         if not isinstance(self.name, str) or self.name not in valid_policies:
@@ -253,7 +214,6 @@ class SlateConfig:
     allow_duplicates: bool = False
 
     def __post_init__(self) -> None:
-        """Validate slate size, candidate pool and diversity settings."""
         object.__setattr__(
             self,
             "size",
@@ -296,84 +256,14 @@ class SlateConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class EvaluationConfig:
-    """Configure recommendation evaluation."""
-
-    cutoffs: tuple[int, ...] = (5, 10)
-    random_seed: int = 42
-
-    def __post_init__(self) -> None:
-        """Validate evaluation cutoffs and random seed."""
-        try:
-            validated_cutoffs = tuple(self.cutoffs)
-        except TypeError as error:
-            raise ValueError("cutoffs must be an iterable of integers.") from error
-
-        if not validated_cutoffs:
-            raise ValueError("cutoffs must contain at least one value.")
-
-        validated_cutoffs = tuple(
-            validate_positive_integer(cutoff, "cutoff") for cutoff in validated_cutoffs
-        )
-
-        if len(set(validated_cutoffs)) != len(validated_cutoffs):
-            raise ValueError("cutoffs must not contain duplicate values.")
-
-        object.__setattr__(self, "cutoffs", validated_cutoffs)
-
-        object.__setattr__(
-            self,
-            "random_seed",
-            validate_nonnegative_integer(
-                self.random_seed,
-                "random_seed",
-            ),
-        )
-
-
-@dataclass(frozen=True, slots=True)
 class StorageConfig:
     """Configure persistent recommender storage."""
 
     directory: Path = Path("data/rl_recommender")
 
     def __post_init__(self) -> None:
-        """Normalize and validate the storage directory."""
         object.__setattr__(
             self,
             "directory",
             validate_path(self.directory, "directory"),
         )
-
-
-@dataclass(frozen=True, slots=True)
-class RecommenderConfig:
-    """Combine all configuration sections for the recommender."""
-
-    catalog: CatalogConfig = CatalogConfig()
-    preference: PreferenceConfig = PreferenceConfig()
-    feedback: FeedbackConfig = FeedbackConfig()
-    policy: PolicyConfig = PolicyConfig()
-    slate: SlateConfig = SlateConfig()
-    evaluation: EvaluationConfig = EvaluationConfig()
-    storage: StorageConfig = StorageConfig()
-
-    def __post_init__(self) -> None:
-        """Ensure every configuration section has the expected type."""
-        expected_types = {
-            "catalog": CatalogConfig,
-            "preference": PreferenceConfig,
-            "feedback": FeedbackConfig,
-            "policy": PolicyConfig,
-            "slate": SlateConfig,
-            "evaluation": EvaluationConfig,
-            "storage": StorageConfig,
-        }
-
-        for field_name, expected_type in expected_types.items():
-            value = getattr(self, field_name)
-
-            if not isinstance(value, expected_type):
-                raise ValueError(
-                    f"{field_name} must be an instance of {expected_type.__name__}."
-                )

@@ -29,9 +29,11 @@ The recommender separates product data, preference estimation, policy decisions,
 | BasePolicy | Defines the common interface for recommendation policies. |
 | RandomPolicy | Provides a non-personalized random baseline. |
 | GreedyPolicy | Ranks candidates using the user's current preference vector. |
+| LinUCBPolicy | Scores candidates with per-user diagonal linear UCB exploration. |
 | SlateBuilder | Selects a slate using relevance and embedding-based diversity. |
-| Storage | Planned component for persisting user states, recommendation decisions, and interactions. |
-| Evaluation | Planned component for measuring recommendation performance and comparing policies. |
+| RecommenderStorage | Persists user preference states, slates, interactions, feedback, and policy states as JSON. |
+| Recommender | Coordinates slate generation, feedback validation, learning updates, and storage. |
+| evaluation | Computes offline ranking metrics, catalog coverage, and intra-list diversity. |
 
 The architecture separates policy scoring from slate construction. A policy evaluates individual candidates, while the slate builder determines which candidates appear together and in what order.
 
@@ -49,7 +51,7 @@ e_i \in \mathbb{R}^{d}
 
 represent its embedding, where \(d\) is the embedding dimension.
 
-Closet Canvas currently uses SigLIP2 image embeddings to represent product images. These embeddings provide a shared feature space for comparing products and estimating user preferences.
+Closet Canvas represents product images using fixed pretrained visual or multimodal embeddings (for example, EmbeddingGemma-2 or SigLIP2); `ProductCatalog` is model-agnostic and accepts any finite float32 embedding matrix. These embeddings provide a shared feature space for comparing products and estimating user preferences.
 
 The catalog also maintains product metadata, which supports filtering and candidate retrieval.
 
@@ -126,6 +128,7 @@ For a set of pairwise comparisons \(\mathcal{P}\), the regularized objective is:
 
 \[
 L(p_u)=
+\frac{1}{|\mathcal{P}|}
 \sum_{(i,j)\in\mathcal{P}}
 \log\left(1+\exp\left(
 -p_u^\top(e_i-e_j)
@@ -199,15 +202,9 @@ When multiple candidates have equal scores, it uses the lexicographically smalle
 
 Greedy selection provides a preference-based baseline without explicit exploration.
 
-### 5.3 Planned contextual bandit policy
+### 5.3 Diagonal LinUCB contextual bandit policy
 
-LinUCB is planned as the primary contextual bandit policy.
-
-It will extend the existing policy interface and use contextual information to estimate expected reward and uncertainty.
-
-The intended objective is to investigate whether controlled exploration improves recommendation quality compared with deterministic preference-based ranking.
-
-The exact feature representation, confidence calculation, and update procedure must be documented alongside the LinUCB implementation. They should not be treated as finalized by the current baseline implementation.
+`LinUCBPolicy` implements a per-user diagonal linear contextual bandit over product embeddings \(e_i \in \mathbb{R}^d\). For each user \(u\), it maintains a diagonal precision vector \(A_u\) initialized to the positive regularization parameter \(\lambda_r > 0\) (`PolicyConfig.regularization`) and a reward-weighted feature sum \(b_u\), estimating parameters as \(\theta_u = b_u / A_u\) and standard deviation as \(\sqrt{\sum_k e_{i,k}^2 / A_{u,k}}\). Candidate scores combine expected reward \(e_i^\top \theta_u\) with an uncertainty bonus scaled by `exploration_coefficient`, and `update()` increments \(A_u\) by \(e_i^2\) and \(b_u\) by \(r e_i\) from normalized ranking rewards.
 
 ## 6. Diversity-Aware Slate Construction
 
@@ -443,8 +440,6 @@ Pass the appropriate feedback and decision-time context to policies that support
 
 The policy update must use the context associated with the recommendation decision. It must not silently substitute a preference state that was updated after the feedback arrived.
 
-The persistence and integration of this lifecycle are addressed by later implementation stages.
-
 ## 9. Reproducibility and Experimentation
 
 Recommendation experiments must preserve enough information to reconstruct the decisions made during an interaction.
@@ -485,13 +480,11 @@ The recommender is being implemented incrementally.
 | Random baseline | Implemented |
 | Greedy baseline | Implemented |
 | Diversity-aware slate construction | Implemented |
-| Algorithm design documentation | Current stage |
-| LinUCB policy | Planned |
-| State and interaction persistence | Planned |
-| Recommender integration | Planned |
-| Evaluation framework | Planned |
-
-The documentation describes the implemented components and the intended integration without implying that planned components already exist.
+| Algorithm design documentation | Implemented |
+| LinUCB policy | Implemented |
+| State and interaction persistence | Implemented |
+| Recommender integration | Implemented |
+| Evaluation framework | Implemented |
 
 ## 11. Design Limitations and Future Considerations
 
@@ -517,7 +510,7 @@ Experiments should distinguish pairwise preference learning from scalar-reward p
 
 ### Exploration versus exploitation
 
-Greedy selection exploits the current preference estimate. LinUCB will introduce uncertainty-aware exploration.
+Greedy selection exploits the current preference estimate. LinUCB introduces uncertainty-aware exploration.
 
 The benefit of exploration must be established empirically. A more complex policy should not be assumed to outperform Greedy.
 

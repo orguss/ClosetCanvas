@@ -59,7 +59,6 @@ class FeedbackProcessor:
         displayed_ids = interaction.displayed_product_ids
         ranked_ids = feedback.ranked_product_ids
 
-        self.validate_unique_ids(displayed_ids, "displayed product IDs")
         self.validate_unique_ids(ranked_ids, "ranked product IDs")
         self.validate_ranked_products(ranked_ids, displayed_ids)
         self.validate_ranking_length(ranked_ids, displayed_ids)

@@ -134,14 +134,6 @@ class Recommender:
 
         displayed_product_ids = tuple(item.product_id for item in slate.items)
 
-        if not displayed_product_ids:
-            raise ValueError("The generated recommendation slate is empty.")
-
-        if len(displayed_product_ids) != len(set(displayed_product_ids)):
-            raise ValueError(
-                "The generated recommendation contains duplicate products."
-            )
-
         if not set(displayed_product_ids).issubset(candidate_ids):
             raise ValueError(
                 "The generated slate contains products outside the candidate set."

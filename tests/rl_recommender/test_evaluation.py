@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from closet_canvas.rl_recommender.evaluation import (
+    QueryEvaluation,
     calculate_hit_rate_at_k,
     calculate_intra_list_diversity,
     calculate_mrr_at_k,
@@ -316,3 +317,39 @@ def test_report_metrics_are_immutable() -> None:
 
     with pytest.raises(TypeError):
         report.metrics["precision@1"] = 0.0
+
+
+def test_query_evaluation_rejects_whitespace_query_id() -> None:
+    with pytest.raises(ValueError, match="query_id"):
+        QueryEvaluation(
+            query_id="   ",
+            metrics={"precision@1": 1.0},
+            recommended_product_ids=("A",),
+            relevant_product_count=1,
+        )
+
+
+def test_evaluate_rankings_rejects_whitespace_identifiers() -> None:
+    with pytest.raises(ValueError, match="query ID"):
+        evaluate_rankings(rankings={"   ": ("A",)}, relevance={"   ": {"A"}})
+
+    with pytest.raises(ValueError, match="invalid product ID"):
+        evaluate_rankings(rankings={"user_1": ("   ",)}, relevance={"user_1": {"A"}})
+
+    with pytest.raises(ValueError, match="invalid product ID"):
+        evaluate_rankings(rankings={"user_1": ("A",)}, relevance={"user_1": {"   "}})
+
+    with pytest.raises(ValueError, match="catalog_product_ids"):
+        evaluate_rankings(
+            rankings={"user_1": ("A",)},
+            relevance={"user_1": {"A"}},
+            catalog_product_ids={"A", "   "},
+        )
+
+
+def test_diversity_rejects_whitespace_embedding_id() -> None:
+    with pytest.raises(ValueError, match="nonempty strings"):
+        calculate_intra_list_diversity(
+            ("A", "B"),
+            {"A": np.array([1.0, 0.0]), "   ": np.array([0.0, 1.0])},
+        )
