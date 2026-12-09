@@ -8,7 +8,7 @@ reviews whose parent_asin exists in the accepted clothing-only
 Raw Metadata V2 dataset.
 ------------------------------------------------------------
 Usage:
->  uv run python scripts/raw_data/create_raw_review_v1.py
+> uv run --extra data python scripts/raw_data/create_raw_review_v1.py
 ------------------------------------------------------------
 Functionality:
 - Read the source review Parquet file.

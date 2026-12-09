@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir uv
 COPY pyproject.toml README.md uv.lock ./
 COPY main.py ./main.py
 COPY app ./app
+COPY src ./src
 
 RUN uv sync --locked --no-dev
 

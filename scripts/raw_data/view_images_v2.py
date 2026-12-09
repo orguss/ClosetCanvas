@@ -11,7 +11,7 @@ unavailable. Playback progress is checkpointed so viewing
 can resume after stopping or restarting the script.
 ------------------------------------------------------------
 Usage:
-> uv run python scripts/raw_data/view_images_v2.py
+> uv run --extra data python scripts/raw_data/view_images_v2.py
 ------------------------------------------------------------
 Functionality:
 - Read parent_asin and images metadata from Parquet in
@@ -66,11 +66,9 @@ import pyarrow.parquet as pq
 # Configuration
 # ---------------------------------------------------------------------------
 
-PROJECT_ROOT = Path("/work/PROJECTS/Closet_Canvas")
-PARQUET_PATH = PROJECT_ROOT / "data/raw/metadata_v2/raw_metadata_V2.parquet"
-CHECKPOINT_PATH = (
-    PROJECT_ROOT
-    / "scripts/raw_data/work/batches/raw_metadata_V2_viewer_checkpoint.json"
+PARQUET_PATH = Path("data/raw/metadata_v2/raw_metadata_V2.parquet")
+CHECKPOINT_PATH = Path(
+    "scripts/raw_data/work/batches/raw_metadata_V2_viewer_checkpoint.json"
 )
 
 IMAGE_INTERVAL_SECONDS = 1

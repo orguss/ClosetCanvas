@@ -9,7 +9,7 @@ If any discrepancies are found, the program reports the
 specific row and column where the mismatch occurs.
 ------------------------------------------------------------
 Usage:
-> python scripts/validate_source_values.py
+> uv run --extra data python scripts/source_data/validate_source_values.py
 ------------------------------------------------------------
 Functionality:
 - Batches the reading of source and Parquet files for
@@ -41,7 +41,7 @@ import pyarrow.parquet as pq
 # CONFIGURATION
 # ============================================================
 
-SOURCE_DIR = Path("/work/PROJECTS/Closet_Canvas/data/source")
+SOURCE_DIR = Path("data/source")
 
 FILES = [
     "meta_Clothing_Shoes_and_Jewelry.jsonl",
