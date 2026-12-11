@@ -485,6 +485,7 @@ The recommender is being implemented incrementally.
 | State and interaction persistence | Implemented |
 | Recommender integration | Implemented |
 | Evaluation framework | Implemented |
+| Synthetic-user simulator and persona calibration | Implemented |
 
 ## 11. Design Limitations and Future Considerations
 
@@ -540,3 +541,27 @@ The recommender follows these principles:
 6. Record decision metadata needed for reproducibility and evaluation.
 7. Keep implemented behavior separate from proposed extensions.
 8. Validate algorithmic improvements through controlled experiments.
+
+## 13. Simulated Users
+
+`src/closet_canvas/sim/` drives the recommender with a simulated user for development and integration testing.
+
+A `SyntheticUser` holds one or more latent anchors in the catalog's embedding space and ranks a displayed slate by cosine utility, with temperature and adjacent-swap noise. Drift moves an anchor between rounds. Profiles are parameter presets over anchors, drift, temperature and noise:
+
+| Profile | Anchors | Drift | Noise |
+|---|---|---|---|
+| Stable | 1 | 0 | low |
+| Evolving | 1 | 0.1 | low |
+| Narrow | 1 | 0 | very low |
+| Diverse | 3 | 0 | medium |
+| Noisy | 1 | 0 | high, with swaps |
+
+`run_rounds` calls `recommend`, turns the persona's order into `RankingFeedback`, calls `process_feedback`, and records per-round within-slate NDCG, Kendall tau and the maximum cosine between the learned state and the user's latent anchors. Episodes share one user state, so a preference persists across sessions as in §4.3.
+
+Two properties of the metrics matter. Within-slate NDCG (scoring the displayed order against the utilities of the displayed items) saturates on five-item slates; Kendall tau is the order-sensitive policy metric. Preference recovery is slow in 768 dimensions at five items per round; compare the 256-dimensional matrix before drawing conclusions about learning speed.
+
+The simulator validates the loop, the feedback budget and the metrics. Its utility is embedding similarity, so a policy trained on it learns to imitate Greedy; evaluating visual-preference accuracy still requires real user choices (§11, Evaluation validity).
+
+### Calibration on real data
+
+`scripts/fit_personas.py` fits one anchor per user from positively rated items in `working_set/v1`. On `catalog_1k_v1` with at least three items rated 4 or higher it yields 291 users. In the raw embedding space, median concentration is 0.88 and half-history stability is 0.82. Centering by removing the catalog's mean normalized embedding drops concentration to 0.61 and stability to 0.14 across 66 users with four or more items, showing that raw-space coherence is inflated by a common component across items.
