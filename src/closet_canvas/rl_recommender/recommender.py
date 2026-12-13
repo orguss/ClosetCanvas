@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+import numpy as np
+
 from closet_canvas.rl_recommender.catalog import ProductCatalog
 from closet_canvas.rl_recommender.feedback import FeedbackProcessor
 from closet_canvas.rl_recommender.policies.base import BasePolicy, PolicyContext
@@ -29,8 +31,10 @@ class Recommender:
         policy: BasePolicy,
         slate_builder: SlateBuilder,
         storage: RecommenderStorage,
+        seed: int | None = None,
     ) -> None:
         self.catalog = catalog
+        self.rng = np.random.default_rng(seed)
         self.preference_estimator = preference_estimator
         self.feedback_processor = feedback_processor
         self.policy = policy
@@ -114,6 +118,7 @@ class Recommender:
             limit=self.slate_builder.config.candidate_pool_size,
             product_ids=product_ids,
             department=department,
+            rng=self.rng,
         )
 
         if not candidate_ids:

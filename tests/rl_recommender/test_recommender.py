@@ -2,7 +2,7 @@
 
 from contextlib import nullcontext
 from datetime import UTC, datetime
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import numpy as np
 import pytest
@@ -283,6 +283,7 @@ class TestRecommendation:
             limit=100,
             product_ids=None,
             department="Men",
+            rng=ANY,
         )
 
     def test_passes_product_filter_to_catalog(self, components):
@@ -296,6 +297,7 @@ class TestRecommendation:
             limit=100,
             product_ids=("product-1",),
             department=None,
+            rng=ANY,
         )
 
     def test_rejects_empty_candidate_set(self, components):
@@ -571,3 +573,38 @@ class TestFeedbackProcessing:
             components["recommender"].process_feedback(
                 {"recommendation_id": "recommendation-1"}
             )
+
+
+class TestSeededColdStart:
+    """Recommender passes a seeded generator into candidate retrieval."""
+
+    @staticmethod
+    def _recommender(components, seed):
+        return Recommender(
+            catalog=components["catalog"],
+            preference_estimator=components["preference_estimator"],
+            feedback_processor=components["feedback_processor"],
+            policy=components["policy"],
+            slate_builder=components["slate_builder"],
+            storage=components["storage"],
+            seed=seed,
+        )
+
+    def test_passes_generator_to_candidate_retrieval(self, components):
+        recommender = self._recommender(components, seed=5)
+
+        recommender.recommend(user_id="user-1")
+
+        kwargs = components["catalog"].get_top_candidates.call_args.kwargs
+        assert isinstance(kwargs["rng"], np.random.Generator)
+
+    def test_same_seed_gives_same_generator_stream(self, components):
+        first = self._recommender(components, seed=11)
+        second = self._recommender(components, seed=11)
+
+        first.recommend(user_id="user-1")
+        first_rng = components["catalog"].get_top_candidates.call_args.kwargs["rng"]
+        second.recommend(user_id="user-1")
+        second_rng = components["catalog"].get_top_candidates.call_args.kwargs["rng"]
+
+        assert first_rng.integers(0, 10**9) == second_rng.integers(0, 10**9)
