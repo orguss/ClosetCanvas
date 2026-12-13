@@ -1152,3 +1152,39 @@ def test_from_config_rejects_missing_required_paths() -> None:
 
     with pytest.raises(ValueError, match="missing required paths"):
         ProductCatalog.from_config(config)
+
+
+def test_cold_start_sampling_is_reproducible_with_same_rng_seed(
+    catalog: ProductCatalog,
+) -> None:
+    """A zero query with the same seeded generator yields the same sample."""
+    zero_query = np.zeros(4, dtype=np.float32)
+
+    first = catalog.get_top_candidates(
+        query_embedding=zero_query,
+        limit=2,
+        rng=np.random.default_rng(7),
+    )
+    second = catalog.get_top_candidates(
+        query_embedding=zero_query,
+        limit=2,
+        rng=np.random.default_rng(7),
+    )
+
+    assert first == second
+
+
+def test_cold_start_sampling_varies_across_seeds(catalog: ProductCatalog) -> None:
+    """Different seeds can produce different cold-start samples."""
+    zero_query = np.zeros(4, dtype=np.float32)
+
+    samples = {
+        catalog.get_top_candidates(
+            query_embedding=zero_query,
+            limit=2,
+            rng=np.random.default_rng(seed),
+        )
+        for seed in range(20)
+    }
+
+    assert len(samples) > 1
