@@ -7,7 +7,27 @@ it and creates a GitHub Release whose notes are that version's section below.
 
 ## [Unreleased]
 
+### Changed
+
+- Recommender API is session-based (`/api/v1/sessions`). The per-user endpoints
+  (`/api/v1/users/...`, `top-picks`, `progress`, `history`) and `/api/v1/catalog/map` are removed.
+- Stop rule: a session settles after two unchanged slates and ends on Stop or after 30 rankings.
+- Serving is deterministic with a showing cap of 2 and repeat penalty 0.5 (chosen by sweep).
+- Random baseline draws its pool uniformly. The regret reference is the whole catalog
+  (benchmark protocol, Amendment 3). Earlier benchmark results are not comparable.
+- Session data is deleted on Stop and at server start and stop. The anonymized evaluation log
+  is kept (`data/local/evaluation/`).
+- Simulator page is behind `CC_SIM_ENABLED` and loaded on demand.
+- Local only: `make dev` and `make up` bind 127.0.0.1. The compose `recommender` service is
+  under profile `local`.
+- Action pins: `actions/setup-node` pinned by commit SHA.
+
 ### Added
+
+- Evaluation log writer, arm assignment (`CC_ARM_MODE=ab`), seeded per-request RNG and the
+  session stop rule. Pilot protocol, analysis and dry-run scripts. Backup and restore scripts.
+- HTTP load test and repeat-penalty sweep. Smoke benchmark and container smoke jobs in CI.
+- ADRs 0007 (stop rule), 0008 (serving and logging), 0009 (session data, local only).
 
 - Size-chart extraction pipeline: downloads product listings from a Hugging Face dataset,
   runs PaddleOCR on each item's last/highest-res image, and uses an LLM (via litellm - Ollama,
