@@ -19,6 +19,11 @@ from closet_canvas.rl_recommender.config import (
     validate_positive_integer,
 )
 from closet_canvas.rl_recommender.types import validate_id, validate_nonnegative_integer
+from closet_canvas.sim.ground_truth import (
+    GroundTruthConfig,
+    build_item_bias,
+    item_nuisance,
+)
 from closet_canvas.sim.harness import (
     DEFAULT_CANDIDATE_POOL,
     DEFAULT_EXPLORATION,
@@ -267,6 +272,13 @@ def _run_profile(
             else Path(stack.enter_context(tempfile.TemporaryDirectory()))
         )
         rng = np.random.default_rng(seed)
+        ground_truth = GroundTruthConfig()
+        # Item nuisance is a catalog property: every simulated user shares it.
+        nuisance = item_nuisance(
+            len(catalog.product_ids),
+            nuisance_scale=ground_truth.nuisance_scale,
+            seed=int(rng.integers(0, 2**31)),
+        )
         ndcg: list[float] = []
         tau: list[float] = []
         recovery: list[float] = []
@@ -280,7 +292,7 @@ def _run_profile(
             )
             user_seed = int(rng.integers(0, 2**31))
             recommender_seed = int(rng.integers(0, 2**31))
-            starter_seed = int(rng.integers(0, 2**31))
+            attribute_seed = int(rng.integers(0, 2**31))
             anchors = catalog.get_embeddings(
                 [eligible_ids[int(anchor)] for anchor in anchor_indices]
             )
@@ -290,6 +302,12 @@ def _run_profile(
                 profile=profile,
                 seed=user_seed,
                 department=department,
+                item_bias=build_item_bias(
+                    catalog,
+                    attribute_rng=np.random.default_rng(attribute_seed),
+                    nuisance=nuisance,
+                    config=ground_truth,
+                ),
             )
             recommender = build_recommender_from_configs(
                 catalog,
@@ -302,12 +320,15 @@ def _run_profile(
                 recommender,
                 user,
                 rounds=rounds,
-                starter_seed=starter_seed,
             )
             ndcg.extend(result.ndcg for result in results)
             tau.extend(result.tau for result in results)
             recovery.extend(result.recovery_cosine for result in results)
-            final_recovery.append(results[-1].recovery_cosine)
+            # Round metrics are decision-time; the final model is the stored state after the last update.
+            final_state = recommender.get_user_state(
+                user.user_id, embedding_dimension=catalog.embeddings.shape[1]
+            )
+            final_recovery.append(user.recovery_cosine(final_state.preference))
 
     return ProfileResult(
         profile=profile.name,

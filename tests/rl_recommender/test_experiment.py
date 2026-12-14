@@ -109,7 +109,8 @@ def test_run_profile_uses_temp_storage_and_computes_metrics(
     assert result.interaction_count == 3
     assert 0.5 < result.mean_ndcg <= 1.0
     assert result.mean_tau > 0.0
-    assert result.mean_recovery > 0.5
+    # Mean is over decision-time rounds, so round 1 (zero preference) lowers it.
+    assert result.mean_recovery > 0.0
     assert result.final_recovery > 0.5
 
 
@@ -272,7 +273,8 @@ def test_run_experiment_runs_selected_profiles(catalog_dir: Path) -> None:
     assert results[0].interaction_count == 2
     assert 0.5 < results[0].mean_ndcg <= 1.0
     assert results[0].mean_tau > 0.0
-    assert results[0].mean_recovery > 0.5
+    # Mean is over decision-time rounds, so round 1 (zero preference) lowers it.
+    assert results[0].mean_recovery > 0.0
     assert results[0].final_recovery > 0.5
 
 

@@ -78,7 +78,7 @@ def test_stable_user_improves_preference_recovery(
         seed=7,
     )
 
-    results = run_rounds(recommender, user, rounds=6, starter_seed=7)
+    results = run_rounds(recommender, user, rounds=6)
 
     assert results[-1].recovery_cosine > results[0].recovery_cosine
     assert results[-1].interaction_count == 6
@@ -146,7 +146,7 @@ def test_episodes_keep_the_user_state(catalog: ProductCatalog, tmp_path) -> None
         seed=11,
     )
 
-    first = run_rounds(recommender, user, rounds=3, starter_seed=11)
+    first = run_rounds(recommender, user, rounds=3)
     second = run_rounds(recommender, user, rounds=3)
 
     assert first[-1].interaction_count == 3
@@ -402,7 +402,7 @@ def test_multi_anchor_user_preference_and_recovery_cosine(
         candidate_pool=len(catalog),
         seed=2,
     )
-    results = run_rounds(recommender, user, rounds=2, starter_seed=2)
+    results = run_rounds(recommender, user, rounds=2)
     assert len(results) == 2
     assert results[-1].recovery_cosine > 0.2
 
@@ -459,9 +459,7 @@ def test_run_rounds_rejects_invalid_rounds(
         run_rounds(recommender, user, rounds=rounds)
 
 
-def test_run_rounds_rejects_clobbering_existing_state(
-    catalog: ProductCatalog, tmp_path
-) -> None:
+def test_run_rounds_resumes_existing_state(catalog: ProductCatalog, tmp_path) -> None:
     user = SyntheticUser(
         user_id="episode-2",
         anchors=catalog.embeddings[[0]],
@@ -470,14 +468,15 @@ def test_run_rounds_rejects_clobbering_existing_state(
     )
     recommender = build_recommender(
         catalog,
-        tmp_path / "clobber",
+        tmp_path / "resume",
         candidate_pool=len(catalog),
         seed=11,
     )
 
-    run_rounds(recommender, user, rounds=2, starter_seed=11)
-    with pytest.raises(ValueError, match="already exists"):
-        run_rounds(recommender, user, rounds=2, starter_seed=11)
+    run_rounds(recommender, user, rounds=2)
+    resumed = run_rounds(recommender, user, rounds=2)
+
+    assert resumed[-1].interaction_count == 4
 
 
 def test_run_rounds_records_exact_metrics_for_best_order(tmp_path) -> None:
@@ -554,8 +553,8 @@ def test_random_policy_executes_rounds_deterministically(
         seed=5,
     )
 
-    first = run_rounds(first_rec, first_user, rounds=3, starter_seed=5)
-    second = run_rounds(second_rec, second_user, rounds=3, starter_seed=5)
+    first = run_rounds(first_rec, first_user, rounds=3)
+    second = run_rounds(second_rec, second_user, rounds=3)
 
     assert first == second
     assert first[-1].interaction_count == 3
@@ -572,7 +571,7 @@ def test_run_rounds_does_not_persist_starter_state_on_dimension_mismatch(
     )
 
     with pytest.raises(ValueError, match="dimension"):
-        run_rounds(recommender, bad_user, rounds=1, starter_seed=1)
+        run_rounds(recommender, bad_user, rounds=1)
 
     assert recommender.storage.load_preference_state("bad-dim") is None
 
@@ -589,7 +588,7 @@ def test_run_rounds_rejects_single_item_catalog_without_writing_state(tmp_path) 
     )
 
     with pytest.raises(ValueError, match="eligible items"):
-        run_rounds(recommender, user, rounds=1, starter_seed=1)
+        run_rounds(recommender, user, rounds=1)
 
     assert recommender.storage.load_preference_state("single-u") is None
 
@@ -612,6 +611,94 @@ def test_run_rounds_rejects_incompatible_custom_recommender_without_writing_stat
     )
 
     with pytest.raises(ValueError, match="minimum_ranked_items"):
-        run_rounds(custom, user, rounds=1, starter_seed=1)
+        run_rounds(custom, user, rounds=1)
 
     assert custom.storage.load_preference_state("custom-u") is None
+
+
+def test_run_rounds_reports_regret_and_pairwise_accuracy(
+    catalog: ProductCatalog, tmp_path
+) -> None:
+    user = SyntheticUser(
+        user_id="metrics-1",
+        anchors=catalog.embeddings[[0]],
+        profile=PROFILES["stable"],
+        seed=3,
+    )
+    recommender = build_recommender(
+        catalog,
+        tmp_path / "metrics",
+        candidate_pool=len(catalog),
+        seed=3,
+    )
+
+    results = run_rounds(recommender, user, rounds=3)
+
+    for result in results:
+        assert result.regret >= 0.0
+        assert 0.0 <= result.pairwise_accuracy <= 1.0
+        assert len(result.shown_product_ids) == 5
+        assert len(set(result.shown_product_ids)) == 5
+
+
+def test_same_seed_gives_identical_cold_start_slates(
+    catalog: ProductCatalog, tmp_path
+) -> None:
+    user = SyntheticUser(
+        user_id="repro-1",
+        anchors=catalog.embeddings[[0]],
+        profile=PROFILES["stable"],
+        seed=7,
+    )
+    first = build_recommender(catalog, tmp_path / "a", candidate_pool=8, seed=7)
+    second = build_recommender(catalog, tmp_path / "b", candidate_pool=8, seed=7)
+
+    first_slate = first.recommend(user.user_id, department=None)
+    second_slate = second.recommend(user.user_id, department=None)
+
+    assert first_slate.candidate_product_ids == second_slate.candidate_product_ids
+    assert [item.product_id for item in first_slate.items] == [
+        item.product_id for item in second_slate.items
+    ]
+
+
+def test_first_round_metrics_describe_the_model_before_its_update(
+    catalog: ProductCatalog, tmp_path
+) -> None:
+    user = SyntheticUser(
+        user_id="prior-1",
+        anchors=catalog.embeddings[[0]],
+        profile=PROFILES["stable"],
+        seed=3,
+    )
+    recommender = build_recommender(
+        catalog, tmp_path / "prior", candidate_pool=len(catalog), seed=3
+    )
+
+    (first,) = run_rounds(recommender, user, rounds=1)
+
+    # Zero preference before any feedback: every learned score ties, so pairwise
+    # accuracy gets half credit and recovery is zero.
+    assert first.pairwise_accuracy == pytest.approx(0.5)
+    assert first.recovery_cosine == pytest.approx(0.0)
+    assert first.interaction_count == 1
+    assert first.round == 1
+
+
+def test_btucb_runs_rounds_through_the_recommender(
+    catalog: ProductCatalog, tmp_path
+) -> None:
+    user = SyntheticUser(
+        user_id="btucb-1",
+        anchors=catalog.embeddings[[0]],
+        profile=PROFILES["stable"],
+        seed=5,
+    )
+    recommender = build_recommender(
+        catalog, tmp_path / "btucb", policy="btucb", candidate_pool=len(catalog), seed=5
+    )
+
+    results = run_rounds(recommender, user, rounds=3)
+
+    assert [result.interaction_count for result in results] == [1, 2, 3]
+    assert all(len(result.shown_product_ids) == 5 for result in results)
