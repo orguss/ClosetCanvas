@@ -29,6 +29,34 @@ services:
       timeout: 5s
       start_period: 30s
 
+  # RL apparel recommender + web UI. Opt-in: `docker compose --profile recommender up --build recommender`
+  # so plain `docker compose up` still starts only the size-chart app (both bind host port 8000).
+  recommender:
+    profiles: ["recommender"]
+    build:
+      context: .
+      dockerfile: Dockerfile.recommender
+    ports:
+      - "8000:8000"
+    environment:
+      CC_POLICY: ${CC_POLICY:-btucb}
+      CC_PREFERENCE_VARIANT: ${CC_PREFERENCE_VARIANT:-gradient}
+    volumes:
+      # Embeddings are read-only input; the service never writes to the catalog.
+      - ./data/embeddings/embeddinggemma2_1k_v1:/data/catalog:ro
+      - ./data/images:/data/images:ro
+      # Per-user interaction log (JSON storage) persists across container recreations.
+      - recommender-storage:/data/storage
+    healthcheck:
+      # Duplicated from the Dockerfile HEALTHCHECK so Podman (which ignores image
+      # HEALTHCHECK for OCI images) reports health too.
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+    restart: unless-stopped
+
 volumes:
   paddlex-models:
   hf-cache:
+  recommender-storage:
