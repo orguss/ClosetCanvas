@@ -1,36 +1,54 @@
-"""Application service around the recommender: users, slates, rankings and history."""
+"""Local session service: one recommendation session per browser visit.
+
+A session is one directory under ``session_dir``. Stop deletes that directory.
+Session data is never read across sessions, so a request costs the same at any
+number of sessions. Only the anonymized evaluation log outlives a session.
+"""
 
 from __future__ import annotations
 
+import hashlib
 import re
+import secrets
+import shutil
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
+from app.logging_config import get_logger
 from app.recommender_settings import RecommenderSettings
+from closet_canvas.rl_recommender.arms import LEARNED, assign_arm
 from closet_canvas.rl_recommender.catalog import ProductCatalog
 from closet_canvas.rl_recommender.config import (
     PolicyConfig,
     PreferenceConfig,
     SlateConfig,
+    StorageConfig,
 )
-from closet_canvas.rl_recommender.evaluation import calculate_pairwise_accuracy
-from closet_canvas.rl_recommender.recommender import Recommender
-from closet_canvas.rl_recommender.types import (
-    RankingFeedback,
-    RecommendationSlate,
-    UserPreferenceState,
+from closet_canvas.rl_recommender.decision_log import EvaluationLog
+from closet_canvas.rl_recommender.recommender import (
+    EligibleCatalogExhaustedError,
+    Recommender,
 )
+from closet_canvas.rl_recommender.settling import (
+    USER_STOP,
+    SessionProgress,
+    is_no_change,
+)
+from closet_canvas.rl_recommender.storage import RecommenderStorage
+from closet_canvas.rl_recommender.types import RankingFeedback
 from closet_canvas.sim.experiment import load_catalog
 from closet_canvas.sim.harness import build_recommender_from_configs
 
 IMAGE_URL_PREFIX = "/static/images"
-# User and slate IDs are uuid4().hex; anything else cannot exist, so it is a 404, not a storage error.
+SESSION_META_FILE = "session.json"
+SESSION_RECORD_TYPE = "session"
+# Session and slate IDs are uuid4().hex. Anything else cannot exist, so it is a 404.
 _HEX_ID = re.compile(r"[0-9a-f]{32}")
+_log = get_logger()
 
 
 class RecommenderServiceError(Exception):
@@ -38,11 +56,11 @@ class RecommenderServiceError(Exception):
 
 
 class NotFoundError(RecommenderServiceError):
-    """A user, slate or product does not exist."""
+    """A session, slate or product does not exist."""
 
 
 class ConflictError(RecommenderServiceError):
-    """Feedback was already submitted with a different ranking, or is in flight."""
+    """The request conflicts with the session state (stopped, or a different ranking)."""
 
 
 class InvalidRankingError(RecommenderServiceError):
@@ -54,132 +72,268 @@ class InvalidRequestError(RecommenderServiceError):
 
 
 @dataclass(frozen=True, slots=True)
-class SubmissionResult:
+class SlateView:
+    recommendation_id: str
+    round_number: int
+    product_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RankingResult:
+    state: str
+    no_change: bool
     round_count: int
+    stop_reason: str | None
     duplicate: bool
 
 
-def _check_hex_id(value: str, kind: str) -> None:
+@dataclass(frozen=True, slots=True)
+class SessionView:
+    session_id: str
+    state: str
+    round_count: int
+    consecutive_no_change: int
+    stop_reason: str | None
+    pending: SlateView | None = field(default=None)
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _check_session_id(value: str) -> None:
     if not _HEX_ID.fullmatch(value):
-        raise NotFoundError(f"unknown {kind}")
+        raise NotFoundError("unknown session")
 
 
 class RecommenderService:
-    """Serialize recommender operations behind one lock.
-
-    Storage is JSON on one process, so requests are serialized here.
-    """
+    """Serve sessions. Requests are serialized behind one lock (single process)."""
 
     def __init__(
         self,
         *,
         catalog: ProductCatalog,
-        recommender: Recommender,
-        image_dir: Path,
-        seed: int,
+        settings: RecommenderSettings,
+        evaluation: EvaluationLog,
+        arm_salt: bytes,
     ) -> None:
         self.catalog = catalog
+        self.settings = settings
+        self.session_root = Path(settings.session_dir)
+        self.image_dir = Path(settings.image_dir)
+        self.evaluation = evaluation
+        self._salt = arm_salt
+        self._lock = threading.Lock()
         self._departments = frozenset(
             department
             for product_id in catalog.product_ids
             if (department := catalog.get_metadata(product_id).get("department"))
         )
-        self.recommender = recommender
-        self.storage = recommender.storage
-        self.image_dir = image_dir
-        self._display_rng = np.random.default_rng(seed)
-        self._lock = threading.Lock()
-        self._map: list[dict[str, Any]] | None = None
 
     @classmethod
     def from_settings(cls, settings: RecommenderSettings) -> RecommenderService:
-        catalog = load_catalog(settings.catalog_dir)
-        recommender = build_recommender_from_configs(
-            catalog,
-            settings.storage_dir,
+        salt = secrets.token_bytes(32)
+        return cls(
+            catalog=load_catalog(settings.catalog_dir),
+            settings=settings,
+            evaluation=EvaluationLog(settings.evaluation_dir, salt=salt),
+            arm_salt=salt,
+        )
+
+    # Session storage -----------------------------------------------------
+
+    def clear_sessions(self) -> None:
+        """Delete all session data. Called at startup and shutdown (A1)."""
+        evaluation_dir = Path(self.settings.evaluation_dir).resolve()
+        root = self.session_root.resolve()
+        if root == evaluation_dir or root in evaluation_dir.parents:
+            raise RuntimeError("session_dir must not contain the evaluation log.")
+        # Empty the root rather than delete it: a container user may own the
+        # root but not its parent, so removing the root itself can fail.
+        self.session_root.mkdir(parents=True, exist_ok=True)
+        for child in self.session_root.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+
+    def _session_dir(self, session_id: str) -> Path:
+        _check_session_id(session_id)
+        digest = hashlib.sha256(session_id.encode("utf-8")).hexdigest()
+        return self.session_root / digest
+
+    def _storage(self, session_dir: Path) -> RecommenderStorage:
+        return RecommenderStorage(StorageConfig(directory=session_dir))
+
+    def _recommender(self, session_dir: Path, arm: str) -> Recommender:
+        s = self.settings
+        policy_name = s.policy if arm == LEARNED else "random"
+        return build_recommender_from_configs(
+            self.catalog,
+            session_dir,
             policy_config=PolicyConfig(
-                name=settings.policy,
-                exploration_coefficient=settings.exploration,
+                name=policy_name,
+                exploration_coefficient=s.exploration,
             ),
             slate_config=SlateConfig(
-                size=settings.slate_size,
-                candidate_pool_size=settings.candidate_pool_size,
-                temperature=settings.temperature,
-                exploration_rate=settings.exploration_rate,
-                diversity_weight=settings.diversity_weight,
+                size=s.slate_size,
+                candidate_pool_size=s.candidate_pool_size,
+                temperature=s.temperature,
+                exploration_rate=s.exploration_rate,
+                diversity_weight=s.diversity_weight,
+                repeat_penalty=s.repeat_penalty,
+                max_showings=s.max_showings,
             ),
-            seed=settings.seed,
-            preference_config=PreferenceConfig(variant=settings.preference_variant),
-        )
-        return cls(
-            catalog=catalog,
-            recommender=recommender,
-            image_dir=settings.image_dir,
-            seed=settings.seed,
+            seed=s.seed,
+            preference_config=PreferenceConfig(variant=s.preference_variant),
         )
 
-    def create_user(self) -> str:
-        user_id = uuid.uuid4().hex
+    def _load(self, session_id: str) -> tuple[Path, str, SessionProgress]:
+        """Return (directory, arm, progress) for an existing session."""
+        session_dir = self._session_dir(session_id)
+        meta = self._storage(session_dir).read_record(
+            session_dir / SESSION_META_FILE, SESSION_RECORD_TYPE
+        )
+        if meta is None:
+            raise NotFoundError("unknown session")
+        progress = SessionProgress(
+            rounds=meta["rounds"],
+            consecutive_no_change=meta["consecutive_no_change"],
+            stop_reason=meta["stop_reason"],
+        )
+        return session_dir, meta["arm"], progress
+
+    def _save(
+        self,
+        session_dir: Path,
+        arm: str,
+        progress: SessionProgress,
+        created_at: str,
+    ) -> None:
+        self._storage(session_dir).write_record(
+            session_dir / SESSION_META_FILE,
+            SESSION_RECORD_TYPE,
+            {
+                "arm": arm,
+                "rounds": progress.rounds,
+                "consecutive_no_change": progress.consecutive_no_change,
+                "stop_reason": progress.stop_reason,
+                "created_at": created_at,
+            },
+        )
+
+    def _hash(self, session_id: str) -> str:
+        return self.evaluation.session_hash(session_id)
+
+    # Public operations ---------------------------------------------------
+
+    def create_session(self) -> str:
+        session_id = uuid.uuid4().hex
+        arm = assign_arm(session_id, self._salt, self.settings.arm_mode)
+        session_dir = self._session_dir(session_id)
         with self._lock:
-            state = self.recommender.get_user_state(
-                user_id=user_id,
+            session_dir.mkdir(parents=True, exist_ok=False)
+            recommender = self._recommender(session_dir, arm)
+            state = recommender.get_user_state(
+                user_id=session_id,
                 embedding_dimension=self.catalog.embeddings.shape[1],
             )
-            self.storage.save_preference_state(state)
-        return user_id
+            recommender.storage.save_preference_state(state)
+            self._save(session_dir, arm, SessionProgress(), _now())
+        _log.info("session_created", extra={"session_hash": self._hash(session_id)})
+        return session_id
 
-    def user_state(self, user_id: str) -> UserPreferenceState:
-        _check_hex_id(user_id, "user")
-        state = self.storage.load_preference_state(user_id)
-        if state is None:
-            raise NotFoundError("unknown user")
-        return state
+    def get_session(self, session_id: str) -> SessionView:
+        with self._lock:
+            session_dir, _arm, progress = self._load(session_id)
+            pending = self._pending_slate(session_dir, session_id, progress)
+        return SessionView(
+            session_id=session_id,
+            state=progress.state,
+            round_count=progress.rounds,
+            consecutive_no_change=progress.consecutive_no_change,
+            stop_reason=progress.stop_reason,
+            pending=pending,
+        )
 
-    def recommend(
+    def _pending_slate(
         self,
-        user_id: str,
-        department: str | None,
-    ) -> tuple[RecommendationSlate, tuple[str, ...]]:
-        """Return the slate and the display order (logged on the interaction)."""
-        self.user_state(user_id)
+        session_dir: Path,
+        session_id: str,
+        progress: SessionProgress,
+    ) -> SlateView | None:
+        pending = self._storage(session_dir).list_pending_interactions(
+            user_id=session_id
+        )
+        if not pending:
+            return None
+        interaction = pending[-1]
+        return SlateView(
+            recommendation_id=interaction.recommendation_id,
+            round_number=progress.rounds + 1,
+            product_ids=interaction.displayed_product_ids,
+        )
+
+    def create_slate(self, session_id: str, department: str | None) -> SlateView:
+        """Return the unranked slate if one is pending, otherwise build a new one."""
         if department is not None and department not in self._departments:
             raise InvalidRequestError(f"unknown department: {department}")
         with self._lock:
-            display_seed = int(self._display_rng.integers(0, 2**31))
-            slate = self.recommender.recommend(
-                user_id,
-                department=department,
-                display_seed=display_seed,
-            )
-            interaction = self.storage.load_interaction(slate.recommendation_id)
+            session_dir, arm, progress = self._load(session_id)
+            if progress.stop_reason is not None:
+                raise ConflictError("session has stopped")
+            pending = self._pending_slate(session_dir, session_id, progress)
+            if pending is not None:
+                return pending
+            recommender = self._recommender(session_dir, arm)
+            try:
+                slate = recommender.recommend(session_id, department=department)
+            except EligibleCatalogExhaustedError as exc:
+                raise ConflictError(
+                    "no eligible products remain; stop the session"
+                ) from exc
+            interaction = recommender.storage.load_interaction(slate.recommendation_id)
         if interaction is None:
             raise RecommenderServiceError("slate was saved without an interaction")
-        return slate, interaction.displayed_product_ids
+        return SlateView(
+            recommendation_id=slate.recommendation_id,
+            round_number=progress.rounds + 1,
+            product_ids=interaction.displayed_product_ids,
+        )
 
     def submit_ranking(
         self,
-        user_id: str,
+        session_id: str,
         recommendation_id: str,
         ranked_product_ids: tuple[str, ...],
-    ) -> SubmissionResult:
-        """Record a ranking. Resubmitting the same ranking is idempotent."""
-        _check_hex_id(recommendation_id, "slate")
-        slate = self.storage.load_recommendation_slate(recommendation_id)
-        interaction = self.storage.load_interaction(recommendation_id)
-        if slate is None or interaction is None or slate.user_id != user_id:
-            raise NotFoundError("unknown slate")
-
+    ) -> RankingResult:
+        """Record a ranking, learn from it, and log the round. Resubmits are idempotent."""
+        _check_session_id(recommendation_id)
         with self._lock:
-            existing = self.storage.load_feedback(recommendation_id)
+            session_dir, arm, progress = self._load(session_id)
+            storage = self._storage(session_dir)
+            interaction = storage.load_interaction(recommendation_id)
+            if interaction is None or interaction.user_id != session_id:
+                raise NotFoundError("unknown slate")
+
+            existing = storage.load_feedback(recommendation_id)
             if existing is not None:
                 if tuple(existing.ranked_product_ids) != ranked_product_ids:
                     raise ConflictError(
                         "feedback already submitted with another ranking"
                     )
-                return SubmissionResult(
-                    round_count=self.user_state(user_id).interaction_count,
+                return RankingResult(
+                    state=progress.state,
+                    no_change=is_no_change(
+                        interaction.displayed_product_ids, ranked_product_ids
+                    ),
+                    round_count=progress.rounds,
+                    stop_reason=progress.stop_reason,
                     duplicate=True,
                 )
+
+            if progress.stop_reason is not None:
+                raise ConflictError("session has stopped")
 
             displayed = interaction.displayed_product_ids
             if len(ranked_product_ids) != len(displayed) or set(
@@ -189,11 +343,15 @@ class RecommenderService:
                     "ranking must contain each displayed product exactly once"
                 )
 
+            recommender = self._recommender(session_dir, arm)
+            slate = storage.load_recommendation_slate(recommendation_id)
+            shown = recommender.shown_counts(session_id)
+            repeat_count = sum(1 for product_id in displayed if shown[product_id] > 1)
             try:
-                state = self.recommender.process_feedback(
+                recommender.process_feedback(
                     RankingFeedback(
                         recommendation_id=recommendation_id,
-                        user_id=user_id,
+                        user_id=session_id,
                         ranked_product_ids=ranked_product_ids,
                     )
                 )
@@ -203,23 +361,89 @@ class RecommenderService:
                     raise ConflictError(message) from exc
                 raise
 
-        return SubmissionResult(round_count=state.interaction_count, duplicate=False)
+            no_change = is_no_change(displayed, ranked_product_ids)
+            progress = progress.record_ranking(no_change)
+            self._save(session_dir, arm, progress, _meta_created_at(storage))
 
-    def history(self, user_id: str) -> list[dict[str, Any]]:
-        self.user_state(user_id)
-        rounds = []
-        for interaction in self.storage.list_interactions(user_id=user_id):
-            feedback = self.storage.load_feedback(interaction.recommendation_id)
-            rounds.append(
-                {
-                    "recommendation_id": interaction.recommendation_id,
-                    "displayed_product_ids": list(interaction.displayed_product_ids),
-                    "ranked_product_ids": (
-                        list(feedback.ranked_product_ids) if feedback else None
-                    ),
-                }
+            predicted = {d.product_id: d.expected_reward for d in slate.decisions}
+            self.evaluation.append_round(
+                session_id=session_id,
+                arm=arm,
+                policy_name=slate.policy_name,
+                policy_version=slate.policy_version,
+                round_number=progress.rounds,
+                displayed_product_ids=displayed,
+                ranked_product_ids=ranked_product_ids,
+                predicted_scores=[predicted.get(pid, 0.0) for pid in displayed],
+                no_change=no_change,
+                pool_size=len(slate.candidate_product_ids),
+                repeat_count=repeat_count,
+                preference=slate.decision_state.preference,
+                stop_reason=progress.stop_reason,
+                timestamp=_now(),
             )
-        return rounds
+
+        _log.info(
+            "ranking_submitted",
+            extra={
+                "session_hash": self._hash(session_id),
+                "round": progress.rounds,
+                "no_change": no_change,
+                "state": progress.state,
+            },
+        )
+        return RankingResult(
+            state=progress.state,
+            no_change=no_change,
+            round_count=progress.rounds,
+            stop_reason=progress.stop_reason,
+            duplicate=False,
+        )
+
+    def picks(self, session_id: str) -> list[dict[str, Any]]:
+        """Return the user's ranking of the most recent ranked slate (empty if none)."""
+        with self._lock:
+            session_dir, _arm, _progress = self._load(session_id)
+            storage = self._storage(session_dir)
+            ranked = [
+                interaction
+                for interaction in storage.list_interactions(user_id=session_id)
+                if storage.load_feedback(interaction.recommendation_id) is not None
+            ]
+            if not ranked:
+                return []
+            latest = storage.load_feedback(ranked[-1].recommendation_id)
+        return [self.product(product_id) for product_id in latest.ranked_product_ids]
+
+    def stop(self, session_id: str, survey_score: int | None) -> None:
+        """End the session: log the stop and survey, then delete its data."""
+        with self._lock:
+            session_dir, arm, progress = self._load(session_id)
+            reason = progress.stop_reason or USER_STOP
+            self.evaluation.append_stop(
+                session_id=session_id,
+                arm=arm,
+                rounds=progress.rounds,
+                reason=reason,
+                timestamp=_now(),
+            )
+            if survey_score is not None:
+                self.evaluation.append_survey(
+                    score=survey_score,
+                    arm=arm,
+                    timestamp=_now(),
+                )
+            shutil.rmtree(session_dir)
+        _log.info(
+            "session_stopped",
+            extra={
+                "session_hash": self._hash(session_id),
+                "reason": reason,
+                "round": progress.rounds,
+            },
+        )
+
+    # Catalog -------------------------------------------------------------
 
     def product(self, product_id: str) -> dict[str, Any]:
         if product_id not in self.catalog:
@@ -233,84 +457,6 @@ class RecommenderService:
             "image_url": self.image_url(product_id),
         }
 
-    def catalog_map(self) -> list[dict[str, Any]]:
-        """Return 2-D PCA coordinates for every item, computed once."""
-        if self._map is None:
-            self._map = self._build_map()
-        return self._map
-
-    def _build_map(self) -> list[dict[str, Any]]:
-        embeddings = np.asarray(self.catalog.embeddings, dtype=np.float64)
-        centered = embeddings - embeddings.mean(axis=0)
-        _, _, components = np.linalg.svd(centered, full_matrices=False)
-        coordinates = centered @ components[:2].T
-        items = []
-        for index, product_id in enumerate(self.catalog.product_ids):
-            metadata = self.catalog.get_metadata(product_id)
-            items.append(
-                {
-                    "product_id": product_id,
-                    "x": float(coordinates[index, 0]),
-                    "y": float(coordinates[index, 1]),
-                    "department": metadata.get("department"),
-                    "clothing_type": metadata.get("clothing_type"),
-                }
-            )
-        return items
-
-    def top_picks(self, user_id: str, k: int = 5) -> dict[str, Any]:
-        """Top-k catalog items by the current preference, and by the preference
-        one update earlier (decision time of the second slate). ``earlier`` is None
-        until the user has ranked at least one slate.
-        """
-        state = self.user_state(user_id)
-        history = self.history(user_id)
-        earlier = None
-        if len(history) >= 2:
-            slate = self.storage.load_recommendation_slate(
-                history[1]["recommendation_id"]
-            )
-            earlier = self._top_by_preference(slate.decision_state.preference, k)
-        return {
-            "current": self._top_by_preference(state.preference, k),
-            "earlier": earlier,
-        }
-
-    def _top_by_preference(self, preference: Any, k: int) -> list[dict[str, Any]]:
-        scores = self.catalog.embeddings @ np.asarray(preference, dtype=np.float32)
-        order = np.argsort(-scores, kind="stable")[:k]
-        return [self.product(self.catalog.product_ids[index]) for index in order]
-
-    def progress(self, user_id: str) -> dict[str, Any]:
-        """Prequential metrics: predict each slate's order before its update.
-
-        The prediction uses the preference stored with the slate (decision time),
-        so it never sees that slate's ranking.
-        """
-        self.user_state(user_id)
-        rounds = []
-        for index, entry in enumerate(self.history(user_id), start=1):
-            ranked = entry["ranked_product_ids"]
-            if ranked is None:
-                continue
-            slate = self.storage.load_recommendation_slate(entry["recommendation_id"])
-            preference = np.asarray(slate.decision_state.preference, dtype=np.float64)
-            scores = [
-                float(preference @ self.catalog.get_embedding(product_id))
-                for product_id in ranked
-            ]
-            # Ranked first means most preferred: higher truth value for earlier items.
-            truth = [float(len(ranked) - position) for position in range(len(ranked))]
-            rounds.append(
-                {
-                    "round": index,
-                    "recommendation_id": entry["recommendation_id"],
-                    "kendall_tau": _kendall_tau(scores, truth),
-                    "pairwise_accuracy": calculate_pairwise_accuracy(scores, truth),
-                }
-            )
-        return {"user_id": user_id, "rounds": rounds}
-
     def image_url(self, product_id: str) -> str | None:
         reference = self.catalog.get_image_reference(product_id, self.image_dir)
         if reference is None:
@@ -320,16 +466,9 @@ class RecommenderService:
         return str(reference)
 
 
-def _kendall_tau(scores: list[float], truth: list[float]) -> float:
-    """Kendall tau-a between predicted scores and truth; ties count as zero."""
-    concordant = discordant = 0
-    count = len(scores)
-    for first in range(count - 1):
-        for second in range(first + 1, count):
-            product = (scores[first] - scores[second]) * (truth[first] - truth[second])
-            if product > 0:
-                concordant += 1
-            elif product < 0:
-                discordant += 1
-    pairs = count * (count - 1) / 2
-    return (concordant - discordant) / pairs if pairs else 0.0
+def _meta_created_at(storage: RecommenderStorage) -> str:
+    """Keep the original creation time when the session meta is rewritten."""
+    meta = storage.read_record(
+        storage.directory / SESSION_META_FILE, SESSION_RECORD_TYPE
+    )
+    return meta["created_at"] if meta else _now()

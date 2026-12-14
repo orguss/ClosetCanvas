@@ -1,4 +1,4 @@
-"""Build the recommender API on a tiny catalog, with dependency overrides."""
+"""Build the recommender API on a tiny in-memory catalog, with dependency overrides."""
 
 import numpy as np
 import pytest
@@ -9,10 +9,10 @@ from app.recommender_main import create_app
 from app.recommender_settings import RecommenderSettings
 from app.services.recommender_service import RecommenderService
 from closet_canvas.rl_recommender.catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import PolicyConfig, SlateConfig
-from closet_canvas.sim.harness import build_recommender_from_configs
+from closet_canvas.rl_recommender.decision_log import EvaluationLog
 
-SIZE = 12
+SIZE = 120
+SALT = b"t" * 32
 
 
 def _catalog() -> ProductCatalog:
@@ -38,26 +38,32 @@ def _catalog() -> ProductCatalog:
 
 
 @pytest.fixture
-def service(tmp_path) -> RecommenderService:
-    catalog = _catalog()
-    recommender = build_recommender_from_configs(
-        catalog,
-        tmp_path / "store",
-        policy_config=PolicyConfig(name="linucb"),
-        slate_config=SlateConfig(size=5, candidate_pool_size=SIZE),
-        seed=0,
-    )
-    return RecommenderService(
-        catalog=catalog,
-        recommender=recommender,
+def settings(tmp_path) -> RecommenderSettings:
+    return RecommenderSettings(
+        session_dir=tmp_path / "sessions",
+        evaluation_dir=tmp_path / "evaluation",
         image_dir=tmp_path / "no-images",
+        ui_dist_dir=tmp_path / "no-ui",
+        candidate_pool_size=SIZE,
+        slate_size=5,
         seed=0,
     )
 
 
 @pytest.fixture
-def client(service) -> TestClient:
-    settings = RecommenderSettings(storage_dir="/unused", image_dir="/unused-images")
+def service(settings) -> RecommenderService:
+    instance = RecommenderService(
+        catalog=_catalog(),
+        settings=settings,
+        evaluation=EvaluationLog(settings.evaluation_dir, salt=SALT),
+        arm_salt=SALT,
+    )
+    instance.clear_sessions()
+    return instance
+
+
+@pytest.fixture
+def client(service, settings) -> TestClient:
     app = create_app(settings)
     app.dependency_overrides[get_service] = lambda: service
     return TestClient(app)

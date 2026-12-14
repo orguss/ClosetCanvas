@@ -1,248 +1,215 @@
-"""HTTP contract tests for the recommender API."""
-
-from concurrent.futures import ThreadPoolExecutor
+"""Session API: create, slate, ranking, stop rule, picks, errors and idempotency."""
 
 import pytest
 
+SESSION_PATH = "/api/v1/sessions"
 
-def _new_user(client) -> str:
-    response = client.post("/api/v1/users")
+
+def _start(client) -> str:
+    response = client.post(SESSION_PATH)
     assert response.status_code == 201
-    return response.json()["user_id"]
+    return response.json()["session_id"]
 
 
-def _slate(client, user_id, department=None):
-    body = {} if department is None else {"department": department}
-    response = client.post(f"/api/v1/users/{user_id}/slates", json=body)
+def _slate(client, session_id: str) -> dict:
+    response = client.post(f"{SESSION_PATH}/{session_id}/slates")
     assert response.status_code == 200, response.text
     return response.json()
 
 
-def _ranking(slate):
-    return [item["product_id"] for item in slate["items"]]
-
-
-def test_create_user_returns_id_and_zero_rounds(client) -> None:
-    user_id = _new_user(client)
-
-    summary = client.get(f"/api/v1/users/{user_id}").json()
-
-    assert summary["round_count"] == 0
-    assert set(summary) == {"user_id", "round_count", "diagnostics"}
-
-
-def test_slate_has_five_positioned_items_without_embeddings(client) -> None:
-    user_id = _new_user(client)
-
-    slate = _slate(client, user_id)
-
-    assert slate["round"] == 1
-    assert [item["position"] for item in slate["items"]] == [0, 1, 2, 3, 4]
-    assert len(set(_ranking(slate))) == 5
-    assert all("embedding" not in item for item in slate["items"])
-    assert all(item["title"] for item in slate["items"])
-
-
-def test_display_order_is_logged_on_history(client) -> None:
-    user_id = _new_user(client)
-    slate = _slate(client, user_id)
-
-    history = client.get(f"/api/v1/users/{user_id}/history").json()
-
-    assert history["rounds"][0]["displayed_product_ids"] == _ranking(slate)
-
-
-def test_submit_ranking_advances_round_and_is_idempotent(client) -> None:
-    user_id = _new_user(client)
-    slate = _slate(client, user_id)
-    ranking = list(reversed(_ranking(slate)))
-    url = f"/api/v1/slates/{slate['recommendation_id']}/ranking"
-
-    first = client.post(url, json={"user_id": user_id, "ranked_product_ids": ranking})
-    again = client.post(url, json={"user_id": user_id, "ranked_product_ids": ranking})
-
-    assert first.status_code == 200
-    assert first.json() == {"round_count": 1, "duplicate": False, "next_slate": None}
-    assert again.status_code == 200
-    assert again.json()["duplicate"] is True
-    assert again.json()["round_count"] == 1
-
-
-def test_resubmitting_a_different_ranking_is_a_conflict(client) -> None:
-    user_id = _new_user(client)
-    slate = _slate(client, user_id)
-    ranking = _ranking(slate)
-    url = f"/api/v1/slates/{slate['recommendation_id']}/ranking"
-    client.post(url, json={"user_id": user_id, "ranked_product_ids": ranking})
-
-    response = client.post(
-        url,
-        json={"user_id": user_id, "ranked_product_ids": list(reversed(ranking))},
+def _rank(client, session_id, slate, ranked=None):
+    ranking = ranked or [item["product_id"] for item in slate["items"]]
+    return client.post(
+        f"{SESSION_PATH}/{session_id}/slates/{slate['recommendation_id']}/ranking",
+        json={"ranked_product_ids": ranking},
     )
+
+
+def test_new_session_is_active_with_no_rounds(client) -> None:
+    session_id = _start(client)
+
+    body = client.get(f"{SESSION_PATH}/{session_id}").json()
+
+    assert body["state"] == "active"
+    assert body["round_count"] == 0
+    assert body["pending_slate"] is None
+
+
+def test_slate_has_five_items_with_positions(client) -> None:
+    session_id = _start(client)
+
+    slate = _slate(client, session_id)
+
+    assert [item["position"] for item in slate["items"]] == list(range(5))
+    assert slate["round"] == 1
+
+
+def test_pending_slate_is_returned_not_replaced(client) -> None:
+    session_id = _start(client)
+    first = _slate(client, session_id)
+
+    second = _slate(client, session_id)
+
+    assert second["recommendation_id"] == first["recommendation_id"]
+
+
+def test_unranked_slate_survives_reload(client) -> None:
+    session_id = _start(client)
+    slate = _slate(client, session_id)
+
+    status = client.get(f"{SESSION_PATH}/{session_id}").json()
+
+    assert status["pending_slate"]["recommendation_id"] == slate["recommendation_id"]
+
+
+def test_two_no_change_slates_settle_the_session(client) -> None:
+    session_id = _start(client)
+
+    first = _rank(client, session_id, _slate(client, session_id)).json()
+    assert first["no_change"] is True
+    assert first["state"] == "active"
+
+    second = _rank(client, session_id, _slate(client, session_id)).json()
+
+    assert second["state"] == "settled"
+    assert second["round_count"] == 2
+
+
+def test_a_change_resets_settling(client) -> None:
+    session_id = _start(client)
+    _rank(client, session_id, _slate(client, session_id))
+    slate = _slate(client, session_id)
+
+    changed = list(reversed([item["product_id"] for item in slate["items"]]))
+    response = _rank(client, session_id, slate, ranked=changed).json()
+
+    assert response["no_change"] is False
+    assert response["state"] == "active"
+
+
+def test_settled_session_keeps_ranking(client) -> None:
+    session_id = _start(client)
+    _rank(client, session_id, _slate(client, session_id))
+    _rank(client, session_id, _slate(client, session_id))
+
+    response = _rank(client, session_id, _slate(client, session_id))
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "settled"
+
+
+def test_resubmitting_same_ranking_is_idempotent(client) -> None:
+    session_id = _start(client)
+    slate = _slate(client, session_id)
+    first = _rank(client, session_id, slate).json()
+
+    second = _rank(client, session_id, slate).json()
+
+    assert second["duplicate"] is True
+    assert second["round_count"] == first["round_count"]
+
+
+def test_different_ranking_for_same_slate_conflicts(client) -> None:
+    session_id = _start(client)
+    slate = _slate(client, session_id)
+    _rank(client, session_id, slate)
+
+    changed = list(reversed([item["product_id"] for item in slate["items"]]))
+    response = _rank(client, session_id, slate, ranked=changed)
 
     assert response.status_code == 409
 
 
-def test_concurrent_different_rankings_yield_one_conflict(client) -> None:
-    user_id = _new_user(client)
-    slate = _slate(client, user_id)
-    ranking = _ranking(slate)
-    url = f"/api/v1/slates/{slate['recommendation_id']}/ranking"
-    payloads = [
-        {"user_id": user_id, "ranked_product_ids": ranking},
-        {"user_id": user_id, "ranked_product_ids": list(reversed(ranking))},
-    ]
+def test_ranking_must_contain_each_displayed_product(client) -> None:
+    session_id = _start(client)
+    slate = _slate(client, session_id)
+    partial = [item["product_id"] for item in slate["items"]][:3]
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        statuses = sorted(
-            pool.map(lambda body: client.post(url, json=body).status_code, payloads)
-        )
+    response = _rank(client, session_id, slate, ranked=partial)
 
-    assert statuses == [200, 409]
+    assert response.status_code == 422
 
 
-def test_invalid_ranking_is_unprocessable(client) -> None:
-    user_id = _new_user(client)
-    slate = _slate(client, user_id)
-    ranking = _ranking(slate)[:4]
+def test_round_cap_stops_the_session(client, service) -> None:
+    session_id = _start(client)
+    for index in range(30):
+        slate = _slate(client, session_id)
+        ranked = [item["product_id"] for item in slate["items"]]
+        response = _rank(client, session_id, slate, ranked=list(reversed(ranked)))
+        assert response.status_code == 200, index
+
+    body = client.get(f"{SESSION_PATH}/{session_id}").json()
+    assert body["state"] == "stopped"
+    assert body["stop_reason"] == "round_cap"
+    assert client.post(f"{SESSION_PATH}/{session_id}/slates").status_code == 409
+
+
+def test_picks_return_the_latest_ranked_order(client) -> None:
+    session_id = _start(client)
+    slate = _slate(client, session_id)
+    ranked = list(reversed([item["product_id"] for item in slate["items"]]))
+    _rank(client, session_id, slate, ranked=ranked)
+
+    picks = client.get(f"{SESSION_PATH}/{session_id}/picks").json()["items"]
+
+    assert [item["product_id"] for item in picks] == ranked
+
+
+def test_picks_are_empty_before_any_ranking(client) -> None:
+    session_id = _start(client)
+
+    assert client.get(f"{SESSION_PATH}/{session_id}/picks").json() == {"items": []}
+
+
+@pytest.mark.parametrize("bad_id", ["abc", "../../etc", "G" * 32, "a" * 31])
+def test_malformed_session_id_is_not_found(client, bad_id) -> None:
+    assert client.get(f"{SESSION_PATH}/{bad_id}").status_code == 404
+    assert client.post(f"{SESSION_PATH}/{bad_id}/slates").status_code == 404
+
+
+def test_unknown_session_is_not_found(client) -> None:
+    assert client.get(f"{SESSION_PATH}/{'0' * 32}").status_code == 404
+
+
+def test_unknown_department_is_unprocessable(client) -> None:
+    session_id = _start(client)
 
     response = client.post(
-        f"/api/v1/slates/{slate['recommendation_id']}/ranking",
-        json={"user_id": user_id, "ranked_product_ids": ranking},
+        f"{SESSION_PATH}/{session_id}/slates",
+        json={"department": "Nope"},
     )
 
     assert response.status_code == 422
 
 
-def test_next_slate_is_returned_with_the_ranking(client) -> None:
-    user_id = _new_user(client)
-    slate = _slate(client, user_id)
+def test_product_detail_and_unknown_product(client) -> None:
+    session_id = _start(client)
+    slate = _slate(client, session_id)
+    product_id = slate["items"][0]["product_id"]
 
-    response = client.post(
-        f"/api/v1/slates/{slate['recommendation_id']}/ranking",
-        json={
-            "user_id": user_id,
-            "ranked_product_ids": _ranking(slate),
-            "next_slate": True,
-        },
-    )
-
-    body = response.json()
-    assert body["next_slate"]["round"] == 2
-    assert len(body["next_slate"]["items"]) == 5
+    assert client.get(f"/api/v1/catalog/{product_id}").status_code == 200
+    assert client.get("/api/v1/catalog/not-a-product").status_code == 404
 
 
-def test_unknown_user_and_slate_are_not_found(client) -> None:
-    user_id = _new_user(client)
-    slate = _slate(client, user_id)
-    other = _new_user(client)
+def test_config_reports_the_stop_rule(client) -> None:
+    body = client.get("/api/v1/config").json()
 
-    assert client.post("/api/v1/users/missing/slates").status_code == 404
-    assert client.get("/api/v1/users/missing").status_code == 404
-    assert (
-        client.post(
-            "/api/v1/slates/missing/ranking",
-            json={"user_id": user_id, "ranked_product_ids": ["a", "b"]},
-        ).status_code
-        == 404
-    )
-    assert (
-        client.post(
-            f"/api/v1/slates/{slate['recommendation_id']}/ranking",
-            json={"user_id": other, "ranked_product_ids": _ranking(slate)},
-        ).status_code
-        == 404
-    )
+    assert body["no_change_to_settle"] == 2
+    assert body["round_cap"] == 30
+    assert body["sim_enabled"] is True
 
 
-def test_catalog_item_and_unknown_item(client) -> None:
-    product_id = _slate_product_id(client)
+def test_random_arm_session_runs_the_full_flow(client, monkeypatch) -> None:
+    """Every session forced onto the random arm still settles, picks and stops."""
+    from app.services import recommender_service
+    from closet_canvas.rl_recommender.arms import RANDOM
 
-    found = client.get(f"/api/v1/catalog/{product_id}")
+    monkeypatch.setattr(recommender_service, "assign_arm", lambda *_args: RANDOM)
+    session_id = _start(client)
 
-    assert found.status_code == 200
-    assert found.json()["product_id"] == product_id
-    assert found.json()["image_url"].startswith("https://")
-    assert client.get("/api/v1/catalog/B999999999").status_code == 404
+    first = _rank(client, session_id, _slate(client, session_id)).json()
+    second = _rank(client, session_id, _slate(client, session_id)).json()
 
-
-def _slate_product_id(client) -> str:
-    user_id = _new_user(client)
-    return _slate(client, user_id)["items"][0]["product_id"]
-
-
-def test_catalog_map_has_two_coordinates_per_item(client) -> None:
-    items = client.get("/api/v1/catalog/map").json()["items"]
-
-    assert len(items) == 12
-    assert {"product_id", "x", "y", "department", "clothing_type"} <= set(items[0])
-
-
-def test_progress_reports_prequential_metrics_per_round(client) -> None:
-    user_id = _new_user(client)
-    slate = _slate(client, user_id)
-    client.post(
-        f"/api/v1/slates/{slate['recommendation_id']}/ranking",
-        json={"user_id": user_id, "ranked_product_ids": _ranking(slate)},
-    )
-
-    progress = client.get(f"/api/v1/users/{user_id}/progress").json()
-
-    assert len(progress["rounds"]) == 1
-    entry = progress["rounds"][0]
-    assert -1.0 <= entry["kendall_tau"] <= 1.0
-    assert 0.0 <= entry["pairwise_accuracy"] <= 1.0
-
-
-def test_health_reports_ok(client):
-    response = client.get("/health")
-
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
-
-
-def test_blank_user_id_is_not_found(client):
-    assert client.get("/api/v1/users/%20").status_code == 404
-
-
-def test_unknown_department_is_unprocessable(client):
-    user_id = _new_user(client)
-
-    response = client.post(
-        f"/api/v1/users/{user_id}/slates", json={"department": "Nonexistent"}
-    )
-
-    assert response.status_code == 422
-
-
-def test_oversized_ranking_is_rejected_by_schema():
-    from pydantic import ValidationError
-
-    from app.recommender_schemas import RankingRequest
-
-    with pytest.raises(ValidationError):
-        RankingRequest(user_id="u", ranked_product_ids=[f"X{i}" for i in range(51)])
-
-
-def test_top_picks_compare_current_with_an_earlier_round(client) -> None:
-    user_id = _new_user(client)
-    assert client.get(f"/api/v1/users/{user_id}/top-picks").json()["earlier"] is None
-
-    slate = _slate(client, user_id)
-    client.post(
-        f"/api/v1/slates/{slate['recommendation_id']}/ranking",
-        json={
-            "user_id": user_id,
-            "ranked_product_ids": _ranking(slate),
-            "next_slate": True,
-        },
-    )
-    client.post(
-        f"/api/v1/users/{user_id}/slates", json={}
-    )  # second slate: its decision-time state has one update
-
-    picks = client.get(f"/api/v1/users/{user_id}/top-picks").json()
-
-    assert len(picks["current"]) == 5
-    assert {"product_id", "title", "image_url"} <= set(picks["current"][0])
-    assert len(picks["earlier"]) == 5
+    assert first["no_change"] is True
+    assert second["state"] == "settled"
+    assert client.post(f"{SESSION_PATH}/{session_id}/stop", json={}).status_code == 200

@@ -2,15 +2,16 @@
 
 .PHONY: dev api ui test up
 
-# API on http://localhost:8000 (docs at /docs) and the Vite UI on http://localhost:5173.
+# API on http://127.0.0.1:8000 (docs at /docs) and the Vite UI on http://127.0.0.1:5173.
+# Both bind loopback only: there is no login, so the machine itself is the boundary.
 dev:
 	$(MAKE) -j2 api ui
 
 api:
-	uv run fastapi dev app/recommender_main.py
+	uv run fastapi dev app/recommender_main.py --host 127.0.0.1 --port 8000
 
 ui:
-	cd frontend && npm ci && npm run dev
+	cd frontend && npm ci && npm run dev -- --host 127.0.0.1
 
 # Python unit tests, lint, then frontend typecheck/build, unit tests and e2e.
 test:
@@ -19,6 +20,6 @@ test:
 	uv run --locked ruff format --check .
 	cd frontend && npm run build && npm test && npm run e2e
 
-# Production-style run: one container serves the API and the built UI on http://localhost:8000.
+# Local container: the API and built UI on http://127.0.0.1:8000 (loopback only).
 up:
-	docker compose --profile recommender up --build recommender
+	docker compose --profile local up --build recommender
