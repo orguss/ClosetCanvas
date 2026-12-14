@@ -237,25 +237,33 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 
 ## Recommender quickstart
 
-Uses the 1,000-item catalog in `data/embeddings/embeddinggemma2_1k_v1/` (not committed; see ADR 0001).
+A local, single-user pilot on the 1,000-item catalog in `data/embeddings/embeddinggemma2_1k_v1/`
+(not committed; see ADR 0001). The model ranks a slate of five items, learns from your ranking,
+and builds the next slate. It settles after two unchanged slates, or you press Stop.
 
-**Development (API on :8000 and UI on :5173):**
-
-```bash
-make dev        # open http://localhost:5173; API docs at http://localhost:8000/docs
-```
-
-**Production-style (one container serves the API and the built UI):**
+**Development (API on 127.0.0.1:8000, UI on 127.0.0.1:5173):**
 
 ```bash
-make up         # docker compose --profile recommender up --build recommender
-# open http://localhost:8000
+make dev        # open http://127.0.0.1:5173; API docs at http://127.0.0.1:8000/docs
 ```
 
-The catalog is mounted read-only; interaction storage persists in the `recommender-storage` volume.
-The size-chart app runs with plain `docker compose up` (same `docker-compose.yml`, separate service).
+**Local container (API and built UI on 127.0.0.1:8000):**
 
-**Scope:** the simulator validates the learning loop against synthetic users, not real taste. Human validation is a later pilot.
+```bash
+make up         # docker compose --profile local up --build recommender
+```
+
+Both bind loopback only. There is no login, so the machine is the access boundary.
+Do not change the bind address without adding authentication first.
+
+**Data:** session data lives only for the session. Stop deletes it, and so does stopping the
+local server. The anonymized evaluation log in `data/local/evaluation/` is kept. See
+`docs/pilot-data-notice.md` and `docs/pilot-runbook.md`.
+
+The size-chart app still runs with plain `docker compose up` (same `docker-compose.yml`, separate service).
+
+**Scope:** the simulator validates the learning loop against synthetic users, not real taste. The
+pilot (`docs/pilot-protocol.md`) is the only evidence about people.
 
 ## Testing
 
