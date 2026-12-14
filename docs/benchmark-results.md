@@ -14,68 +14,83 @@ Config: `configs/benchmark.yaml`. Full evidence: `docs/results/benchmark-07d4004
 
 ## Primary metric: cumulative regret at round 30 (lower is better)
 
-Average over the 5 personas:
+Re-run after the regret-reference fix (whole-catalog oracle), uniform random arm, and repeat
+control (`docs/benchmark-protocol.md` amendment 3). Average over the 5 personas (per-persona values in `summary.json`):
 
 | policy | mean cumulative regret | coverage | intra-list diversity |
 |---|---|---|---|
-| random | 11.02 | 0.116 | 0.315 |
-| greedy | 6.44 | 0.038 | 0.276 |
-| linucb | 6.83 | 0.027 | 0.226 |
-| btucb | 5.78 | 0.038 | 0.261 |
+| random | 20.31 | 0.140 | 0.357 |
+| greedy | 15.24 | 0.140 | 0.291 |
+| linucb | 15.39 | 0.097 | 0.248 |
+| btucb | 15.17 | 0.141 | 0.286 |
 
 ## Pre-registered hypotheses
 
-- **H1 (Greedy and LinUCB beat Random in every persona): supported.** Differences are
-  -3.6 to -5.0 (Greedy) and -3.4 to -4.6 (LinUCB), with Holm p = 0.003 in all 10 tests.
-  Raw bootstrap p is at its floor, 1/10,001, times 30 Holm steps.
-- **H2 (LinUCB vs Greedy, either sign): Greedy has lower regret, not significant.** LinUCB minus
-  Greedy is +0.20 to +0.47 in every persona, with Holm p = 0.09 (stable, evolving, narrow,
-  diverse) and 0.37 (noisy). LinUCB does not beat Greedy, so the plan's row 13 trigger applies.
+- **H1 (Greedy and LinUCB beat Random in every persona): supported.** Greedy minus Random is
+  -2.8 to -5.9; LinUCB minus Random is -3.1 to -5.5. Holm p = 0.003 in all 10 tests.
+- **H2 (LinUCB vs Greedy, either sign): mixed, no single direction.** LinUCB minus Greedy is
+  +0.40 (stable, Holm p = 0.018) and +0.45 (evolving, p = 0.006): Greedy is better there.
+  Narrow is +0.36 (p = 0.066, not significant). Diverse (-0.08, p = 1.0) and noisy (-0.37, p = 0.30)
+  are not significant. LinUCB does not beat Greedy in any persona with significance. LinUCB also
+  has lower coverage (0.097 vs 0.140).
 
 ## Extension: BT-UCB (exploratory, same Holm correction across all 30 comparisons)
 
-- BT-UCB has lower regret than Greedy in all 5 personas. Holm p = 0.003 in four personas and
-  0.09 in noisy. The noisy result is not significant.
-- BT-UCB has lower regret than LinUCB in all 5 personas. Holm p = 0.003 in four personas and
-  0.007 in noisy.
+- BT-UCB vs Greedy: no significant difference in any persona (Holm p >= 0.79). Mean regret
+  15.17 vs 15.24. Greedy is not beaten.
+- BT-UCB vs LinUCB: BT-UCB lower in stable (-0.40, p = 0.013), evolving (-0.57, p = 0.003) and
+  narrow (-0.34, p = 0.036). Diverse and noisy are not significant.
 - BT-UCB uses the diagonal approximation. The full-matrix method is not measured here.
 
 Full comparison table: `docs/results/benchmark-07d400400321/summary.json` (`comparisons`).
 
 ## Preference-estimator variants and sensitivity (ablation)
 
-`configs/ablation/*.yaml`: one parameter changed from the default, 100 users per persona, seed 1,
-personas stable, diverse and noisy. Mean cumulative regret over those personas. **These are
-sensitivity points, not confirmations, and they carry no confidence intervals.** Each line is
-a single run, so differences below about 0.3 should be treated as noise.
+`configs/ablation/*.yaml`: one parameter changed from the baseline, 100 users per persona, seed 1,
+personas stable, diverse and noisy. Mean cumulative regret at round 30 over those personas, from the
+fixed harness (regret reference fix, uniform random arm, repeat control). Run by
+`scripts/run_ablations.sh`, summarized by `scripts/summarize_ablation.py`.
+
+**These are sensitivity points, not confirmations.** Each point is one seed with no confidence
+intervals. Treat differences below about 0.3 as noise. Pool-size rows change the regret oracle, so they
+are not comparable to the baseline.
 
 | point | random | greedy | linucb | btucb |
 |---|---|---|---|---|
-| baseline (gradient, tau 0, alpha 1, rho 0, div 0.15) | 11.21 | 7.20 | 7.10 | 6.38 |
-| variant-map-refit | 10.98 | 7.54 | 7.42 | 6.79 |
-| variant-sgd-decay | 11.04 | 7.43 | 7.90 | 6.67 |
-| temperature-0.5 | 11.21 | 10.37 | 10.89 | 10.49 |
-| temperature-1.0 | 11.21 | 10.95 | 11.15 | 10.91 |
-| exploration-rate-0.2 | 11.58 | 6.62 | 7.28 | 5.98 |
-| alpha-0.5 / alpha-2.0 | 11.21 | 7.20 | 7.04 / 7.08 | 6.34 / 6.36 |
-| diversity-0.0 / 0.3 | 11.21 | 7.07 / 7.19 | 7.04 / 7.34 | 6.27 / 6.03 |
-| lr-0.03 / lr-0.3 | 10.91 / 11.58 | 6.81 / 6.84 | 7.47 / 6.71 | 6.52 / 6.29 |
-| steps-20 / steps-300 | 11.04 / 11.64 | 7.43 / 6.87 | 7.51 / 6.69 | 6.55 / 6.22 |
-| l2-0.1 | 12.23 | 7.06 | 6.86 | 6.66 |
-| dim-256 | 11.18 | 7.06 | 7.72 | 6.60 |
-| pool-50 / pool-200 | 8.48 / 13.68 | 5.02 / 8.19 | 5.20 / 8.91 | 4.68 / 7.49 |
+| baseline (gradient, tau 0, alpha 1, rho 0, div 0.15) | 20.463 | 15.873 | 15.955 | 15.705 |
+| alpha 0.5 | 20.463 | 15.873 | 16.061 | 15.714 |
+| alpha 2.0 | 20.463 | 15.873 | 16.092 | 15.730 |
+| dim 256 | 20.462 | 15.982 | 16.319 | 16.009 |
+| diversity 0.0 | 20.463 | 15.534 | 16.194 | 15.752 |
+| diversity 0.3 | 20.463 | 15.598 | 16.009 | 15.447 |
+| exploration rate 0.2 | 20.455 | 15.638 | 16.097 | 15.733 |
+| L2 0.1 | 20.463 | 17.828 | 17.142 | 17.675 |
+| lr 0.03 | 20.463 | 15.950 | 15.911 | 16.100 |
+| lr 0.3 | 20.463 | 15.408 | 16.414 | 15.360 |
+| pool 200 (regret oracle changes) | 20.457 | 15.715 | 16.303 | 15.714 |
+| pool 50 (regret oracle changes) | 20.431 | 15.750 | 14.940 | 15.503 |
+| steps 20 | 20.463 | 16.005 | 15.734 | 15.810 |
+| steps 300 | 20.463 | 15.384 | 16.418 | 15.321 |
+| temperature 0.5 | 20.463 | 15.484 | 15.278 | 15.497 |
+| temperature 1.0 | 20.463 | 15.462 | 15.565 | 15.555 |
+| variant map-refit | 20.463 | 15.793 | 15.710 | 15.771 |
+| variant sgd-decay | 20.463 | 15.701 | 15.732 | 15.580 |
 
-Pool size changes the regret oracle (best item in the pool), so pool-size rows are not comparable
-to the baseline.
+Caveat from the baseline run: the baseline row here is 100 users on 3 personas, not the full 5-persona run above.
 
 ## Decisions
 
-- **Preference estimator (plan row 12): keep the gradient variant (A).** MAP refit and SGD with
-  decay are both worse for every policy.
-- **Serving temperature: keep tau = 0 (argmax).** Stochastic slates (tau 0.5 or 1.0) cost about
-  3 to 4 units of regret per user. Logged propensities at tau = 0 are 1.0, so off-policy evaluation
-  needs a separate randomized logging experiment. ADR 0002 is revised to say so.
-- **Serving policy: BT-UCB** (diagonal). It has the lowest regret in every persona in the full run.
+- **Preference estimator (plan row 12): keep the gradient variant (A).** MAP refit and SGD with decay
+  are within noise of the baseline (btucb 15.77 and 15.58 vs 15.71; greedy 15.79 and 15.70 vs 15.87).
+  No evidence to switch.
+- **Serving temperature: OPEN, needs your decision.** The earlier claim that stochastic slates cost
+  3 to 4 regret units came from the pre-fix harness and no longer holds. Under the fixed harness,
+  tau 0.5 and 1.0 are within noise of tau 0 (btucb 15.50 and 15.56 vs 15.71). Serving is still tau = 0
+  because plan A6 approved deterministic serving, but the cost argument for it is gone. The remaining
+  argument is the logging design in ADR 0002. Options: keep tau = 0 with the randomized A/B only, or
+  use tau > 0 so the learned arm is off-policy evaluable. Not changed in code.
+- **Regularisation: keep l2 = 0.**  l2 0.1 raises regret for every learned policy (about +2).
+- **Serving policy: BT-UCB** (diagonal), kept as default. It is not significantly better than Greedy in any persona. It is significantly better than LinUCB in three personas. Choice is a judgment call, not a proven win over Greedy.
 - **Exploration slice (rho) and diversity weight: keep defaults.** Mixed or noisy effects.
 - **BT-UCB full-matrix variant: deferred.** The diagonal form is what was measured.
 
