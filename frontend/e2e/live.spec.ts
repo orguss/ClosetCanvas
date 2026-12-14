@@ -1,0 +1,45 @@
+import { expect, test } from "@playwright/test";
+
+// Runs against the real API (see playwright.config.ts), not mocks.
+
+async function confirmUnchanged(page: import("@playwright/test").Page) {
+  await expect(page.getByTestId("slate-card")).toHaveCount(5);
+  await page.getByRole("button", { name: "Confirm ranking" }).click();
+}
+
+test("two unchanged slates settle the session; Stop deletes it", async ({ page, request }) => {
+  await page.goto("/#/play");
+  await expect(page.getByTestId("slate-card")).toHaveCount(5);
+
+  const sessionId = await page.evaluate(() => sessionStorage.getItem("cc.session_id"));
+  expect(sessionId).toMatch(/^[0-9a-f]{32}$/);
+
+  await confirmUnchanged(page);
+  await expect(page.getByText("Round 2 of 30")).toBeVisible();
+  await confirmUnchanged(page);
+
+  await expect(page.getByRole("button", { name: "Keep ranking" })).toBeVisible();
+  await page.getByRole("button", { name: "Keep ranking" }).click();
+  await expect(page.getByRole("button", { name: "Keep ranking" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByText("How well do these 5 match your taste?")).toBeVisible();
+  await page.getByLabel("4").check();
+  await page.getByRole("button", { name: "Submit and finish" }).click();
+  await expect(page.getByRole("heading", { name: "Session ended" })).toBeVisible();
+
+  expect(await page.evaluate(() => sessionStorage.getItem("cc.session_id"))).toBeNull();
+  const gone = await request.get(`/api/v1/sessions/${sessionId}`);
+  expect(gone.status()).toBe(404);
+});
+
+test("a changed ranking does not settle the session", async ({ page }) => {
+  await page.goto("/#/play");
+  await expect(page.getByTestId("slate-card")).toHaveCount(5);
+
+  await page.getByRole("button", { name: /^move .* down$/ }).first().click();
+  await page.getByRole("button", { name: "Confirm ranking" }).click();
+
+  await expect(page.getByText("Round 2 of 30")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Keep ranking" })).toHaveCount(0);
+});
