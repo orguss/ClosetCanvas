@@ -69,8 +69,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # TODO(review): pin to a commit SHA like the other actions in this file.
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: 22
           cache: npm
@@ -86,10 +85,33 @@ jobs:
       - name: Unit and component tests
         run: npm test
 
+
+  frontend-e2e:
+    # Live-API browser flow. Needs the Python environment and the fixture catalog.
+    needs: [frontend]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      CC_CATALOG_DIR: ${{ github.workspace }}/tests/fixtures/catalog_tiny
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - name: Install Python dependencies
+        working-directory: .
+        run: uv sync --locked
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
-
-      - name: End-to-end tests
+      - name: End-to-end tests (live API)
         run: npm run e2e
 
   recommender-image:
@@ -100,6 +122,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build recommender image
         run: docker build -f Dockerfile.recommender -t closetcanvas-recommender:ci .
+
+      # Runs the image on the tiny fixture catalog and exercises one session over HTTP.
+      - name: Container smoke test (fixture catalog)
+        run: |
+          docker run -d --name cc-smoke -p 127.0.0.1:8000:8000 \
+            -v "$PWD/tests/fixtures/catalog_tiny:/data/catalog:ro" \
+            closetcanvas-recommender:ci
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8000/health && break
+            sleep 2
+          done
+          SESSION=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/sessions | python3 -c 'import json,sys;print(json.load(sys.stdin)["session_id"])')
+          SLATE=$(curl -fsS -X POST "http://127.0.0.1:8000/api/v1/sessions/$SESSION/slates")
+          REC=$(printf '%s' "$SLATE" | python3 -c 'import json,sys;print(json.load(sys.stdin)["recommendation_id"])')
+          ORDER=$(printf '%s' "$SLATE" | python3 -c 'import json,sys;print(json.dumps([i["product_id"] for i in json.load(sys.stdin)["items"]]))')
+          curl -fsS -X POST "http://127.0.0.1:8000/api/v1/sessions/$SESSION/slates/$REC/ranking" \
+            -H 'Content-Type: application/json' -d "{\"ranked_product_ids\": $ORDER}" | grep -q '"no_change":true'
+          curl -fsS -X POST "http://127.0.0.1:8000/api/v1/sessions/$SESSION/stop" -H 'Content-Type: application/json' -d '{}'
+          curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000/api/v1/sessions/$SESSION" | grep -q 404
+          docker logs cc-smoke | tail -5
+          docker rm -f cc-smoke
+
+  benchmark-smoke:
+    # Pipeline check on the tiny fixture catalog. Results are discarded; not evidence.
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Run smoke benchmark
+        run: |
+          uv run --no-sync python scripts/run_benchmark.py configs/benchmark-smoke.yaml \
+            --catalog tests/fixtures/catalog_tiny --out "$RUNNER_TEMP/bench-smoke" --workers 2
 
   docker:
     needs: [lint, test, frontend]
