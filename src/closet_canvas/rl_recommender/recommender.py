@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import replace
 
@@ -12,6 +13,7 @@ from closet_canvas.rl_recommender.catalog import ProductCatalog
 from closet_canvas.rl_recommender.feedback import FeedbackProcessor, ProcessedFeedback
 from closet_canvas.rl_recommender.policies.base import BasePolicy, PolicyContext
 from closet_canvas.rl_recommender.preference import PreferenceEstimator
+from closet_canvas.rl_recommender.seeding import derive_rng
 from closet_canvas.rl_recommender.slate import SlateBuilder
 from closet_canvas.rl_recommender.storage import RecommenderStorage
 from closet_canvas.rl_recommender.types import (
@@ -20,6 +22,10 @@ from closet_canvas.rl_recommender.types import (
     RecommendationSlate,
     UserPreferenceState,
 )
+
+
+class EligibleCatalogExhaustedError(ValueError):
+    """Too few products remain under the showing cap to build a slate."""
 
 
 class Recommender:
@@ -33,10 +39,13 @@ class Recommender:
         policy: BasePolicy,
         slate_builder: SlateBuilder,
         storage: RecommenderStorage,
-        seed: int | None = None,
+        seed: int = 0,
     ) -> None:
+        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+            raise ValueError("seed must be a non-negative integer.")
+
         self.catalog = catalog
-        self.rng = np.random.default_rng(seed)
+        self.seed = seed
         self.preference_estimator = preference_estimator
         self.feedback_processor = feedback_processor
         self.policy = policy
@@ -102,6 +111,7 @@ class Recommender:
         query_embedding: ArrayLike,
         product_ids: Iterable[str] | None = None,
         department: str | None = None,
+        rng: np.random.Generator | None = None,
     ) -> tuple[str, ...]:
         """Return the candidate pool: preference matches plus a random slice.
 
@@ -110,6 +120,7 @@ class Recommender:
         strongest matches to ``query_embedding``. A rate of 0 makes one
         preference-ranked retrieval, the pre-exploration behavior.
         """
+        generator = rng if rng is not None else np.random.default_rng(self.seed)
         pool_size = self.slate_builder.config.candidate_pool_size
         explore_count = round(self.slate_builder.config.exploration_rate * pool_size)
         exploit_count = pool_size - explore_count
@@ -120,7 +131,7 @@ class Recommender:
             limit=pool_size,
             product_ids=allowed_ids,
             department=department,
-            rng=self.rng,
+            rng=generator,
         )
 
         if explore_count == 0:
@@ -136,7 +147,7 @@ class Recommender:
             limit=pool_size,
             product_ids=allowed_ids,
             department=department,
-            rng=self.rng,
+            rng=generator,
         )
 
         explore = [
@@ -156,18 +167,28 @@ class Recommender:
 
         return tuple(pool)
 
+    def shown_counts(self, user_id: str) -> Counter[str]:
+        """Count how often each product was displayed to this user."""
+        counts: Counter[str] = Counter()
+
+        for interaction in self.storage.list_interactions(user_id=user_id):
+            counts.update(interaction.displayed_product_ids)
+
+        return counts
+
     def recommend(
         self,
         user_id: str,
         product_ids: Iterable[str] | None = None,
         department: str | None = None,
-        display_seed: int | None = None,
     ) -> RecommendationSlate:
         """Generate, persist, and return a recommendation slate.
 
-        ``display_seed`` shuffles the order the user sees with a seeded
-        permutation. The interaction logs that display order, which differs from
-        the policy's rank order. ``None`` keeps the slate order.
+        The slate is in rank order, best first. That order is what the user sees,
+        and the interaction logs it. Products shown ``max_showings`` times are not
+        eligible. Each shown product also loses ``repeat_penalty`` per showing.
+        The random arm draws its pool uniformly from the eligible catalog. Its
+        preference is still learned, so the logged metrics stay comparable.
         """
 
         if not isinstance(user_id, str) or not user_id.strip():
@@ -180,10 +201,42 @@ class Recommender:
             embedding_dimension=embedding_dimension,
         )
 
+        config = self.slate_builder.config
+        shown = self.shown_counts(user_id)
+        base_ids = (
+            self.catalog.product_ids if product_ids is None else tuple(product_ids)
+        )
+        eligible_ids = tuple(
+            product_id
+            for product_id in base_ids
+            if shown.get(product_id, 0) < config.max_showings
+            and (
+                department is None
+                or ProductCatalog.matches_department(
+                    self.catalog.get_metadata(product_id),
+                    department,
+                )
+            )
+        )
+
+        if len(eligible_ids) < config.size:
+            raise EligibleCatalogExhaustedError(
+                "Too few eligible products remain for a slate."
+            )
+
+        is_random = self.policy.name == "random"
+        query = (
+            np.zeros(embedding_dimension, dtype=np.float32)
+            if is_random
+            else user_state.preference
+        )
+        count = user_state.interaction_count
+
         candidate_ids = self.build_candidate_pool(
-            query_embedding=user_state.preference,
-            product_ids=product_ids,
+            query_embedding=query,
+            product_ids=eligible_ids,
             department=department,
+            rng=derive_rng(self.seed, user_id, count, "pool"),
         )
 
         if not candidate_ids:
@@ -194,9 +247,20 @@ class Recommender:
             product_ids=candidate_ids,
         )
 
+        penalties = (
+            {
+                product_id: config.repeat_penalty * shown.get(product_id, 0)
+                for product_id in candidate_ids
+            }
+            if config.repeat_penalty > 0.0 and not is_random
+            else None
+        )
+
         slate = self.slate_builder.build(
             policy=self.policy,
             context=context,
+            rng=derive_rng(self.seed, user_id, count, "slate"),
+            penalties=penalties,
         )
 
         if slate.user_id != user_id:
@@ -209,18 +273,10 @@ class Recommender:
                 "The generated slate contains products outside the candidate set."
             )
 
-        if display_seed is None:
-            displayed_product_ids = slate_product_ids
-        else:
-            order = np.random.default_rng(display_seed).permutation(
-                len(slate_product_ids)
-            )
-            displayed_product_ids = tuple(slate_product_ids[index] for index in order)
-
         interaction = Interaction(
             recommendation_id=slate.recommendation_id,
             user_id=slate.user_id,
-            displayed_product_ids=displayed_product_ids,
+            displayed_product_ids=slate_product_ids,
             policy_name=slate.policy_name,
             policy_version=slate.policy_version,
             displayed_at=slate.created_at,

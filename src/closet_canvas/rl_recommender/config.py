@@ -233,6 +233,10 @@ class SlateConfig:
     allow_duplicates: bool = False
     temperature: float = 0.0
     exploration_rate: float = 0.0
+    # Score penalty per earlier showing of a product (0 disables the soft penalty).
+    repeat_penalty: float = 0.0
+    # Hard cap: a product is not offered again once shown this many times.
+    max_showings: int = 2
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -296,6 +300,22 @@ class SlateConfig:
                 minimum=0.0,
                 maximum=1.0,
             ),
+        )
+
+        object.__setattr__(
+            self,
+            "repeat_penalty",
+            validate_finite_number(
+                self.repeat_penalty,
+                "repeat_penalty",
+                minimum=0.0,
+            ),
+        )
+
+        object.__setattr__(
+            self,
+            "max_showings",
+            validate_positive_integer(self.max_showings, "max_showings"),
         )
 
 

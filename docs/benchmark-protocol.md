@@ -75,3 +75,21 @@ Plan row 13 says to add BT-UCB when LinUCB does not beat Greedy. This amendment 
 - Sensitivity sweeps (`configs/ablation/`, one parameter changed from the default, 100 users, seed 1, personas stable, diverse and noisy) are selection aids. Their winners are not confirmed on the full protocol unless the report says so.
 - The runner records a `-dirty` suffix on the git SHA when `src`, `scripts`, `configs` or `app` have uncommitted changes.
 - Round-level median time-to-threshold uses a threshold of 0.5 mean utility, which almost every policy reaches in round 1. It is reported but not interpretable, and is not used for any decision.
+
+## Amendment 3 (before the next rerun; supersedes the regret definition)
+
+Regret was measured against the best item in the policy's own candidate pool. That pool
+depends on the policy, so regret values were not comparable across policies. The
+regret reference is now the best item in the whole catalog for that user at that round.
+The reference does not depend on the policy, and shown items are indexed into the same
+utility vector, so regret is never negative.
+
+Two further changes take effect in the same rerun. The random arm draws its pool
+uniformly, not from the learned preference (the earlier random arm was not a uniform
+baseline). Serving applies the hard showing cap (2) and the repeat penalty chosen by
+`scripts/sweep_repeat_penalty.py`. The sweep rule was fixed before the sweep ran: lowest
+mean regret among penalties with repeat share at most 5%.
+
+Results from the earlier 4-policy run (`docs/results/benchmark-07d400400321`) used the old
+regret definition and the non-uniform random arm. They are kept for history and are not
+comparable with the rerun.

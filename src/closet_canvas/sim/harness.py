@@ -64,6 +64,10 @@ class RoundResult:
     shown_product_ids: tuple[str, ...]
 
 
+# Chosen by scripts/sweep_repeat_penalty.py under the rule in docs/adr/0007.
+DEFAULT_REPEAT_PENALTY = 0.5
+
+
 def validate_recommender_configs(
     *,
     policy: str,
@@ -73,6 +77,8 @@ def validate_recommender_configs(
     exploration_rate: float = 0.0,
     temperature: float = 0.0,
     diversity_weight: float = 0.15,
+    repeat_penalty: float = DEFAULT_REPEAT_PENALTY,
+    max_showings: int = 2,
 ) -> tuple[PolicyConfig, SlateConfig]:
     validated_slate_size = validate_positive_integer(slate_size, "slate_size")
     if validated_slate_size < MIN_SLATE_SIZE:
@@ -87,6 +93,8 @@ def validate_recommender_configs(
         exploration_rate=exploration_rate,
         temperature=temperature,
         diversity_weight=diversity_weight,
+        repeat_penalty=repeat_penalty,
+        max_showings=max_showings,
     )
     return policy_config, slate_config
 
@@ -133,6 +141,8 @@ def build_recommender(
     exploration_rate: float = 0.0,
     temperature: float = 0.0,
     diversity_weight: float = 0.15,
+    repeat_penalty: float = DEFAULT_REPEAT_PENALTY,
+    max_showings: int = 2,
 ) -> Recommender:
     validated_storage = validate_path(storage_dir, "storage_dir")
     validated_seed = validate_nonnegative_integer(seed, "seed")
@@ -144,6 +154,8 @@ def build_recommender(
         exploration_rate=exploration_rate,
         temperature=temperature,
         diversity_weight=diversity_weight,
+        repeat_penalty=repeat_penalty,
+        max_showings=max_showings,
     )
     return build_recommender_from_configs(
         catalog,
@@ -182,16 +194,17 @@ def execute_rounds(
         items = tuple(item.product_id for item in slate.items)
         embeddings = catalog.get_embeddings(items)
         bias = user.bias_for(catalog, items)
-        # Score the pool once and index the shown items into it. Separate
-        # matrix products can differ in the last bit, which would break the
-        # shown-never-beats-pool invariant behind regret.
-        pool_ids = slate.candidate_product_ids
-        pool_utilities = user.utilities(
-            catalog.get_embeddings(pool_ids),
-            user.bias_for(catalog, pool_ids),
+        # Regret reference: the best item in the whole catalog for this user at
+        # this round. It does not depend on the policy's candidate pool, so
+        # regret is comparable across policies. Shown items are indexed into the
+        # same vector, so shown utilities never exceed the reference.
+        reference_utilities = user.utilities(
+            catalog.embeddings,
+            user.bias_for(catalog, catalog.product_ids),
         )
-        position = {product_id: index for index, product_id in enumerate(pool_ids)}
-        utilities = pool_utilities[[position[product_id] for product_id in items]]
+        utilities = reference_utilities[
+            [catalog.get_embedding_index(product_id) for product_id in items]
+        ]
         feedback = RankingFeedback(
             recommendation_id=slate.recommendation_id,
             user_id=user.user_id,
@@ -214,7 +227,7 @@ def execute_rounds(
                 recovery_cosine=user.recovery_cosine(prior.preference),
                 interaction_count=state.interaction_count,
                 regret=calculate_regret(
-                    best_pool=float(pool_utilities.max()),
+                    best_pool=float(reference_utilities.max()),
                     best_shown=float(utilities.max()),
                 ),
                 mean_utility=float(utilities.mean()),
