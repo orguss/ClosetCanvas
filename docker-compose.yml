@@ -29,24 +29,29 @@ services:
       timeout: 5s
       start_period: 30s
 
-  # RL apparel recommender + web UI. Opt-in: `docker compose --profile recommender up --build recommender`
-  # so plain `docker compose up` still starts only the size-chart app (both bind host port 8000).
+  # Local pilot: the recommender API and web UI. Opt-in with `make up` (profile "local").
+  # Published on loopback only: there is no login, so the host is the access boundary.
   recommender:
-    profiles: ["recommender"]
+    profiles: ["local"]
     build:
       context: .
       dockerfile: Dockerfile.recommender
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       CC_POLICY: ${CC_POLICY:-btucb}
       CC_PREFERENCE_VARIANT: ${CC_PREFERENCE_VARIANT:-gradient}
+      CC_ARM_MODE: ${CC_ARM_MODE:-learned}
+      CC_CATALOG_DIR: /data/catalog
+      CC_IMAGE_DIR: /data/images
+      CC_SESSION_DIR: /data/local/sessions
+      CC_EVALUATION_DIR: /data/local/evaluation
     volumes:
       # Embeddings are read-only input; the service never writes to the catalog.
       - ./data/embeddings/embeddinggemma2_1k_v1:/data/catalog:ro
       - ./data/images:/data/images:ro
-      # Per-user interaction log (JSON storage) persists across container recreations.
-      - recommender-storage:/data/storage
+      # Anonymized pilot log persists. Session data is deleted on Stop and at startup.
+      - ./data/local/evaluation:/data/local/evaluation
     healthcheck:
       # Duplicated from the Dockerfile HEALTHCHECK so Podman (which ignores image
       # HEALTHCHECK for OCI images) reports health too.
@@ -59,4 +64,3 @@ services:
 volumes:
   paddlex-models:
   hf-cache:
-  recommender-storage:

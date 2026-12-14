@@ -26,13 +26,15 @@ RUN uv sync --locked --no-dev
 
 COPY --from=frontend /frontend/dist ./frontend/dist
 
-# Catalog is mounted read-only at /data/catalog; state lives in the /data/storage volume.
+# Catalog is mounted read-only at /data/catalog. Session data is ephemeral (deleted on
+# Stop and at startup); the evaluation log is a bind mount at /data/local/evaluation.
 RUN useradd --system --uid 10001 --home-dir /app app \
-    && mkdir -p /data/storage \
-    && chown app /data/storage
+    && mkdir -p /data/local/sessions /data/local/evaluation \
+    && chown app /data/local/sessions /data/local/evaluation
 ENV PYTHONUNBUFFERED=1 \
     CC_CATALOG_DIR=/data/catalog \
-    CC_STORAGE_DIR=/data/storage \
+    CC_SESSION_DIR=/data/local/sessions \
+    CC_EVALUATION_DIR=/data/local/evaluation \
     CC_IMAGE_DIR=/data/images \
     CC_UI_DIST_DIR=/app/frontend/dist
 USER app
