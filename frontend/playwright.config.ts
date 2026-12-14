@@ -21,6 +21,7 @@ export default defineConfig({
       command: "uv run --locked fastapi dev app/recommender_main.py --host 127.0.0.1 --port 8000",
       cwd: "..",
       url: "http://127.0.0.1:8000/health",
+      timeout: 120_000,
       reuseExistingServer: !process.env.CI,
       env: {
         CC_SESSION_DIR: `${apiData}/sessions`,
@@ -30,8 +31,9 @@ export default defineConfig({
       },
     },
     {
-      command: "npm run dev -- --strictPort",
+      command: "npm run dev -- --host 127.0.0.1 --strictPort",
       url: "http://127.0.0.1:5173",
+      timeout: 120_000,
       reuseExistingServer: !process.env.CI,
     },
   ],
