@@ -49,8 +49,16 @@ class SlateBuilder:
         self,
         policy: BasePolicy,
         context: PolicyContext,
+        rng: np.random.Generator | None = None,
+        penalties: Mapping[str, float] | None = None,
     ) -> RecommendationSlate:
-        """Build a slate from policy scores and candidate embeddings."""
+        """Build a slate from policy scores and candidate embeddings.
+
+        ``rng`` drives every random choice in this slate; pass a derived generator
+        for reproducible slates. ``penalties`` lowers each candidate's relevance
+        before diversity selection (the soft repeat penalty). The random arm
+        ignores penalties: its slate is a uniform draw from the candidate set.
+        """
         if not isinstance(policy, BasePolicy):
             raise TypeError("policy must implement BasePolicy")
 
@@ -65,8 +73,9 @@ class SlateBuilder:
         scores = policy.score_candidates(context)
         score_by_id = self.validate_scores(scores, candidate_ids)
 
-        relevance = self.normalize_relevance(score_by_id)
+        relevance = self.normalize_relevance(score_by_id, penalties=penalties)
 
+        active_rng = self.rng if rng is None else rng
         selected_ids: list[str] = []
         decisions: list[PolicyDecision] = []
 
@@ -79,7 +88,7 @@ class SlateBuilder:
                 # Uniform baseline: no relevance or diversity ordering. Sequential
                 # uniform sampling without replacement has propensity 1/(N-k) per slot.
                 ordered = sorted(remaining_ids)
-                selected_id = ordered[int(self.rng.integers(len(ordered)))]
+                selected_id = ordered[int(active_rng.integers(len(ordered)))]
                 selection_probability = 1.0 / len(ordered)
             else:
                 adjusted_scores = {
@@ -95,6 +104,7 @@ class SlateBuilder:
                 selected_id, selection_probability = self.select_candidate(
                     adjusted_scores=adjusted_scores,
                     score_by_id=score_by_id,
+                    rng=active_rng,
                 )
 
             selected_score = score_by_id[selected_id]
@@ -177,14 +187,21 @@ class SlateBuilder:
     @staticmethod
     def normalize_relevance(
         score_by_id: Mapping[str, PolicyScore],
+        penalties: Mapping[str, float] | None = None,
     ) -> dict[str, float]:
-        """Normalize optimistic policy scores into the range [0, 1]."""
+        """Normalize optimistic policy scores into the range [0, 1].
+
+        Each penalty is subtracted before normalization, so a penalised product
+        can drop below its unpenalised rank.
+        """
         product_ids = list(score_by_id)
+        penalty_by_id = penalties or {}
 
         values = np.array(
             [
                 score_by_id[product_id].expected_reward
                 + score_by_id[product_id].uncertainty
+                - float(penalty_by_id.get(product_id, 0.0))
                 for product_id in product_ids
             ],
             dtype=np.float64,
@@ -315,6 +332,7 @@ class SlateBuilder:
         self,
         adjusted_scores: Mapping[str, float],
         score_by_id: Mapping[str, PolicyScore],
+        rng: np.random.Generator | None = None,
     ) -> tuple[str, float]:
         """Sample one candidate and return it with its conditional probability.
 
@@ -340,7 +358,8 @@ class SlateBuilder:
                 dtype=np.float64,
             )
 
-        selected_index = int(self.rng.choice(len(product_ids), p=probabilities))
+        active_rng = self.rng if rng is None else rng
+        selected_index = int(active_rng.choice(len(product_ids), p=probabilities))
 
         return (
             product_ids[selected_index],
@@ -351,6 +370,7 @@ class SlateBuilder:
         self,
         adjusted_scores: Mapping[str, float],
         score_by_id: Mapping[str, PolicyScore],
+        rng: np.random.Generator | None = None,
     ) -> tuple[str, float]:
         """Select a candidate and its conditional probability.
 
@@ -361,7 +381,7 @@ class SlateBuilder:
             raise ValueError("no candidates remain for selection")
 
         if self.config.temperature > 0.0:
-            return self.sample_candidate(adjusted_scores, score_by_id)
+            return self.sample_candidate(adjusted_scores, score_by_id, rng=rng)
 
         maximum_score = max(adjusted_scores.values())
 
@@ -387,8 +407,9 @@ class SlateBuilder:
             if total_weight > 0.0:
                 normalized_weights = weights / total_weight
 
+                active_rng = self.rng if rng is None else rng
                 selected_index = int(
-                    self.rng.choice(
+                    active_rng.choice(
                         len(tied_ids),
                         p=normalized_weights,
                     )

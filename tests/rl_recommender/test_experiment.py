@@ -124,7 +124,7 @@ def test_run_profile_persists_department_filtered_slates(
         catalog,
         PROFILES["stable"],
         users=2,
-        rounds=3,
+        rounds=2,
         candidate_pool=6,
         exploration=0.5,
         slate_size=4,
@@ -132,12 +132,12 @@ def test_run_profile_persists_department_filtered_slates(
         storage_root=explicit_store,
     )
 
-    assert explicit_result.interaction_count == 3
+    assert explicit_result.interaction_count == 2
     store = RecommenderStorage(
         StorageConfig(directory=explicit_store / "stable" / "user-000")
     )
     stored_interactions = store.list_interactions(user_id="sim-stable-000")
-    assert len(stored_interactions) == 3
+    assert len(stored_interactions) == 2
     slate = store.load_recommendation_slate(stored_interactions[0].recommendation_id)
     assert slate is not None
     assert len(slate.items) == 4
@@ -376,8 +376,6 @@ def test_simulate_users_cli_prints_summary_without_output_file(
             str(catalog_dir),
             "--policy",
             "random",
-            "--department",
-            "Men",
             "--users",
             "2",
             "--rounds",
@@ -404,7 +402,7 @@ def test_simulate_users_cli_forwards_policy_option(catalog_dir: Path) -> None:
         "--users",
         "2",
         "--rounds",
-        "3",
+        "2",
         "--candidate-pool",
         "6",
         "--seed",

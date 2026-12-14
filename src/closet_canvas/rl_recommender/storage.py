@@ -518,6 +518,10 @@ class RecommenderStorage:
         if data.get("recommendation_id") != recommendation_id:
             raise ValueError("Stored recommendation identifier does not match.")
 
+        return self._interaction_from_data(data)
+
+    def _interaction_from_data(self, data: Mapping[str, Any]) -> Interaction:
+        """Build an Interaction from a validated stored record."""
         displayed_product_ids = data.get("displayed_product_ids")
 
         if not isinstance(displayed_product_ids, list):
@@ -669,13 +673,10 @@ class RecommenderStorage:
             if data is None:
                 continue
 
-            interaction = self.load_interaction(data["recommendation_id"])
-
-            if interaction is None:
+            if user_id is not None and data.get("user_id") != user_id:
                 continue
 
-            if user_id is None or interaction.user_id == user_id:
-                interactions.append(interaction)
+            interactions.append(self._interaction_from_data(data))
 
         interactions.sort(
             key=lambda interaction: (

@@ -77,6 +77,7 @@ def components(user_state, recommendation_slate, interaction):
     catalog = Mock()
 
     catalog.embeddings = np.zeros((2, 3), dtype=np.float32)
+    catalog.product_ids = ("product-1", "product-2")
 
     catalog.get_top_candidates.return_value = (
         "product-1",
@@ -104,10 +105,11 @@ def components(user_state, recommendation_slate, interaction):
     policy.state_dict.return_value = {"schema_version": 1}
 
     slate_builder = Mock()
-    slate_builder.config = SlateConfig()
+    slate_builder.config = SlateConfig(size=2, candidate_pool_size=2)
     slate_builder.build.return_value = recommendation_slate
 
     storage = Mock()
+    storage.list_interactions.return_value = ()
     storage.load_policy_state.return_value = None
     storage.load_preference_state.return_value = user_state
     storage.load_interaction.return_value = interaction
@@ -280,6 +282,7 @@ class TestRecommendation:
         components["storage"].save_interaction.assert_called_once()
 
     def test_passes_department_to_catalog(self, components):
+        components["catalog"].get_metadata.return_value = {"department": "Men"}
         components["recommender"].recommend(
             user_id="user-1",
             department="Men",
@@ -287,8 +290,8 @@ class TestRecommendation:
 
         components["catalog"].get_top_candidates.assert_called_once_with(
             query_embedding=(0.2, 0.4, 0.6),
-            limit=100,
-            product_ids=None,
+            limit=2,
+            product_ids=("product-1", "product-2"),
             department="Men",
             rng=ANY,
         )
@@ -296,13 +299,13 @@ class TestRecommendation:
     def test_passes_product_filter_to_catalog(self, components):
         components["recommender"].recommend(
             user_id="user-1",
-            product_ids=("product-1",),
+            product_ids=("product-1", "product-2"),
         )
 
         components["catalog"].get_top_candidates.assert_called_once_with(
             query_embedding=(0.2, 0.4, 0.6),
-            limit=100,
-            product_ids=("product-1",),
+            limit=2,
+            product_ids=("product-1", "product-2"),
             department=None,
             rng=ANY,
         )
@@ -882,43 +885,62 @@ class TestMapRefitHistory:
         )
 
 
-class TestDisplayShuffle:
-    """Display order is a seeded permutation of the slate, logged on the interaction."""
+class TestServingRules:
+    """Slate order, the hard showing cap, the repeat penalty and the random pool."""
 
     @staticmethod
-    def _recommend(components, display_seed):
+    def _recommend(components, displayed=("product-1", "product-2")):
         slate = components["slate_builder"].build.return_value
         slate = replace(
             slate,
-            items=(
-                RecommendationItem(product_id="product-1", position=0),
-                RecommendationItem(product_id="product-2", position=1),
+            items=tuple(
+                RecommendationItem(product_id=product_id, position=index)
+                for index, product_id in enumerate(displayed)
             ),
             decisions=(),
         )
         components["slate_builder"].build.return_value = slate
-        components["recommender"].recommend(
-            user_id="user-1",
-            display_seed=display_seed,
-        )
+        components["recommender"].recommend(user_id="user-1")
         return components["storage"].save_interaction.call_args.args[0]
 
-    def test_no_seed_keeps_slate_order(self, components):
-        interaction = self._recommend(components, display_seed=None)
+    def test_displays_slate_in_rank_order(self, components):
+        interaction = self._recommend(components)
 
         assert interaction.displayed_product_ids == ("product-1", "product-2")
 
-    def test_same_seed_gives_same_display_order(self, components):
-        first = self._recommend(components, display_seed=3)
-        second = self._recommend(components, display_seed=3)
+    def test_capped_products_are_excluded_from_retrieval(self, components):
+        components["catalog"].product_ids = ("product-1", "product-2", "product-3")
+        components["storage"].list_interactions.return_value = (
+            Mock(displayed_product_ids=("product-1", "product-1")),
+        )
 
-        assert first.displayed_product_ids == second.displayed_product_ids
-        assert set(first.displayed_product_ids) == {"product-1", "product-2"}
+        self._recommend(components)
 
-    def test_some_seed_reorders_the_slate(self, components):
-        orders = {
-            self._recommend(components, display_seed=seed).displayed_product_ids
-            for seed in range(8)
-        }
+        kwargs = components["catalog"].get_top_candidates.call_args.kwargs
+        assert kwargs["product_ids"] == ("product-2", "product-3")
 
-        assert ("product-2", "product-1") in orders
+    def test_repeat_penalty_is_passed_per_shown_product(self, components):
+        components["slate_builder"].config = SlateConfig(
+            size=2,
+            candidate_pool_size=2,
+            repeat_penalty=0.5,
+        )
+        components["storage"].list_interactions.return_value = (
+            Mock(displayed_product_ids=("product-2",)),
+        )
+
+        self._recommend(components)
+
+        penalties = components["slate_builder"].build.call_args.kwargs["penalties"]
+        assert penalties == {"product-1": 0.0, "product-2": 0.5}
+
+    def test_random_arm_pool_ignores_preference(self, components):
+        components["policy"].name = "random"
+
+        self._recommend(components)
+
+        query = components["catalog"].get_top_candidates.call_args.kwargs[
+            "query_embedding"
+        ]
+        assert not np.any(query)
+        assert components["slate_builder"].build.call_args.kwargs["penalties"] is None

@@ -76,6 +76,7 @@ def test_stable_user_improves_preference_recovery(
         policy="linucb",
         candidate_pool=len(catalog),
         seed=7,
+        max_showings=10,
     )
 
     results = run_rounds(recommender, user, rounds=6)
@@ -144,6 +145,7 @@ def test_episodes_keep_the_user_state(catalog: ProductCatalog, tmp_path) -> None
         tmp_path / "episodes",
         candidate_pool=len(catalog),
         seed=11,
+        max_showings=10,
     )
 
     first = run_rounds(recommender, user, rounds=3)
@@ -702,3 +704,34 @@ def test_btucb_runs_rounds_through_the_recommender(
 
     assert [result.interaction_count for result in results] == [1, 2, 3]
     assert all(len(result.shown_product_ids) == 5 for result in results)
+
+
+@pytest.mark.parametrize("policy", ["random", "greedy"])
+def test_regret_uses_the_whole_catalog_reference(
+    catalog: ProductCatalog, tmp_path, policy: str
+) -> None:
+    """Regret = best catalog item - best shown item, whatever the candidate pool."""
+    user = SyntheticUser(
+        user_id="reference-1",
+        anchors=catalog.embeddings[[0]],
+        profile=PROFILES["stable"],
+        seed=3,
+    )
+    utilities = user.utilities(
+        catalog.embeddings,
+        user.bias_for(catalog, catalog.product_ids),
+    )
+    recommender = build_recommender(
+        catalog,
+        tmp_path / policy,
+        policy=policy,
+        candidate_pool=6,
+        seed=3,
+    )
+
+    result = run_rounds(recommender, user, rounds=1)[0]
+
+    shown = [catalog.get_embedding_index(pid) for pid in result.shown_product_ids]
+    expected = float(utilities.max() - utilities[shown].max())
+    assert result.regret == pytest.approx(expected, abs=1e-9)
+    assert result.regret >= 0.0
