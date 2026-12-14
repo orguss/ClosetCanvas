@@ -1,12 +1,14 @@
 """Tests for recommender integration."""
 
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import ANY, Mock
 
 import numpy as np
 import pytest
 
+from closet_canvas.rl_recommender.catalog import ProductCatalog
 from closet_canvas.rl_recommender.config import SlateConfig
 from closet_canvas.rl_recommender.policies.base import BasePolicy, PolicyContext
 from closet_canvas.rl_recommender.recommender import Recommender
@@ -260,12 +262,17 @@ class TestRecommendation:
         self,
         components,
         recommendation_slate,
+        user_state,
     ):
         result = components["recommender"].recommend(
             user_id="user-1",
         )
 
-        assert result == recommendation_slate
+        assert result == replace(
+            recommendation_slate,
+            decision_state=user_state,
+            candidate_product_ids=("product-1", "product-2"),
+        )
 
         components["slate_builder"].build.assert_called_once()
         components["storage"].save_preference_state.assert_called_once()
@@ -608,3 +615,310 @@ class TestSeededColdStart:
         second_rng = components["catalog"].get_top_candidates.call_args.kwargs["rng"]
 
         assert first_rng.integers(0, 10**9) == second_rng.integers(0, 10**9)
+
+
+class TestDecisionTimeContext:
+    """Policy updates must use the state and pool seen when the slate was built."""
+
+    @pytest.fixture(autouse=True)
+    def _pool_embeddings(self, components):
+        components["catalog"].get_embedding.side_effect = {
+            "product-1": np.array([1.0, 0.0, 0.0]),
+            "product-2": np.array([0.0, 1.0, 0.0]),
+            "product-3": np.array([0.0, 0.0, 1.0]),
+        }.get
+
+    @staticmethod
+    def _snapshot_slate(recommendation_slate, timestamp, preference, recommendation_id):
+        return replace(
+            recommendation_slate,
+            recommendation_id=recommendation_id,
+            decision_state=UserPreferenceState(
+                user_id="user-1",
+                preference=preference,
+                interaction_count=0,
+                updated_at=timestamp,
+            ),
+            candidate_product_ids=("product-1", "product-2", "product-3"),
+        )
+
+    def test_policy_update_uses_decision_time_snapshot(
+        self,
+        components,
+        feedback,
+        recommendation_slate,
+        timestamp,
+    ):
+        slate = self._snapshot_slate(
+            recommendation_slate,
+            timestamp,
+            preference=(0.0, 0.0, 0.0),
+            recommendation_id="recommendation-1",
+        )
+        components["storage"].load_recommendation_slate.return_value = slate
+
+        components["recommender"].process_feedback(feedback)
+
+        context = components["policy"].update.call_args.kwargs["context"]
+        assert context.user_state == slate.decision_state
+        assert set(context.candidate_embeddings) == {
+            "product-1",
+            "product-2",
+            "product-3",
+        }
+
+    def test_two_outstanding_slates_use_their_own_snapshots(
+        self,
+        components,
+        recommendation_slate,
+        timestamp,
+    ):
+        first = self._snapshot_slate(
+            recommendation_slate,
+            timestamp,
+            preference=(1.0, 0.0, 0.0),
+            recommendation_id="recommendation-1",
+        )
+        second = self._snapshot_slate(
+            recommendation_slate,
+            timestamp,
+            preference=(0.0, 0.0, 1.0),
+            recommendation_id="recommendation-2",
+        )
+        slates = {
+            "recommendation-1": first,
+            "recommendation-2": second,
+        }
+        components["storage"].load_recommendation_slate.side_effect = slates.get
+
+        second_feedback = RankingFeedback(
+            recommendation_id="recommendation-2",
+            user_id="user-1",
+            ranked_product_ids=("product-2", "product-1"),
+        )
+        components["recommender"].process_feedback(second_feedback)
+
+        context = components["policy"].update.call_args.kwargs["context"]
+        assert context.user_state.preference == (0.0, 0.0, 1.0)
+
+    def test_legacy_slate_falls_back_to_current_state(
+        self,
+        components,
+        feedback,
+        user_state,
+    ):
+        components["recommender"].process_feedback(feedback)
+
+        context = components["policy"].update.call_args.kwargs["context"]
+        assert context.user_state == user_state
+
+
+def _random_catalog(
+    size: int = 40, dimension: int = 8, seed: int = 0
+) -> ProductCatalog:
+    """Return a real catalog of unit-norm random embeddings."""
+    rng = np.random.default_rng(seed)
+    embeddings = rng.normal(size=(size, dimension)).astype(np.float32)
+    embeddings /= np.linalg.norm(embeddings, axis=1, keepdims=True)
+    product_ids = [f"B{index:09d}" for index in range(size)]
+    metadata = [
+        {
+            "parent_asin": product_id,
+            "title": f"Item {index}",
+            "department": "Men" if index % 2 == 0 else "Women",
+            "main_category": "Clothing",
+            "images": None,
+        }
+        for index, product_id in enumerate(product_ids)
+    ]
+    return ProductCatalog(
+        embeddings=embeddings,
+        product_ids=product_ids,
+        metadata_records=metadata,
+    )
+
+
+class TestExplorationSlice:
+    """The candidate pool mixes preference-ranked items with a seeded random slice."""
+
+    @staticmethod
+    def _recommender(catalog, rate, pool_size=10, seed=0):
+        storage = Mock()
+        storage.load_policy_state.return_value = None
+        slate_builder = Mock()
+        slate_builder.config = SlateConfig(
+            candidate_pool_size=pool_size,
+            exploration_rate=rate,
+        )
+        return Recommender(
+            catalog=catalog,
+            preference_estimator=Mock(),
+            feedback_processor=Mock(),
+            policy=Mock(spec=BasePolicy),
+            slate_builder=slate_builder,
+            storage=storage,
+            seed=seed,
+        )
+
+    def test_zero_rate_matches_preference_ranking(self):
+        catalog = _random_catalog()
+        preference = catalog.embeddings[3]
+        recommender = self._recommender(catalog, rate=0.0)
+
+        pool = recommender.build_candidate_pool(query_embedding=preference)
+
+        assert pool == catalog.get_top_candidates(
+            query_embedding=preference,
+            limit=10,
+            rng=np.random.default_rng(0),
+        )
+
+    def test_slice_adds_random_items_outside_preference_head(self):
+        catalog = _random_catalog()
+        preference = catalog.embeddings[3]
+        head = catalog.get_top_candidates(query_embedding=preference, limit=10)
+        recommender = self._recommender(catalog, rate=0.3)
+
+        pool = recommender.build_candidate_pool(query_embedding=preference)
+
+        assert len(pool) == 10
+        assert len(set(pool)) == 10
+        assert pool[:7] == head[:7]
+        assert set(pool[7:]).isdisjoint(head[:7])
+
+    def test_pool_is_reproducible_under_seed(self):
+        catalog = _random_catalog()
+        preference = catalog.embeddings[3]
+
+        first = self._recommender(catalog, rate=0.5, seed=7)
+        second = self._recommender(catalog, rate=0.5, seed=7)
+
+        assert first.build_candidate_pool(preference) == second.build_candidate_pool(
+            preference
+        )
+
+    def test_exploration_raises_pool_coverage(self):
+        catalog = _random_catalog(size=60)
+        # Learned preferences concentrate near a taste region, so queries cluster.
+        noise = np.random.default_rng(3).normal(scale=0.05, size=(30, 8))
+        queries = catalog.embeddings[3] + noise
+
+        def coverage(rate):
+            recommender = self._recommender(catalog, rate=rate, seed=1)
+            seen: set[str] = set()
+            for query in queries:
+                seen.update(recommender.build_candidate_pool(query_embedding=query))
+            return len(seen)
+
+        assert coverage(0.5) > coverage(0.0)
+
+    def test_department_filter_applies_to_random_slice(self):
+        catalog = _random_catalog()
+        recommender = self._recommender(catalog, rate=0.5)
+
+        pool = recommender.build_candidate_pool(
+            query_embedding=catalog.embeddings[3],
+            department="Women",
+        )
+
+        assert pool
+        assert all(
+            catalog.get_metadata(product_id)["department"] == "Women"
+            for product_id in pool
+        )
+
+
+class TestMapRefitHistory:
+    """map_refit receives every stored feedback of the user, not the current one."""
+
+    def test_passes_stored_history_to_estimator(self, components, interaction):
+        from closet_canvas.rl_recommender.config import PreferenceConfig
+
+        older = Interaction(
+            recommendation_id="recommendation-0",
+            user_id="user-1",
+            displayed_product_ids=("product-1", "product-2"),
+            policy_name="linucb",
+            policy_version="1.0",
+        )
+        older_feedback = RankingFeedback(
+            recommendation_id="recommendation-0",
+            user_id="user-1",
+            ranked_product_ids=("product-2", "product-1"),
+        )
+        components["preference_estimator"].config = PreferenceConfig(
+            variant="map_refit"
+        )
+        storage = components["storage"]
+        storage.list_interactions.return_value = (older, interaction)
+        storage.load_feedback.side_effect = lambda rid: (
+            older_feedback if rid == "recommendation-0" else None
+        )
+
+        components["recommender"].process_feedback(
+            RankingFeedback(
+                recommendation_id="recommendation-1",
+                user_id="user-1",
+                ranked_product_ids=("product-2", "product-1"),
+            )
+        )
+
+        storage.list_interactions.assert_called_once_with(user_id="user-1")
+        history = components["preference_estimator"].update.call_args.kwargs["history"]
+        assert len(history) == 1
+
+    def test_gradient_variant_does_not_read_history(self, components):
+        components["recommender"].process_feedback(
+            RankingFeedback(
+                recommendation_id="recommendation-1",
+                user_id="user-1",
+                ranked_product_ids=("product-2", "product-1"),
+            )
+        )
+
+        components["storage"].list_interactions.assert_not_called()
+        assert (
+            components["preference_estimator"].update.call_args.kwargs["history"] == ()
+        )
+
+
+class TestDisplayShuffle:
+    """Display order is a seeded permutation of the slate, logged on the interaction."""
+
+    @staticmethod
+    def _recommend(components, display_seed):
+        slate = components["slate_builder"].build.return_value
+        slate = replace(
+            slate,
+            items=(
+                RecommendationItem(product_id="product-1", position=0),
+                RecommendationItem(product_id="product-2", position=1),
+            ),
+            decisions=(),
+        )
+        components["slate_builder"].build.return_value = slate
+        components["recommender"].recommend(
+            user_id="user-1",
+            display_seed=display_seed,
+        )
+        return components["storage"].save_interaction.call_args.args[0]
+
+    def test_no_seed_keeps_slate_order(self, components):
+        interaction = self._recommend(components, display_seed=None)
+
+        assert interaction.displayed_product_ids == ("product-1", "product-2")
+
+    def test_same_seed_gives_same_display_order(self, components):
+        first = self._recommend(components, display_seed=3)
+        second = self._recommend(components, display_seed=3)
+
+        assert first.displayed_product_ids == second.displayed_product_ids
+        assert set(first.displayed_product_ids) == {"product-1", "product-2"}
+
+    def test_some_seed_reorders_the_slate(self, components):
+        orders = {
+            self._recommend(components, display_seed=seed).displayed_product_ids
+            for seed in range(8)
+        }
+
+        assert ("product-2", "product-1") in orders
