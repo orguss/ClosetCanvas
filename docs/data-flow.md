@@ -74,8 +74,8 @@ flowchart TD
         PRODUCTS --> TEXT["Prepare Text<br/>title + features_text"]
         PRODUCTS --> IMAGES["Prepare Product Images"]
 
-        TEXT --> TEXTENC["SigLIP2 Text Encoder"]
-        IMAGES --> IMAGEENC["SigLIP2 Image Encoder"]
+        TEXT --> TEXTENC["Text fusion (deferred, ADR 0001)"]
+        IMAGES --> IMAGEENC["EmbeddingGemma-2 Image Encoder"]
 
         TEXTENC --> TEXTVEC["Text Embeddings"]
         IMAGEENC --> IMAGEVEC["Image Embeddings"]
@@ -310,7 +310,7 @@ One row per review or interaction, containing:
 
 ## Stage 5: Embedding Generation
 
-Generate separate text and image representations for each processed product using SigLIP2.
+Generate one image embedding per processed product using EmbeddingGemma-2 (768-d, Matryoshka 256-d truncation). Text fusion is deferred; see `docs/adr/0001-embedding-choice.md`.
 
 - Encode `title` and `features_text` to generate text embeddings.
 - Encode available product images to generate image embeddings.

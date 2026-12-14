@@ -51,7 +51,7 @@ e_i \in \mathbb{R}^{d}
 
 represent its embedding, where \(d\) is the embedding dimension.
 
-Closet Canvas represents product images using fixed pretrained visual or multimodal embeddings (for example, EmbeddingGemma-2 or SigLIP2); `ProductCatalog` is model-agnostic and accepts any finite float32 embedding matrix. These embeddings provide a shared feature space for comparing products and estimating user preferences.
+Closet Canvas represents product images using fixed pretrained visual or multimodal embeddings (currently EmbeddingGemma-2, image-only; see `docs/adr/0001-embedding-choice.md`); `ProductCatalog` is model-agnostic and accepts any finite float32 embedding matrix. These embeddings provide a shared feature space for comparing products and estimating user preferences.
 
 The catalog also maintains product metadata, which supports filtering and candidate retrieval.
 
