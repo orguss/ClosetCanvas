@@ -29,6 +29,8 @@ scripts/
   source_data/           # raw data conversion and inventory scripts
   raw_data/              # raw metadata and review filtering/inspection scripts
   processed_data/        # processed metadata and review creation scripts
+  dataset_converter.py   # one-off utility: JSONL -> CSV/JSON
+  extract_size_chart_images.py
 tests/
   test_size_extractor.py
   test_size_standardizer.py
@@ -63,6 +65,55 @@ For each dataset item, in batches:
 ```bash
 uv sync
 ```
+
+## Extract size-chart images
+
+`scripts/extract_size_chart_images.py` finds the size-chart image(s) of each item with
+PaddleOCR only: every image is OCR'd, and one whose text looks like a clothing
+measurement table (several measurement words, many numbers, no shoe/jewelry/watch
+words) is saved as `<out>/size_charts/<parent_asin>_<position>.jpg`.
+
+```bash
+uv run python -m scripts.extract_size_chart_images --out data/size_charts --start 0 --limit 500
+```
+
+### Choosing the strictness
+
+An image counts as a chart when its OCR text has at least `--min-sizes` distinct size
+labels (S, M, L, XL, ...), `--min-measures` measurement words (bust, waist, cm, ...) and
+`--min-numbers` numbers, and doesn't mention shoes, feet, rings, watches or similar
+(unless `--include-non-clothing`). Pick a preset, then override any single threshold:
+
+| Preset | sizes | measures | numbers | Effect |
+|---|---|---|---|---|
+| `loose` (default) | 0 | 3 | 12 | More images; also keeps numeric and age-based tables, with more borderline ones |
+| `strict` | 3 | 3 | 12 | Fewer, cleaner images; misses tables without S/M/L labels |
+
+```bash
+# stricter than the preset: require 5 size labels and 20 numbers
+uv run python -m scripts.extract_size_chart_images --preset strict --min-sizes 5 --min-numbers 20
+```
+
+Raising a number makes it stricter (fewer images, fewer false positives); lowering it is
+looser. These presets are heuristics; they haven't been validated against human labels,
+so spot-check the first batch.
+
+**Changing your mind later.** Every image's OCR text and counts (`sizes`, `measures`,
+`numbers`) are stored in `results.csv`, so you can re-apply a different strictness
+without re-running OCR. Pass the new settings with `--reclassify`:
+
+```bash
+uv run python -m scripts.extract_size_chart_images --preset strict --reclassify
+```
+
+Images that no longer pass are moved to `<out>/rejected/`, and newly accepted ones are
+downloaded into `size_charts/`. Use the same strictness flags on later runs against the
+same `--out`, or `size_charts/` will mix rules.
+
+`results.csv` records every processed image with its OCR text (the run resumes from it),
+and `charts.csv` lists only the charts. Paddle can segfault on some images; the script
+skips a crashing image on the next run, so wrap long runs in a retry loop. A previous
+classifier-based approach is archived in `archive/size_chart_model/`.
 
 Copy `.env.example` to `.env` and fill in `HF_TOKEN` (required — see "Configuration reference" below for what each variable does):
 Install the git hooks once so ruff runs on every commit:

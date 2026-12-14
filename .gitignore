@@ -7,8 +7,15 @@
 __pycache__/
 results/
 data/
+# Model weights and generated outputs
+models/
+archive/**/models/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
 Closet Canvas.one
 OLD/
 raw/images/
-models/
 scripts/raw_data/work/
