@@ -1,0 +1,7 @@
+# Smoke run: checks the pipeline end to end. Not a result.
+personas: [stable, narrow]
+policies: [random, greedy, linucb]
+users_per_persona: 3
+seeds: [1]
+rounds: 5
+bootstrap_resamples: 500
