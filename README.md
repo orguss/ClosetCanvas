@@ -23,8 +23,17 @@ app/
 src/
   closet_canvas/
     rl_recommender/      # catalog, preference estimation, feedback, policies, slate, storage, eval
+    sim/                 # synthetic users, harness, benchmark runner, statistics, off-policy checks
+  recommender_main.py    # FastAPI entrypoint for the recommender (serves the built UI)
+  recommender_settings.py # CC_-prefixed settings (catalog, storage, policy)
+  recommender_schemas.py  # request/response models
+  api/                   # recommender_routes.py, sim_routes.py
+  services/              # recommender_service.py, sim_runs.py
+frontend/               # Vite + React UI: Play (rank slates) and Simulator pages
 docs/
   rl_recommender_design.md
+  adr/                  # architecture decision records
+  benchmark-protocol.md # pre-registered benchmark hypotheses and design
 scripts/
   source_data/           # raw data conversion and inventory scripts
   raw_data/              # raw metadata and review filtering/inspection scripts
@@ -176,6 +185,28 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 | `DATASET_FILENAME` | `cc_sample_data.json` | Dataset file within the repo |
 | `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.jsonl` | Default output path (CLI only) |
 | `SIZE_PARSER_MODEL` | `ollama/qwen2.5:7b` | litellm model string used for size-chart standardization |
+
+## Recommender quickstart
+
+Uses the 1,000-item catalog in `data/embeddings/embeddinggemma2_1k_v1/` (not committed; see ADR 0001).
+
+**Development (API on :8000 and UI on :5173):**
+
+```bash
+make dev        # open http://localhost:5173; API docs at http://localhost:8000/docs
+```
+
+**Production-style (one container serves the API and the built UI):**
+
+```bash
+make up         # docker compose --profile recommender up --build recommender
+# open http://localhost:8000
+```
+
+The catalog is mounted read-only; interaction storage persists in the `recommender-storage` volume.
+The size-chart app runs with plain `docker compose up` (same `docker-compose.yml`, separate service).
+
+**Scope:** the simulator validates the learning loop against synthetic users, not real taste. Human validation is a later pilot.
 
 ## Testing
 
