@@ -1,12 +1,16 @@
 """Tests for recommender storage."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import numpy as np
 import pytest
 
 from closet_canvas.rl_recommender.config import StorageConfig
-from closet_canvas.rl_recommender.storage import RecommenderStorage
+from closet_canvas.rl_recommender.storage import (
+    RECOMMENDATIONS_RECORD_TYPE,
+    RecommenderStorage,
+)
 from closet_canvas.rl_recommender.types import (
     Interaction,
     PolicyDecision,
@@ -242,6 +246,58 @@ class TestRecommendationStorage:
         loaded = storage.load_recommendation_slate("recommendation-1")
 
         assert loaded.decisions == recommendation_slate.decisions
+
+    def test_round_trips_decision_time_snapshot(
+        self,
+        storage,
+        recommendation_slate,
+        timestamp,
+    ):
+        snapshot = UserPreferenceState(
+            user_id="user-1",
+            preference=(0.1, -0.2, 0.3),
+            interaction_count=4,
+            updated_at=timestamp,
+        )
+        slate = replace(
+            recommendation_slate,
+            decision_state=snapshot,
+            candidate_product_ids=("product-1", "product-2", "product-3"),
+        )
+
+        storage.save_recommendation_slate(slate)
+
+        loaded = storage.load_recommendation_slate("recommendation-1")
+
+        assert loaded == slate
+        assert loaded.decision_state == snapshot
+        assert loaded.candidate_product_ids == (
+            "product-1",
+            "product-2",
+            "product-3",
+        )
+
+    def test_loads_legacy_slate_without_decision_snapshot(
+        self,
+        storage,
+        timestamp,
+    ):
+        legacy_data = {
+            "recommendation_id": "legacy-1",
+            "user_id": "user-1",
+            "items": [{"product_id": "product-1", "position": 0}],
+            "policy_name": "linucb",
+            "policy_version": "1.0",
+            "decisions": [],
+            "created_at": timestamp.isoformat(),
+        }
+        path = storage.record_path(RECOMMENDATIONS_RECORD_TYPE, "legacy-1")
+        storage.write_record(path, "recommendation_slate", legacy_data)
+
+        loaded = storage.load_recommendation_slate("legacy-1")
+
+        assert loaded.decision_state is None
+        assert loaded.candidate_product_ids == ()
 
     def test_missing_recommendation_returns_none(self, storage):
         assert storage.load_recommendation_slate("missing-recommendation") is None
@@ -754,3 +810,49 @@ class TestRecordValidation:
             ),
         ):
             pass
+
+
+class TestPendingInteractions:
+    """Pending interactions are those shown to a user but not yet ranked."""
+
+    @staticmethod
+    def _interaction(recommendation_id, user_id, timestamp):
+        return Interaction(
+            recommendation_id=recommendation_id,
+            user_id=user_id,
+            displayed_product_ids=("product-1",),
+            policy_name="linucb",
+            policy_version="1.0",
+            displayed_at=timestamp,
+        )
+
+    def test_lists_only_interactions_without_feedback(
+        self,
+        storage,
+        interaction,
+        timestamp,
+        ranking_feedback,
+    ):
+        pending = self._interaction("recommendation-2", "user-1", timestamp)
+        storage.save_interaction(interaction)
+        storage.save_interaction(pending)
+        storage.save_feedback(ranking_feedback)
+
+        loaded = storage.list_pending_interactions()
+
+        assert [item.recommendation_id for item in loaded] == ["recommendation-2"]
+
+    def test_filters_pending_interactions_by_user(self, storage, timestamp):
+        storage.save_interaction(
+            self._interaction("recommendation-1", "user-1", timestamp)
+        )
+        storage.save_interaction(
+            self._interaction("recommendation-2", "user-2", timestamp)
+        )
+
+        loaded = storage.list_pending_interactions(user_id="user-2")
+
+        assert [item.user_id for item in loaded] == ["user-2"]
+
+    def test_returns_empty_tuple_when_nothing_is_pending(self, storage):
+        assert storage.list_pending_interactions() == ()
