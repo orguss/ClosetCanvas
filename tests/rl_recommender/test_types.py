@@ -171,3 +171,42 @@ def test_timestamp_must_be_timezone_aware() -> None:
             user_id="user-1",
             updated_at=datetime(2026, 1, 1),
         )
+
+
+def test_slate_rejects_items_outside_candidate_pool() -> None:
+    with pytest.raises(ValueError, match="candidate_product_ids"):
+        RecommendationSlate(
+            recommendation_id="rec-1",
+            user_id="user-1",
+            items=(RecommendationItem(product_id="A", position=0),),
+            policy_name="greedy",
+            policy_version="1",
+            candidate_product_ids=("B", "C"),
+        )
+
+
+def test_slate_rejects_decision_state_for_another_user() -> None:
+    with pytest.raises(ValueError, match="user_id"):
+        RecommendationSlate(
+            recommendation_id="rec-1",
+            user_id="user-1",
+            items=(RecommendationItem(product_id="A", position=0),),
+            policy_name="greedy",
+            policy_version="1",
+            decision_state=UserPreferenceState(
+                user_id="user-2",
+                preference=(0.1, 0.2),
+            ),
+        )
+
+
+def test_slate_validates_propensity_range() -> None:
+    with pytest.raises(ValueError, match="propensity"):
+        RecommendationSlate(
+            recommendation_id="rec-1",
+            user_id="user-1",
+            items=(RecommendationItem(product_id="A", position=0),),
+            policy_name="greedy",
+            policy_version="1",
+            propensity=1.5,
+        )
