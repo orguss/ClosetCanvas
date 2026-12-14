@@ -44,6 +44,44 @@ it and creates a GitHub Release whose notes are that version's section below.
 - Tests covering the dataset/OCR helpers, size standardization, the job/pipeline batching
   logic, and the jobs API.
 
+- RL apparel recommender (`src/closet_canvas/rl_recommender/`): ranks slates of 5 products from
+  pairwise feedback. Bradley-Terry preference estimator (gradient, SGD with step decay, and MAP
+  refit variants), Greedy, LinUCB and Random policies, Plackett-Luce slate sampling with exact
+  propensities, an exploration slice of the candidate pool, and seeded display shuffling.
+- Recommender API (`app/recommender_main.py`): user, slate, ranking, history, progress and catalog
+  map endpoints under `/api/v1`, plus simulator runs with SSE progress events. Settings use the
+  `CC_` prefix and do not require `HF_TOKEN`.
+- React UI (`frontend/`): a Play page to rank slates with drag or up/down controls and a learning
+  curve, and a Simulator page with CI-banded curves.
+- Synthetic-user simulator and paired benchmark (`sim/`): regret, pairwise accuracy and coverage
+  metrics; paired bootstrap confidence intervals; Holm correction; pre-registered protocol in
+  `docs/benchmark-protocol.md`.
+- Off-policy evaluation (IPS, SNIPS, doubly robust) with simulator validation.
+- `Dockerfile.recommender` (multi-stage: UI build, then API serving the UI on one port) and
+  `docker-compose.yml` `recommender` service (profile `recommender`; read-only catalog mount, storage volume).
+- `GET /health` on the recommender API.
+- Frontend CI job (typecheck, build, Vitest, Playwright) and ADRs 0001-0004.
+
+- Simulator results: paired final-regret comparisons per persona with bootstrap CIs and Holm
+  correction, Kendall tau and recovery-cosine curves, per-persona small multiples, and a
+  live "watch one user" table.
+- `GET /api/v1/users/{id}/top-picks`: top items by the current preference and by the preference
+  after one update, backing the Play page's "Your top picks now" strip.
+- `Makefile` targets: `make dev`, `make test`, `make up`.
+- Build-only CI job for `Dockerfile.recommender`.
+
+### Fixed
+
+- Random baseline now samples slates uniformly without replacement, with exact per-slot
+  propensities; it previously picked diversity-ordered items deterministically.
+- Recommender RNG is seeded from the run seed, so simulated runs reproduce.
+- Learning metrics (pairwise accuracy, recovery cosine) are computed from the decision-time state,
+  so they are held out from the round's feedback. Round numbers are 1-based.
+- Simulator runs require at least 2 users per persona, so intervals are defined.
+- Unknown simulator run IDs return 404 on the events stream (previously a broken stream).
+- Unknown or malformed user and slate IDs return 404; unknown departments return 422.
+- Benchmark runner pins BLAS to one thread per process to avoid oversubscription.
+
 ## [0.1.0] - 2026-09-08
 
 ### Added
