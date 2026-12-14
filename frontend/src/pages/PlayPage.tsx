@@ -1,130 +1,124 @@
-import { useCallback, useEffect, useState } from "react";
-import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
-import { SeriesChart } from "../components/SeriesChart";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SortableSlate } from "../components/SortableSlate";
-import { ApiError, api, type CatalogItem, type CatalogPoint, type Progress, type Slate, type TopPicks, type UserSummary } from "../lib/api";
+import { SurveyForm } from "../components/SurveyForm";
+import { ApiError, api, type Slate, type SlateItem } from "../lib/api";
 import { moveItem } from "../lib/reorder";
 
-const USER_KEY = "cc.user_id";
-const COLOR_TAU = "#257de0";
-const COLOR_ACC = "#f47230";
-const COLOR_AVG = "#00b894";
-const TOP_PICK_COUNT = 5;
-const MOVING_WINDOW = 3;
+const SESSION_KEY = "cc.session_id";
+const DEFAULT_ROUND_CAP = 30;
 
-function movingAverage(values: number[], window: number): number[] {
-  return values.map((_, index) => {
-    const slice = values.slice(Math.max(0, index - window + 1), index + 1);
-    return slice.reduce((sum, value) => sum + value, 0) / slice.length;
-  });
-}
+type Phase = "loading" | "playing" | "survey" | "ended";
 
+/** Rank five items, then confirm. The session ends on Stop or when the server stops. */
 export function PlayPage() {
-  const [userId, setUserId] = useState<string | null>(() => localStorage.getItem(USER_KEY));
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [sessionId, setSessionId] = useState<string | null>(() => sessionStorage.getItem(SESSION_KEY));
   const [slate, setSlate] = useState<Slate | null>(null);
   const [order, setOrder] = useState<string[]>([]);
-  const [progress, setProgress] = useState<Progress | null>(null);
-  const [catalog, setCatalog] = useState<CatalogPoint[]>([]);
+  const [roundCap, setRoundCap] = useState(DEFAULT_ROUND_CAP);
+  const [settled, setSettled] = useState(false);
+  const [bannerOpen, setBannerOpen] = useState(false);
+  const [picks, setPicks] = useState<SlateItem[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [picks, setPicks] = useState<TopPicks | null>(null);
-  const [summary, setSummary] = useState<UserSummary | null>(null);
+  const started = useRef(false);
 
-  // Secondary panels: a failure hides them but never blocks the slate.
-  const loadPicks = useCallback(async (id: string) => {
-    try {
-      setPicks(await api.topPicks(id));
-    } catch {
-      setPicks(null);
-    }
-  }, []);
-
-  const loadSummary = useCallback(async (id: string) => {
-    if (!import.meta.env.DEV) return;
-    try {
-      setSummary(await api.user(id));
-    } catch {
-      setSummary(null);
-    }
-  }, []);
-
-  const loadSlate = useCallback(async (id: string) => {
-    const next = await api.createSlate(id);
+  const acceptSlate = useCallback((next: Slate) => {
     setSlate(next);
     setOrder(next.items.map((item) => item.product_id));
   }, []);
 
-  const loadProgress = useCallback(async (id: string) => {
-    setProgress(await api.progress(id));
-  }, []);
-
-  const start = useCallback(
-    async (id: string) => {
+  /** The server forgot this session (restart or Stop elsewhere): start clean and say so. */
+  const startNewSession = useCallback(
+    async (reason: string | null) => {
       setBusy(true);
       setError(null);
+      setSettled(false);
+      setBannerOpen(false);
       try {
-        await loadSlate(id);
-        await loadProgress(id);
-        await loadPicks(id);
-        await loadSummary(id);
+        const created = await api.createSession();
+        sessionStorage.setItem(SESSION_KEY, created.session_id);
+        setSessionId(created.session_id);
+        acceptSlate(await api.createSlate(created.session_id));
+        setNotice(reason);
+        setPhase("playing");
       } catch (cause) {
-        if (cause instanceof ApiError && cause.status === 404) {
-          // Stored user no longer exists on the server (e.g. storage was reset): start over.
-          localStorage.removeItem(USER_KEY);
-          setUserId(null);
-          return;
-        }
-        setError(cause instanceof Error ? cause.message : "could not load a slate");
+        setError(cause instanceof Error ? cause.message : "could not start a session");
       } finally {
         setBusy(false);
       }
     },
-    [loadSlate, loadProgress, loadPicks, loadSummary],
+    [acceptSlate],
   );
 
-  useEffect(() => {
-    api.catalogMap().then((response) => setCatalog(response.items)).catch(() => setCatalog([]));
-  }, []);
+  const lost = useCallback(async () => {
+    sessionStorage.removeItem(SESSION_KEY);
+    setSessionId(null);
+    await startNewSession("Your previous session ended because the local server restarted. Starting a new one.");
+  }, [startNewSession]);
 
+  // Resume the stored session on load; start one if none exists or the server forgot it.
   useEffect(() => {
-    if (userId) {
-      void start(userId);
-    } else {
-      setBusy(true);
-      api
-        .createUser()
-        .then(({ user_id }) => {
-          localStorage.setItem(USER_KEY, user_id);
-          setUserId(user_id);
-        })
-        .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "error"))
-        .finally(() => setBusy(false));
+    if (started.current) return;
+    started.current = true;
+    api
+      .config()
+      .then((config) => setRoundCap(config.round_cap))
+      .catch(() => setRoundCap(DEFAULT_ROUND_CAP));
+
+    const stored = sessionStorage.getItem(SESSION_KEY);
+    if (!stored) {
+      void startNewSession(null);
+      return;
     }
-    // Start only when the stored user changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+    setBusy(true);
+    api
+      .session(stored)
+      .then(async (status) => {
+        if (status.state === "stopped") {
+          sessionStorage.removeItem(SESSION_KEY);
+          await startNewSession(null);
+          return;
+        }
+        setSettled(status.state === "settled");
+        acceptSlate(status.pending_slate ?? (await api.createSlate(stored)));
+        setPhase("playing");
+      })
+      .catch(async (cause: unknown) => {
+        if (cause instanceof ApiError && cause.status === 404) {
+          await lost();
+          return;
+        }
+        setError(cause instanceof Error ? cause.message : "could not resume the session");
+      })
+      .finally(() => setBusy(false));
+  }, [acceptSlate, lost, startNewSession]);
 
   async function confirm() {
-    if (!slate || !userId) return;
+    if (!slate || !sessionId) return;
     setBusy(true);
     setError(null);
     try {
-      const response = await api.submitRanking(slate.recommendation_id, {
-        user_id: userId,
-        ranked_product_ids: order,
-        next_slate: true,
-      });
-      if (response.next_slate) {
-        setSlate(response.next_slate);
-        setOrder(response.next_slate.items.map((item) => item.product_id));
+      const result = await api.submitRanking(sessionId, slate.recommendation_id, order);
+      if (result.state === "stopped") {
+        setPicks((await api.picks(sessionId)).items);
+        setPhase("survey");
+        return;
       }
-      await loadProgress(userId);
-      await loadPicks(userId);
-      await loadSummary(userId);
+      setSettled(result.state === "settled");
+      if (result.state === "settled") {
+        setPicks((await api.picks(sessionId)).items);
+        setBannerOpen(true);
+      }
+      acceptSlate(await api.createSlate(sessionId));
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409) {
-        setError("This slate was already submitted. Loading the next one.");
-        await loadSlate(userId);
+      if (cause instanceof ApiError && cause.status === 404) {
+        await lost();
+      } else if (cause instanceof ApiError && cause.status === 409) {
+        setError("That slate changed. Loading the current one.");
+        const status = await api.session(sessionId);
+        if (status.pending_slate) acceptSlate(status.pending_slate);
       } else {
         setError(cause instanceof Error ? cause.message : "submit failed");
       }
@@ -133,40 +127,128 @@ export function PlayPage() {
     }
   }
 
-  function reset() {
-    localStorage.removeItem(USER_KEY);
-    setSlate(null);
-    setProgress(null);
-    setUserId(null);
+  async function stop() {
+    if (!sessionId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setPicks((await api.picks(sessionId)).items);
+      setPhase("survey");
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 404) {
+        await lost();
+      } else {
+        setError(cause instanceof Error ? cause.message : "could not load picks");
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const shownIds = new Set(order);
-  const topIds = new Set(picks?.current.map((item) => item.product_id) ?? []);
-  const rounds = progress?.rounds ?? [];
-  const tauAverage = movingAverage(rounds.map((entry) => entry.kendall_tau), MOVING_WINDOW);
-  const chartData = rounds.map((entry, index) => ({
-    round: entry.round,
-    "Kendall tau": entry.kendall_tau,
-    "Pairwise accuracy": entry.pairwise_accuracy,
-    "Tau, 3-round average": tauAverage[index],
-  }));
+  async function finish(score: number | null) {
+    if (!sessionId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.stop(sessionId, score);
+      sessionStorage.removeItem(SESSION_KEY);
+      setSessionId(null);
+      setSlate(null);
+      setPhase("ended");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "could not end the session");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (phase === "loading") {
+    return (
+      <section className="page">
+        <h1>Play</h1>
+        {error ? (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        ) : (
+          <p role="status">Loading…</p>
+        )}
+      </section>
+    );
+  }
+
+  if (phase === "ended") {
+    return (
+      <section className="page">
+        <h1>Session ended</h1>
+        <p>Your rankings were deleted. Only the anonymized evaluation log remains.</p>
+        <button type="button" onClick={() => void startNewSession(null)} disabled={busy}>
+          Start a new session
+        </button>
+      </section>
+    );
+  }
+
+  if (phase === "survey") {
+    return (
+      <section className="page">
+        <h1>Your picks</h1>
+        <ol className="picks" aria-label="your picks, most to least preferred">
+          {picks.map((item) => (
+            <li key={item.product_id}>{item.title ?? item.product_id}</li>
+          ))}
+        </ol>
+        {picks.length === 0 ? <p>You have not ranked a slate yet.</p> : null}
+        <SurveyForm busy={busy} onSubmit={(score) => void finish(score)} />
+        {error ? (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        ) : null}
+      </section>
+    );
+  }
 
   return (
     <section className="page">
       <header className="page-header">
         <h1>Play</h1>
         <p className="round-counter" aria-live="polite">
-          {slate ? `Round ${slate.round}` : busy ? "Loading…" : "—"}
+          {slate ? `Round ${slate.round} of ${roundCap}` : "—"}
         </p>
-        <button type="button" onClick={reset} className="secondary">
-          New user
+        <button type="button" className="secondary" onClick={() => void stop()} disabled={busy}>
+          Stop
         </button>
       </header>
 
-      <p className="lead">
-        Order the five items from most to least preferred, then confirm. Early rounds are noisy: five items
-        per round give little evidence. Rising lines below mean the model is learning your taste.
+      <p className="notice">
+        Your rankings are kept only for this session. Stop deletes them, and so does stopping the local server.
       </p>
+
+      {notice ? <p className="notice">{notice}</p> : null}
+
+      {settled && bannerOpen ? (
+        <div className="banner" role="status">
+          <p>
+            Two slates in a row kept the same order, so the model has your preferences. Your current picks:
+          </p>
+          <ol>
+            {picks.map((item) => (
+              <li key={item.product_id}>{item.title ?? item.product_id}</li>
+            ))}
+          </ol>
+          <div className="actions">
+            <button type="button" className="secondary" onClick={() => setBannerOpen(false)}>
+              Keep ranking
+            </button>
+            <button type="button" onClick={() => void stop()} disabled={busy}>
+              Stop
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <p className="lead">Order the five items from most to least preferred, then confirm.</p>
 
       {error ? (
         <p role="alert" className="error">
@@ -182,99 +264,12 @@ export function PlayPage() {
             onMove={(from, to) => setOrder((current) => moveItem(current, from, to))}
           />
           <div className="actions">
-            <button type="button" onClick={confirm} disabled={busy}>
+            <button type="button" onClick={() => void confirm()} disabled={busy}>
               Confirm ranking
             </button>
           </div>
         </>
       ) : null}
-
-      <h2>Learning curve</h2>
-      {rounds.length === 0 ? (
-        <p>Confirm a ranking to see the first point. The dashed line is a random ranker.</p>
-      ) : (
-        <SeriesChart
-          data={chartData}
-          xKey="round"
-          series={[
-            { key: "Kendall tau", label: "Kendall tau", color: COLOR_TAU },
-            { key: "Pairwise accuracy", label: "Pairwise accuracy", color: COLOR_ACC },
-            { key: "Tau, 3-round average", label: "Tau, 3-round average", color: COLOR_AVG },
-          ]}
-          yDomain={[-1, 1]}
-          referenceY={{ value: 0, label: "random (tau 0)" }}
-          ariaLabel="Learning curve: Kendall tau and pairwise accuracy per round, with random baseline"
-        />
-      )}
-      <p className="note">
-        Prequential: each round is scored before the model learns from that round's ranking, so it is held out.
-        Random baseline: tau 0, pairwise accuracy 50%.
-      </p>
-
-      {picks ? (
-        <section aria-labelledby="top-picks-heading" className="top-picks">
-          <h2 id="top-picks-heading">Your top picks now</h2>
-          <TopPicksRow items={picks.current} />
-          {picks.earlier ? (
-            <>
-              <p className="note">Your top picks after one ranking, for comparison:</p>
-              <TopPicksRow items={picks.earlier} />
-            </>
-          ) : (
-            <p className="note">Rank one slate to see how your picks change.</p>
-          )}
-        </section>
-      ) : null}
-
-      <h2>Taste map</h2>
-      <p className="note">Catalog projected to 2-D (PCA). Blue points are the items in your current slate.</p>
-      <div className="chart-box">
-        <ResponsiveContainer width="100%" height={300}>
-          <ScatterChart margin={{ top: 8, right: 16, bottom: 8, left: 8 }}>
-            <CartesianGrid stroke="var(--grid)" strokeDasharray="2 4" />
-            <XAxis type="number" dataKey="x" hide />
-            <YAxis type="number" dataKey="y" hide />
-            <ZAxis range={[24, 24]} />
-            <Tooltip cursor={false} />
-            <Scatter
-              name="catalog"
-              data={catalog.filter((point) => !shownIds.has(point.product_id))}
-              fill="var(--text-secondary)"
-              fillOpacity={0.35}
-            />
-            <Scatter name="current slate" data={catalog.filter((point) => shownIds.has(point.product_id))} fill={COLOR_TAU} />
-            <Scatter name="top picks now" data={catalog.filter((point) => topIds.has(point.product_id))} fill={COLOR_AVG} />
-          </ScatterChart>
-        </ResponsiveContainer>
-      </div>
-      {import.meta.env.DEV && summary ? (
-        <details className="dev-panel">
-          <summary>Diagnostics (dev only)</summary>
-          <dl>
-            <dt>user</dt>
-            <dd>{summary.user_id}</dd>
-            <dt>rounds</dt>
-            <dd>{summary.round_count}</dd>
-            <dt>preference norm</dt>
-            <dd>{summary.diagnostics.preference_norm.toFixed(4)}</dd>
-            <dt>updated</dt>
-            <dd>{summary.diagnostics.updated_at ?? "never"}</dd>
-          </dl>
-        </details>
-      ) : null}
     </section>
-  );
-}
-
-function TopPicksRow({ items }: { items: CatalogItem[] }) {
-  return (
-    <ol className="top-picks-row">
-      {items.map((item) => (
-        <li key={item.product_id}>
-          {item.image_url ? <img src={item.image_url} alt={item.title ?? "product image"} /> : null}
-          <span>{item.title ?? item.product_id}</span>
-        </li>
-      ))}
-    </ol>
   );
 }

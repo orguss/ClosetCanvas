@@ -1,31 +1,33 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { AboutPage } from "./pages/AboutPage";
 import { PlayPage } from "./pages/PlayPage";
-import { SimulatorPage } from "./pages/SimulatorPage";
+import { api } from "./lib/api";
 
-const ROUTES = {
-  "#/play": PlayPage,
-  "#/simulator": SimulatorPage,
-  "#/about": AboutPage,
-} as const;
+// Loaded on demand: the simulator's charts stay out of the Play page's bundle.
+const SimulatorPage = lazy(() => import("./pages/SimulatorPage").then((module) => ({ default: module.SimulatorPage })));
 
-type Route = keyof typeof ROUTES;
+type Route = "#/play" | "#/simulator" | "#/about";
 
 function currentRoute(): Route {
-  const hash = window.location.hash as Route;
-  return hash in ROUTES ? hash : "#/play";
+  const hash = window.location.hash;
+  return hash === "#/simulator" || hash === "#/about" ? hash : "#/play";
 }
 
 export function App() {
   const [route, setRoute] = useState<Route>(currentRoute);
+  const [simEnabled, setSimEnabled] = useState(false);
 
   useEffect(() => {
     const onChange = () => setRoute(currentRoute());
     window.addEventListener("hashchange", onChange);
+    api
+      .config()
+      .then((config) => setSimEnabled(config.sim_enabled))
+      .catch(() => setSimEnabled(false));
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
 
-  const Page = ROUTES[route];
+  const showSimulator = simEnabled && route === "#/simulator";
 
   return (
     <div className="app">
@@ -34,15 +36,23 @@ export function App() {
         <a href="#/play" aria-current={route === "#/play" ? "page" : undefined}>
           Play
         </a>
-        <a href="#/simulator" aria-current={route === "#/simulator" ? "page" : undefined}>
-          Simulator
-        </a>
+        {simEnabled ? (
+          <a href="#/simulator" aria-current={route === "#/simulator" ? "page" : undefined}>
+            Simulator
+          </a>
+        ) : null}
         <a href="#/about" aria-current={route === "#/about" ? "page" : undefined}>
           About
         </a>
       </nav>
       <main>
-        <Page />
+        {route === "#/about" ? <AboutPage /> : null}
+        {route === "#/play" || (route === "#/simulator" && !simEnabled) ? <PlayPage /> : null}
+        {showSimulator ? (
+          <Suspense fallback={<p role="status">Loading simulator…</p>}>
+            <SimulatorPage />
+          </Suspense>
+        ) : null}
       </main>
     </div>
   );

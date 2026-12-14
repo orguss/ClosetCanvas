@@ -1,4 +1,4 @@
-/** Typed client for the recommender API. Same origin in production; proxied in dev. */
+/** Typed client for the local session API. Same origin in production; proxied in dev. */
 
 export interface SlateItem {
   product_id: string;
@@ -15,49 +15,36 @@ export interface Slate {
   items: SlateItem[];
 }
 
+export type SessionState = "active" | "settled" | "stopped";
+
 export interface RankingResponse {
+  state: SessionState;
+  no_change: boolean;
   round_count: number;
+  stop_reason: string | null;
   duplicate: boolean;
-  next_slate: Slate | null;
 }
 
-export interface ProgressRound {
-  round: number;
-  recommendation_id: string;
-  kendall_tau: number;
-  pairwise_accuracy: number;
-}
-
-export interface Progress {
-  user_id: string;
-  rounds: ProgressRound[];
-}
-
-export interface UserSummary {
-  user_id: string;
+export interface SessionCreated {
+  session_id: string;
+  state: SessionState;
   round_count: number;
-  diagnostics: { preference_norm: number; updated_at: string | null };
 }
 
-export interface TopPicks {
-  current: CatalogItem[];
-  earlier: CatalogItem[] | null;
+export interface SessionStatus {
+  session_id: string;
+  state: SessionState;
+  round_count: number;
+  consecutive_no_change: number;
+  stop_reason: string | null;
+  pending_slate: Slate | null;
 }
 
-export interface CatalogItem {
-  product_id: string;
-  title: string | null;
-  clothing_type: string | null;
-  department: string | null;
-  image_url: string | null;
-}
-
-export interface CatalogPoint {
-  product_id: string;
-  x: number;
-  y: number;
-  department: string | null;
-  clothing_type: string | null;
+export interface AppConfig {
+  sim_enabled: boolean;
+  slate_size: number;
+  round_cap: number;
+  no_change_to_settle: number;
 }
 
 export class ApiError extends Error {
@@ -87,23 +74,26 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+const sessionPath = (sessionId: string) => `/api/v1/sessions/${encodeURIComponent(sessionId)}`;
+
 export const api = {
-  createUser: () => request<{ user_id: string }>("/api/v1/users", { method: "POST" }),
-  createSlate: (userId: string, department?: string) =>
-    request<Slate>(`/api/v1/users/${encodeURIComponent(userId)}/slates`, {
+  config: () => request<AppConfig>("/api/v1/config"),
+  createSession: () => request<SessionCreated>("/api/v1/sessions", { method: "POST" }),
+  session: (sessionId: string) => request<SessionStatus>(sessionPath(sessionId)),
+  createSlate: (sessionId: string) =>
+    request<Slate>(`${sessionPath(sessionId)}/slates`, { method: "POST", body: "{}" }),
+  submitRanking: (sessionId: string, recommendationId: string, rankedProductIds: string[]) =>
+    request<RankingResponse>(
+      `${sessionPath(sessionId)}/slates/${encodeURIComponent(recommendationId)}/ranking`,
+      {
+        method: "POST",
+        body: JSON.stringify({ ranked_product_ids: rankedProductIds }),
+      },
+    ),
+  picks: (sessionId: string) => request<{ items: SlateItem[] }>(`${sessionPath(sessionId)}/picks`),
+  stop: (sessionId: string, surveyScore: number | null) =>
+    request<{ state: string }>(`${sessionPath(sessionId)}/stop`, {
       method: "POST",
-      body: JSON.stringify(department ? { department } : {}),
+      body: JSON.stringify({ survey_score: surveyScore }),
     }),
-  submitRanking: (
-    recommendationId: string,
-    body: { user_id: string; ranked_product_ids: string[]; next_slate: boolean },
-  ) =>
-    request<RankingResponse>(`/api/v1/slates/${encodeURIComponent(recommendationId)}/ranking`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  user: (userId: string) => request<UserSummary>(`/api/v1/users/${encodeURIComponent(userId)}`),
-  topPicks: (userId: string) => request<TopPicks>(`/api/v1/users/${encodeURIComponent(userId)}/top-picks`),
-  progress: (userId: string) => request<Progress>(`/api/v1/users/${encodeURIComponent(userId)}/progress`),
-  catalogMap: () => request<{ items: CatalogPoint[] }>("/api/v1/catalog/map"),
 };
