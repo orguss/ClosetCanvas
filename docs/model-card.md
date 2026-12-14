@@ -42,3 +42,12 @@ Intended for portfolio and research use on the 1,000-item catalog. Not a product
   read its history. Do not expose the API beyond a trusted network without adding auth.
 - Product images are fetched from the public Amazon CDN and cached locally by
   `scripts/cache_images.py` with a generic user agent.
+
+## Pilot configuration (current)
+
+- Policy: BT-UCB (diagonal), deterministic serving (temperature 0), showing cap 2, repeat
+  penalty 0.5 (`docs/adr/0007-stop-rule-and-repeat-control.md`, `docs/results/repeat-penalty-sweep/`).
+- Session-only data; the anonymized evaluation log is kept (`docs/adr/0008-logging-and-serving.md`).
+- Pilot protocol and sample size: `docs/pilot-protocol.md`. No pilot result exists yet.
+- Simulator results are not evidence about people. The benchmark is in
+  `docs/benchmark-results.md`; its rerun uses Amendment 3 of `docs/benchmark-protocol.md`.

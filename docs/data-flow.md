@@ -368,3 +368,11 @@ Apply validation and version tracking throughout the pipeline.
 - Track dataset, model, preprocessing, and policy versions.
 - Maintain audit records for rejected, unresolved, unmatched, and failed records.
 - Monitor data quality and consistency between offline processing and online recommendations.
+## Session data and the evaluation log (current)
+
+Session data (preference state, slates, interactions, feedback) lives in one directory per
+session under `data/local/sessions/`. Stop deletes it, and so does starting or stopping the
+server (`docs/adr/0009-session-scoped-local-data.md`). The anonymized evaluation log
+(`data/local/evaluation/rounds.jsonl`, `surveys.jsonl`) is kept; its fields are listed in
+`docs/pilot-data-notice.md`. Earlier references to a per-user storage directory describe the
+previous layout.
