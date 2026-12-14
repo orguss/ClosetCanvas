@@ -5,14 +5,18 @@ import pytest
 
 from closet_canvas.rl_recommender.evaluation import (
     QueryEvaluation,
+    calculate_coverage,
     calculate_hit_rate_at_k,
     calculate_intra_list_diversity,
     calculate_mrr_at_k,
     calculate_ndcg_at_k,
+    calculate_pairwise_accuracy,
     calculate_precision_at_k,
     calculate_query_metrics,
     calculate_recall_at_k,
+    calculate_regret,
     evaluate_rankings,
+    rounds_to_threshold,
     validate_cutoffs,
 )
 
@@ -353,3 +357,52 @@ def test_diversity_rejects_whitespace_embedding_id() -> None:
             ("A", "B"),
             {"A": np.array([1.0, 0.0]), "   ": np.array([0.0, 1.0])},
         )
+
+
+def test_regret_is_best_pool_utility_minus_best_shown_utility() -> None:
+    assert calculate_regret(best_pool=1.0, best_shown=0.4) == pytest.approx(0.6)
+    assert calculate_regret(best_pool=0.4, best_shown=0.4) == 0.0
+
+
+def test_regret_rejects_shown_above_pool() -> None:
+    with pytest.raises(ValueError, match="best_shown"):
+        calculate_regret(best_pool=0.2, best_shown=0.5)
+
+
+def test_pairwise_accuracy_counts_concordant_pairs() -> None:
+    truth = [30.0, 10.0, 20.0]
+
+    assert calculate_pairwise_accuracy([3.0, 1.0, 2.0], truth) == 1.0
+    assert calculate_pairwise_accuracy([1.0, 3.0, 2.0], truth) == 0.0
+    assert calculate_pairwise_accuracy([3.0, 2.0, 1.0], truth) == pytest.approx(2 / 3)
+
+
+def test_pairwise_accuracy_ignores_tied_truth() -> None:
+    assert calculate_pairwise_accuracy([1.0, 2.0, 3.0], [5.0, 5.0, 1.0]) == 0.0
+
+
+def test_pairwise_accuracy_gives_tied_scores_half_credit() -> None:
+    assert calculate_pairwise_accuracy([0.0, 0.0], [1.0, 2.0]) == 0.5
+
+
+def test_pairwise_accuracy_rejects_too_few_items() -> None:
+    with pytest.raises(ValueError, match="at least two"):
+        calculate_pairwise_accuracy([1.0], [1.0])
+
+
+def test_coverage_is_distinct_items_over_catalog_size() -> None:
+    assert calculate_coverage([("a", "b"), ("b", "c")], catalog_size=4) == 0.75
+
+
+def test_coverage_rejects_items_outside_catalog_size() -> None:
+    with pytest.raises(ValueError, match="catalog_size"):
+        calculate_coverage([("a", "b", "c")], catalog_size=2)
+
+
+def test_rounds_to_threshold_returns_first_crossing() -> None:
+    # 1-based: the third round reaches the threshold.
+    assert rounds_to_threshold([0.1, 0.4, 0.6, 0.9], threshold=0.5) == 3
+
+
+def test_rounds_to_threshold_returns_none_when_never_reached() -> None:
+    assert rounds_to_threshold([0.1, 0.2], threshold=0.5) is None
