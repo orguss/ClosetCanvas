@@ -3,8 +3,17 @@
 from pydantic import BaseModel, Field, field_validator
 
 
-class UserCreated(BaseModel):
-    user_id: str
+class ConfigResponse(BaseModel):
+    sim_enabled: bool
+    slate_size: int
+    round_cap: int
+    no_change_to_settle: int
+
+
+class SessionCreated(BaseModel):
+    session_id: str
+    state: str
+    round_count: int
 
 
 class SlateRequest(BaseModel):
@@ -22,43 +31,42 @@ class SlateItem(BaseModel):
 
 class SlateResponse(BaseModel):
     recommendation_id: str
-    round: int = Field(ge=1, description="1-based round for this user")
+    round: int = Field(ge=1, description="1-based round within the session")
     items: list[SlateItem]
 
 
 class RankingRequest(BaseModel):
-    user_id: str = Field(min_length=1, max_length=64)
     ranked_product_ids: list[str] = Field(min_length=2, max_length=50)
-    next_slate: bool = False
-    department: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class RankingResponse(BaseModel):
+    state: str
+    no_change: bool
     round_count: int
+    stop_reason: str | None
     duplicate: bool
-    next_slate: SlateResponse | None = None
 
 
-class UserDiagnostics(BaseModel):
-    preference_norm: float
-    updated_at: str | None
-
-
-class UserSummary(BaseModel):
-    user_id: str
+class SessionStatus(BaseModel):
+    session_id: str
+    state: str
     round_count: int
-    diagnostics: UserDiagnostics
+    consecutive_no_change: int
+    stop_reason: str | None
+    pending_slate: SlateResponse | None
 
 
-class HistoryRound(BaseModel):
-    recommendation_id: str
-    displayed_product_ids: list[str]
-    ranked_product_ids: list[str] | None
+class PicksResponse(BaseModel):
+    items: list[SlateItem]
 
 
-class HistoryResponse(BaseModel):
-    user_id: str
-    rounds: list[HistoryRound]
+class StopRequest(BaseModel):
+    survey_score: int | None = Field(
+        default=None,
+        ge=1,
+        le=5,
+        description="How well the picks match taste, 1 to 5. Omit to skip.",
+    )
 
 
 class ProductResponse(BaseModel):

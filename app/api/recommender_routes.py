@@ -1,25 +1,24 @@
-"""HTTP routes for users, slates, rankings, history and catalog items."""
+"""HTTP routes for sessions, slates, rankings, picks and catalog items."""
 
 from __future__ import annotations
 
-import math
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.recommender_schemas import (
-    HistoryResponse,
-    HistoryRound,
+    ConfigResponse,
+    PicksResponse,
     ProductResponse,
     RankingRequest,
     RankingResponse,
+    SessionCreated,
+    SessionStatus,
     SlateItem,
     SlateRequest,
     SlateResponse,
-    UserCreated,
-    UserDiagnostics,
-    UserSummary,
+    StopRequest,
 )
 from app.services.recommender_service import (
     ConflictError,
@@ -27,7 +26,9 @@ from app.services.recommender_service import (
     InvalidRequestError,
     NotFoundError,
     RecommenderService,
+    SlateView,
 )
+from closet_canvas.rl_recommender.settling import NO_CHANGE_TO_SETTLE, ROUND_CAP
 
 router = APIRouter(prefix="/api/v1")
 
@@ -40,15 +41,9 @@ def get_service(request: Request) -> RecommenderService:
 ServiceDep = Annotated[RecommenderService, Depends(get_service)]
 
 
-def _slate_response(
-    service: RecommenderService,
-    user_id: str,
-    department: str | None,
-) -> SlateResponse:
-    slate, display_order = service.recommend(user_id, department=department)
-    state = service.user_state(user_id)
+def _slate_response(service: RecommenderService, view: SlateView) -> SlateResponse:
     items = []
-    for position, product_id in enumerate(display_order):
+    for position, product_id in enumerate(view.product_ids):
         product = service.product(product_id)
         items.append(
             SlateItem(
@@ -61,84 +56,114 @@ def _slate_response(
             )
         )
     return SlateResponse(
-        recommendation_id=slate.recommendation_id,
-        round=state.interaction_count + 1,
+        recommendation_id=view.recommendation_id,
+        round=view.round_number,
         items=items,
     )
 
 
-@router.post("/users", response_model=UserCreated, status_code=201)
-def create_user(service: ServiceDep) -> UserCreated:
-    return UserCreated(user_id=service.create_user())
+@router.get("/config", response_model=ConfigResponse)
+def get_config(request: Request) -> ConfigResponse:
+    settings = request.app.state.settings
+    return ConfigResponse(
+        sim_enabled=settings.sim_enabled,
+        slate_size=settings.slate_size,
+        round_cap=ROUND_CAP,
+        no_change_to_settle=NO_CHANGE_TO_SETTLE,
+    )
 
 
-@router.post("/users/{user_id}/slates", response_model=SlateResponse)
+@router.post("/sessions", response_model=SessionCreated, status_code=201)
+def create_session(service: ServiceDep) -> SessionCreated:
+    session_id = service.create_session()
+    view = service.get_session(session_id)
+    return SessionCreated(
+        session_id=session_id,
+        state=view.state,
+        round_count=view.round_count,
+    )
+
+
+@router.get("/sessions/{session_id}", response_model=SessionStatus)
+def get_session(session_id: str, service: ServiceDep) -> SessionStatus:
+    view = service.get_session(session_id)
+    pending = None
+    if view.pending is not None:
+        pending = _slate_response(service, view.pending)
+    return SessionStatus(
+        session_id=view.session_id,
+        state=view.state,
+        round_count=view.round_count,
+        consecutive_no_change=view.consecutive_no_change,
+        stop_reason=view.stop_reason,
+        pending_slate=pending,
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/slates",
+    response_model=SlateResponse,
+)
 def create_slate(
-    user_id: str,
+    session_id: str,
     service: ServiceDep,
     body: SlateRequest | None = None,
 ) -> SlateResponse:
     department = body.department if body else None
-    return _slate_response(service, user_id, department)
+    view = service.create_slate(session_id, department)
+    return _slate_response(service, view)
 
 
 @router.post(
-    "/slates/{recommendation_id}/ranking",
+    "/sessions/{session_id}/slates/{recommendation_id}/ranking",
     response_model=RankingResponse,
 )
 def submit_ranking(
+    session_id: str,
     recommendation_id: str,
     body: RankingRequest,
     service: ServiceDep,
 ) -> RankingResponse:
     result = service.submit_ranking(
-        body.user_id,
+        session_id,
         recommendation_id,
         tuple(body.ranked_product_ids),
     )
-    next_slate = None
-    if body.next_slate:
-        next_slate = _slate_response(service, body.user_id, body.department)
     return RankingResponse(
+        state=result.state,
+        no_change=result.no_change,
         round_count=result.round_count,
+        stop_reason=result.stop_reason,
         duplicate=result.duplicate,
-        next_slate=next_slate,
     )
 
 
-@router.get("/users/{user_id}", response_model=UserSummary)
-def get_user(user_id: str, service: ServiceDep) -> UserSummary:
-    state = service.user_state(user_id)
-    norm = math.sqrt(sum(value * value for value in state.preference))
-    return UserSummary(
-        user_id=user_id,
-        round_count=state.interaction_count,
-        diagnostics=UserDiagnostics(
-            preference_norm=norm,
-            updated_at=state.updated_at.isoformat() if state.updated_at else None,
-        ),
+@router.get("/sessions/{session_id}/picks", response_model=PicksResponse)
+def get_picks(session_id: str, service: ServiceDep) -> PicksResponse:
+    items = service.picks(session_id)
+    return PicksResponse(
+        items=[
+            SlateItem(
+                product_id=item["product_id"],
+                position=position,
+                title=item["title"],
+                clothing_type=item["clothing_type"],
+                department=item["department"],
+                image_url=item["image_url"],
+            )
+            for position, item in enumerate(items)
+        ]
     )
 
 
-@router.get("/users/{user_id}/history", response_model=HistoryResponse)
-def get_history(user_id: str, service: ServiceDep) -> HistoryResponse:
-    rounds = [HistoryRound(**entry) for entry in service.history(user_id)]
-    return HistoryResponse(user_id=user_id, rounds=rounds)
-
-
-@router.get("/catalog/map")
-def get_catalog_map(service: ServiceDep) -> dict[str, list[dict[str, object]]]:
-    return {"items": service.catalog_map()}
-
-
-@router.get("/users/{user_id}/top-picks")
-def get_top_picks(user_id: str, service: ServiceDep) -> dict[str, object]:
-    return service.top_picks(user_id)
-
-
-@router.get("/users/{user_id}/progress")
-def get_progress(user_id: str, service: ServiceDep) -> dict[str, object]:
-    return service.progress(user_id)
+@router.post("/sessions/{session_id}/stop")
+def stop_session(
+    session_id: str,
+    service: ServiceDep,
+    body: StopRequest | None = None,
+) -> dict[str, str]:
+    service.stop(session_id, body.survey_score if body else None)
+    return {"state": "stopped"}
 
 
 @router.get("/catalog/{product_id}", response_model=ProductResponse)
