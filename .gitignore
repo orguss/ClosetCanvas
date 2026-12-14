@@ -1,4 +1,4 @@
-# Dataset
+*.cache
 *.csv
 *.json
 *.jsonl
@@ -7,7 +7,6 @@
 __pycache__/
 results/
 data/
-
 # Model weights and generated outputs
 models/
 archive/**/models/
@@ -16,3 +15,7 @@ archive/**/models/
 *.pth
 *.ckpt
 *.onnx
+Closet Canvas.one
+OLD/
+raw/images/
+scripts/raw_data/work/

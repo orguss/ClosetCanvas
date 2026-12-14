@@ -1,3 +1,7 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "closetcanvas"
 version = "0.1.0"
@@ -7,7 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]>=0.139.0",
     "huggingface-hub>=1.28.0",
-    "numpy>=2.0.0",
+    "numpy>=2.3.5",
     "pillow>=11.0",
     "paddleocr>=3.0",
     # <3.3: the oneDNN PIR path raises NotImplementedError on every inference in 3.3.x.
@@ -17,10 +21,29 @@ dependencies = [
     "pydantic-settings>=2.0",
     "tqdm>=4.66",
     "typer>=0.15",
+    "polars>=2.0.0",
+]
+
+[project.optional-dependencies]
+# Data-pipeline scripts under scripts/ only. Kept out of the default dependencies so the
+# published API image does not carry torch, open-clip and the GUI stack.
+# Run them with `uv run --extra data ...`.
+data = [
+    "pyarrow>=25.0.1",
+    "duckdb>=1.5.6",
+    "gradio>=6.30.0",
+    "requests>=2.34.2",
+    "pillow>=12.3.0",
+    "torch>=2.14.1",
+    "open-clip-torch>=3.3.0",
+    "matplotlib>=3.11.2",
 ]
 
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
+    "pandas>=3.0.5",
+    "pip>=26.2.2",
     "pre-commit>=4.5.1",
     "pytest>=9.1.1",
     "ruff>=0.16.6",
@@ -45,3 +68,6 @@ ignore = ["E501"]
 # Test doubles intentionally match the real function's signature; unused params there
 # (fixtures used only for their side effects, **kwargs sinks, unused mock args) aren't bugs.
 "tests/*" = ["ARG001", "ARG005"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/closet_canvas"]
