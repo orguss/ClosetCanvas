@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from closet_canvas.rl_recommender.catalog import ProductCatalog
-from closet_canvas.rl_recommender.feedback import FeedbackProcessor
+from closet_canvas.rl_recommender.feedback import FeedbackProcessor, ProcessedFeedback
 from closet_canvas.rl_recommender.policies.base import BasePolicy, PolicyContext
 from closet_canvas.rl_recommender.preference import PreferenceEstimator
 from closet_canvas.rl_recommender.slate import SlateBuilder
@@ -95,13 +97,78 @@ class Recommender:
             candidate_embeddings=candidate_embeddings,
         )
 
+    def build_candidate_pool(
+        self,
+        query_embedding: ArrayLike,
+        product_ids: Iterable[str] | None = None,
+        department: str | None = None,
+    ) -> tuple[str, ...]:
+        """Return the candidate pool: preference matches plus a random slice.
+
+        ``round(exploration_rate * candidate_pool_size)`` slots are drawn
+        uniformly from the eligible catalog. The remaining slots are the
+        strongest matches to ``query_embedding``. A rate of 0 makes one
+        preference-ranked retrieval, the pre-exploration behavior.
+        """
+        pool_size = self.slate_builder.config.candidate_pool_size
+        explore_count = round(self.slate_builder.config.exploration_rate * pool_size)
+        exploit_count = pool_size - explore_count
+        allowed_ids = None if product_ids is None else tuple(product_ids)
+
+        ranked = self.catalog.get_top_candidates(
+            query_embedding=query_embedding,
+            limit=pool_size,
+            product_ids=allowed_ids,
+            department=department,
+            rng=self.rng,
+        )
+
+        if explore_count == 0:
+            return ranked
+
+        head = ranked[:exploit_count]
+        head_set = set(head)
+
+        random_ids = self.catalog.get_top_candidates(
+            query_embedding=np.zeros(
+                self.catalog.embeddings.shape[1], dtype=np.float32
+            ),
+            limit=pool_size,
+            product_ids=allowed_ids,
+            department=department,
+            rng=self.rng,
+        )
+
+        explore = [
+            product_id for product_id in random_ids if product_id not in head_set
+        ]
+        pool = [*head, *explore[:explore_count]]
+        pool_set = set(pool)
+
+        # Small catalogs can leave the slice short; fill from the preference ranking.
+        for product_id in ranked[exploit_count:]:
+            if len(pool) >= pool_size:
+                break
+
+            if product_id not in pool_set:
+                pool.append(product_id)
+                pool_set.add(product_id)
+
+        return tuple(pool)
+
     def recommend(
         self,
         user_id: str,
         product_ids: Iterable[str] | None = None,
         department: str | None = None,
+        display_seed: int | None = None,
     ) -> RecommendationSlate:
-        """Generate, persist, and return a recommendation slate."""
+        """Generate, persist, and return a recommendation slate.
+
+        ``display_seed`` shuffles the order the user sees with a seeded
+        permutation. The interaction logs that display order, which differs from
+        the policy's rank order. ``None`` keeps the slate order.
+        """
 
         if not isinstance(user_id, str) or not user_id.strip():
             raise ValueError("user_id must be a non-empty string.")
@@ -113,12 +180,10 @@ class Recommender:
             embedding_dimension=embedding_dimension,
         )
 
-        candidate_ids = self.catalog.get_top_candidates(
+        candidate_ids = self.build_candidate_pool(
             query_embedding=user_state.preference,
-            limit=self.slate_builder.config.candidate_pool_size,
             product_ids=product_ids,
             department=department,
-            rng=self.rng,
         )
 
         if not candidate_ids:
@@ -137,12 +202,20 @@ class Recommender:
         if slate.user_id != user_id:
             raise ValueError("Generated recommendation belongs to a different user.")
 
-        displayed_product_ids = tuple(item.product_id for item in slate.items)
+        slate_product_ids = tuple(item.product_id for item in slate.items)
 
-        if not set(displayed_product_ids).issubset(candidate_ids):
+        if not set(slate_product_ids).issubset(candidate_ids):
             raise ValueError(
                 "The generated slate contains products outside the candidate set."
             )
+
+        if display_seed is None:
+            displayed_product_ids = slate_product_ids
+        else:
+            order = np.random.default_rng(display_seed).permutation(
+                len(slate_product_ids)
+            )
+            displayed_product_ids = tuple(slate_product_ids[index] for index in order)
 
         interaction = Interaction(
             recommendation_id=slate.recommendation_id,
@@ -151,6 +224,12 @@ class Recommender:
             policy_name=slate.policy_name,
             policy_version=slate.policy_version,
             displayed_at=slate.created_at,
+        )
+
+        slate = replace(
+            slate,
+            decision_state=user_state,
+            candidate_product_ids=tuple(candidate_ids),
         )
 
         self.storage.save_preference_state(user_state)
@@ -175,6 +254,28 @@ class Recommender:
             policy_version=self.policy.version,
         ):
             return self._process_feedback_locked(feedback)
+
+    def _stored_history(self, user_id: str) -> tuple[ProcessedFeedback, ...]:
+        """Return processed feedback already stored for a user.
+
+        The current feedback is not stored yet, so it is never included here.
+        """
+        history = []
+
+        for interaction in self.storage.list_interactions(user_id=user_id):
+            stored = self.storage.load_feedback(interaction.recommendation_id)
+
+            if stored is None:
+                continue
+
+            history.append(
+                self.feedback_processor.process(
+                    feedback=stored,
+                    interaction=interaction,
+                )
+            )
+
+        return tuple(history)
 
     def _process_feedback_locked(
         self,
@@ -223,14 +324,29 @@ class Recommender:
             interaction=interaction,
         )
 
+        history = (
+            self._stored_history(feedback.user_id)
+            if self.preference_estimator.config.variant == "map_refit"
+            else ()
+        )
+
         user_state = self.storage.load_preference_state(feedback.user_id)
 
         if user_state is None:
             raise ValueError("No stored preference state exists for this user.")
 
+        # Policy updates use the state and pool recorded at decision time, so
+        # feedback on an older slate is not scored against later preferences.
+        if slate.decision_state is not None:
+            decision_state = slate.decision_state
+            pool_ids = slate.candidate_product_ids or interaction.displayed_product_ids
+        else:
+            decision_state = user_state
+            pool_ids = interaction.displayed_product_ids
+
         context = self.create_policy_context(
-            user_state=user_state,
-            product_ids=interaction.displayed_product_ids,
+            user_state=decision_state,
+            product_ids=pool_ids,
         )
 
         latest_policy_state = self.storage.load_policy_state(
@@ -251,8 +367,9 @@ class Recommender:
 
             updated_state = self.preference_estimator.update(
                 state=user_state,
-                feedback=feedback,
+                feedback=processed_feedback,
                 catalog=self.catalog,
+                history=history,
             )
 
             self.storage.save_feedback_update(
