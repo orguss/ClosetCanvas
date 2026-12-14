@@ -1,0 +1,39 @@
+{
+  "rule": "lowest mean regret with repeat share <= 0.05",
+  "chosen_penalty": 0.5,
+  "table": [
+    {
+      "penalty": 0.0,
+      "repeat_share": 0.364367816091954,
+      "mean_regret": 0.21789400417925894
+    },
+    {
+      "penalty": 0.05,
+      "repeat_share": 0.3400344827586207,
+      "mean_regret": 0.21888072484038942
+    },
+    {
+      "penalty": 0.1,
+      "repeat_share": 0.3111379310344828,
+      "mean_regret": 0.21912539592744734
+    },
+    {
+      "penalty": 0.2,
+      "repeat_share": 0.2579310344827586,
+      "mean_regret": 0.21967413928656376
+    },
+    {
+      "penalty": 0.5,
+      "repeat_share": 0.04688505747126437,
+      "mean_regret": 0.22373927199016694
+    },
+    {
+      "penalty": 1.0,
+      "repeat_share": 1.1494252873563218e-05,
+      "mean_regret": 0.22721001106598834
+    }
+  ],
+  "units": 90,
+  "users_per_unit": 40,
+  "seeds": 3
+}
