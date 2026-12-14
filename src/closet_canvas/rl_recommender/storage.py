@@ -384,6 +384,18 @@ class RecommenderStorage:
                 for decision in slate.decisions
             ],
             "created_at": slate.created_at.isoformat(),
+            "decision_state": (
+                None
+                if slate.decision_state is None
+                else {
+                    "user_id": slate.decision_state.user_id,
+                    "preference": list(slate.decision_state.preference),
+                    "interaction_count": slate.decision_state.interaction_count,
+                    "updated_at": slate.decision_state.updated_at.isoformat(),
+                }
+            ),
+            "candidate_product_ids": list(slate.candidate_product_ids),
+            "propensity": slate.propensity,
         }
 
         self.write_record(path, "recommendation_slate", data)
@@ -435,6 +447,20 @@ class RecommenderStorage:
             for decision in decisions_data
         )
 
+        decision_state_data = data.get("decision_state")
+        decision_state = None
+
+        if decision_state_data is not None:
+            if not isinstance(decision_state_data, dict):
+                raise ValueError("Stored decision_state must be an object.")
+
+            decision_state = UserPreferenceState(
+                user_id=decision_state_data["user_id"],
+                preference=tuple(decision_state_data["preference"]),
+                interaction_count=decision_state_data["interaction_count"],
+                updated_at=self.parse_timestamp(decision_state_data["updated_at"]),
+            )
+
         return RecommendationSlate(
             recommendation_id=data["recommendation_id"],
             user_id=data["user_id"],
@@ -443,6 +469,9 @@ class RecommenderStorage:
             policy_version=data["policy_version"],
             decisions=decisions,
             created_at=self.parse_timestamp(data["created_at"]),
+            decision_state=decision_state,
+            candidate_product_ids=tuple(data.get("candidate_product_ids", [])),
+            propensity=data.get("propensity"),
         )
 
     def save_interaction(
@@ -656,6 +685,18 @@ class RecommenderStorage:
         )
 
         return tuple(interactions)
+
+    def list_pending_interactions(
+        self,
+        user_id: str | None = None,
+    ) -> tuple[Interaction, ...]:
+        """List interactions shown to a user that have no feedback yet."""
+
+        return tuple(
+            interaction
+            for interaction in self.list_interactions(user_id=user_id)
+            if self.load_feedback(interaction.recommendation_id) is None
+        )
 
     def save_policy_state(
         self,
