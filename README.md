@@ -24,6 +24,7 @@ src/
   closet_canvas/
     rl_recommender/      # catalog, preference estimation, feedback, policies, slate, storage, eval
     sim/                 # synthetic users, harness, benchmark runner, statistics, off-policy checks
+app/                     # recommender API (FastAPI) and the size-chart API (see below)
   recommender_main.py    # FastAPI entrypoint for the recommender (serves the built UI)
   recommender_settings.py # CC_-prefixed settings (catalog, storage, policy)
   recommender_schemas.py  # request/response models
@@ -235,40 +236,162 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 | `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.jsonl` | Default output path (CLI only) |
 | `SIZE_PARSER_MODEL` | `ollama/qwen2.5:7b` | litellm model string used for size-chart standardization |
 
-## Recommender quickstart
+## Recommender: run locally
 
-A local, single-user pilot on the 1,000-item catalog in `data/embeddings/embeddinggemma2_1k_v1/`
-(not committed; see ADR 0001). The model ranks a slate of five items, learns from your ranking,
-and builds the next slate. It settles after two unchanged slates, or you press Stop.
+Closet Canvas Recommender shows a slate of five garments, ranked best to worst by the model.
+You rank the five, the model learns from your ranking, and it builds the next slate. A session
+settles after two unchanged slates, or when you press Stop.
 
-**Development (API on 127.0.0.1:8000, UI on 127.0.0.1:5173):**
+The app runs on the 1,000-item catalog, on your own machine, with no login. The simulator checks the
+learning loop against synthetic users. It is not evidence about real taste. The pilot
+(`docs/pilot-protocol.md`) is what will provide that.
 
-```bash
-make dev        # open http://127.0.0.1:5173; API docs at http://127.0.0.1:8000/docs
+### 1. Prerequisites
+
+| Tool | Version | Check |
+|---|---|---|
+| Python | 3.12 or newer | `python3 --version` |
+| [uv](https://docs.astral.sh/uv/) | any recent | `uv --version` |
+| Node.js | 22 (the version CI uses) | `node --version` |
+| make | any | `make --version` |
+| Docker | recent (only for `make up`) | `docker --version` |
+
+Linux or macOS. On Windows, use WSL2 and run everything below inside it.
+
+### 2. Get the data
+
+`data/` is gitignored, so the catalog is not in this repository. The app needs two things:
+
+```
+data/
+  embeddings/embeddinggemma2_1k_v1/   # product_catalog.parquet, product_embeddings.npy,
+                                      # product_ids.json, manifest.json
+  images/                             # one JPEG per product (1,000 files)
 ```
 
-**Local container (API and built UI on 127.0.0.1:8000):**
+- **Embeddings:** copy the `embeddinggemma2_1k_v1/` directory from the project owner into
+  `data/embeddings/`. The script that produced it is not in this repository, so it cannot be
+  rebuilt from here.
+- **Images:** after the embeddings are in place, download the product images:
+
+  ```bash
+  uv sync --locked
+  uv run --locked python scripts/cache_images.py
+  ```
+
+  This needs internet access. It writes to `data/images/`, retries failed downloads, and prints
+  the failure count. Failures are listed in `data/images/failures.jsonl`.
+- **Licence:** the products come from Amazon Reviews 2023. Read `docs/pilot-data-notice.md` before
+  sharing the images.
+
+Without the embeddings the API stops at startup. Without the images the app runs, but product
+pictures are missing.
+
+### 3. Install
 
 ```bash
-make up         # docker compose --profile local up --build recommender
+uv sync --locked          # Python dependencies (installs PaddleOCR too, so it is large)
 ```
 
-Both bind loopback only. There is no login, so the machine is the access boundary.
-Do not change the bind address without adding authentication first.
+`make dev` and `make ui` run `npm ci` in `frontend/` first, so the UI dependencies install automatically.
 
-**Data:** session data lives only for the session. Stop deletes it, and so does stopping the
-local server. The anonymized evaluation log in `data/local/evaluation/` is kept. See
-`docs/pilot-data-notice.md` and `docs/pilot-runbook.md`.
+### 4. Run it (development)
 
-The size-chart app still runs with plain `docker compose up` (same `docker-compose.yml`, separate service).
+```bash
+make dev
+```
 
-**Scope:** the simulator validates the learning loop against synthetic users, not real taste. The
-pilot (`docs/pilot-protocol.md`) is the only evidence about people.
+- Open **http://127.0.0.1:5173** (the UI).
+- API documentation: http://127.0.0.1:8000/docs.
+- Stop both servers with Ctrl+C.
+
+To run them in two terminals instead: `make api` in one, `make ui` in the other.
+
+### 5. Run it (container)
+
+This serves the built UI and the API from one container on port 8000:
+
+```bash
+mkdir -p data/local/evaluation
+sudo chown 10001:10001 data/local/evaluation   # the container user must be able to write here (Linux)
+make up                                        # build the image (takes a few minutes) and start it
+```
+
+- Open **http://127.0.0.1:8000**.
+- Stop with Ctrl+C, or run `docker compose --profile local down`.
+- If the evaluation log cannot be written, check the ownership of `data/local/evaluation`.
+
+### 6. Use it
+
+1. The Play page shows five garments. Use the arrows to order them, most preferred first.
+2. Press **Confirm ranking**. The model learns from the ranking and shows the next slate.
+3. The round counter shows progress up to 30 rounds.
+4. After two confirmed slates in a row with no change in order, the session settles. Press
+   **Keep ranking** to continue, or **Stop**.
+5. **Stop** shows your picks and an optional 1–5 survey on how well they match your taste. It then
+   deletes the session.
+
+### 7. Data and reset
+
+- Your rankings live only in `data/local/sessions/`. Stop deletes them. Stopping the server deletes
+  all sessions. Starting the server also clears leftovers.
+- The anonymised evaluation log (`data/local/evaluation/*.jsonl`) is kept. It has no names, no
+  contact details, and no session ID. Back it up with
+  `uv run --locked python scripts/backup_evaluation_log.py data/local/evaluation data/local/backups`.
+  Do not delete it during a pilot.
+- Read `docs/pilot-data-notice.md` for the full list of what is stored.
+
+### 8. Security
+
+Both servers bind to `127.0.0.1` only, and there is no login. The machine is the access boundary.
+Do not change the bind address, or run the API behind a proxy, without adding authentication first.
+Run one API worker: the server refuses to start if `WEB_CONCURRENCY` is greater than 1.
+
+### 9. Configuration (optional)
+
+Set these as environment variables before `make dev` or `make api`. All have defaults.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CC_POLICY` | `btucb` | Serving policy: `btucb`, `linucb`, `greedy`, `random` |
+| `CC_ARM_MODE` | `learned` | `learned` for every session, or `ab` for a 50/50 learned vs random split |
+| `CC_SIM_ENABLED` | `true` | Enable the Simulator page and its API. Set `false` to disable |
+| `CC_REPEAT_PENALTY` | `0.5` | Score penalty per earlier showing of a product |
+| `CC_MAX_SHOWINGS` | `2` | Hard cap on showings of one product per session |
+| `CC_SEED` | `0` | Seed for the per-request random generator |
+| `CC_CATALOG_DIR` | `data/embeddings/embeddinggemma2_1k_v1` | Catalog directory |
+| `CC_IMAGE_DIR` | `data/images` | Image directory |
+| `CC_SESSION_DIR` | `data/local/sessions` | Session data (deleted on Stop and at start/stop) |
+| `CC_EVALUATION_DIR` | `data/local/evaluation` | Evaluation log (kept) |
+
+The size-chart pipeline below uses its own settings (`.env`) and does not need these.
+
+### 10. Troubleshooting
+
+- **API stops at startup with `FileNotFoundError: Metadata file does not exist: .../product_catalog.parquet`:**
+  the embeddings are not in `data/embeddings/embeddinggemma2_1k_v1/`. See step 2.
+- **Product pictures are missing:** run `scripts/cache_images.py` (step 2).
+- **Port 8000 or 5173 already in use:** stop the other process, or change the port in `Makefile`.
+- **The UI cannot reach the API:** check http://127.0.0.1:8000/health. The Vite dev server proxies
+  `/api` to port 8000.
+- **Container exits on start:** run `docker compose --profile local logs recommender`.
 
 ## Testing
 
+Full local check (Python tests, ruff, frontend typecheck, build, unit tests and browser tests):
+
 ```bash
-uv run python -m pytest tests/ -q -m "not integration"
+make test
+```
+
+`make test` runs the browser tests, which need a one-time browser install:
+`cd frontend && npx playwright install chromium`. The browser tests start the API on the 1,000-item
+catalog, so the embeddings must be in place. To run them on the tiny fixture catalog instead,
+set `CC_CATALOG_DIR=tests/fixtures/catalog_tiny`. Python tests need no data; the tests that read the
+real catalog are skipped when it is missing:
+
+```bash
+uv run --locked python -m pytest tests -q -m "not integration"
 ```
 
 Drop the `-m "not integration"` filter to also run the one integration test, which performs a real OCR call against a sample image URL (no LLM/dataset network dependency beyond that). CI always excludes it, since it's slower and depends on an external image URL staying available.
