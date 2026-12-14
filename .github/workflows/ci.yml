@@ -62,8 +62,47 @@ jobs:
       - name: Run unit tests
         run: uv run --no-sync python -m pytest -q -m "not integration"
 
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # TODO(review): pin to a commit SHA like the other actions in this file.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # build runs tsc --noEmit, then vite build.
+      - name: Typecheck and build
+        run: npm run build
+
+      - name: Unit and component tests
+        run: npm test
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        run: npm run e2e
+
+  recommender-image:
+    # Build-only check: the image is not pushed. The smoke test is the /health endpoint.
+    needs: [lint, test, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build recommender image
+        run: docker build -f Dockerfile.recommender -t closetcanvas-recommender:ci .
+
   docker:
-    needs: [lint, test]
+    needs: [lint, test, frontend]
     runs-on: ubuntu-latest
     permissions:
       contents: write
