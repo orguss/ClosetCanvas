@@ -11,10 +11,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from closet_canvas.rl_recommender.config import PreferenceConfig
-from closet_canvas.rl_recommender.types import (
-    RankingFeedback,
-    UserPreferenceState,
-)
+from closet_canvas.rl_recommender.feedback import ProcessedFeedback
+from closet_canvas.rl_recommender.types import UserPreferenceState
 
 
 class EmbeddingCatalog(Protocol):
@@ -26,7 +24,12 @@ class EmbeddingCatalog(Protocol):
 
 
 class PreferenceEstimator:
-    """Estimate user preferences from ranked product feedback."""
+    """Bradley-Terry estimator of user preferences from ranked product feedback.
+
+    Each ranking yields pairwise preferences (preferred, less preferred). The
+    model maximizes the logistic likelihood of those pairs under a linear
+    utility ``utility(product) = preference . embedding`` with L2 regularization.
+    """
 
     def __init__(
         self,
@@ -68,38 +71,66 @@ class PreferenceEstimator:
     def update(
         self,
         state: UserPreferenceState,
-        feedback: RankingFeedback,
+        feedback: ProcessedFeedback,
         catalog: EmbeddingCatalog,
+        history: Sequence[ProcessedFeedback] = (),
     ) -> UserPreferenceState:
-        """Update a user's preference vector from ranked products."""
-        if state.user_id != feedback.user_id:
+        """Update a user's preference vector from processed ranking feedback.
+
+        ``history`` holds the user's earlier processed feedback. Only the
+        ``map_refit`` variant uses it, so other variants reject it.
+        """
+        if state.user_id != feedback.feedback.user_id:
             raise ValueError("feedback user_id must match the preference state user_id")
 
-        embeddings = self._get_ranked_embeddings(
-            feedback.ranked_product_ids,
-            catalog,
-        )
+        if history and self.config.variant != "map_refit":
+            raise ValueError("history is only used by the map_refit variant")
+
+        ranked_ids = feedback.feedback.ranked_product_ids
+
+        embeddings_by_id = self._get_ranked_embeddings(ranked_ids, catalog)
 
         if state.preference is None or (
             self.config.initialization == "weighted_average"
             and state.interaction_count == 0
         ):
-            preference = self._initialize_preference(embeddings)
+            preference = self._initialize_preference(
+                np.stack([embeddings_by_id[product_id] for product_id in ranked_ids])
+            )
         else:
             preference = np.asarray(
                 state.preference,
                 dtype=np.float64,
             )
 
-            if preference.shape != (embeddings.shape[1],):
+            if preference.shape != (embeddings_by_id[ranked_ids[0]].shape[0],):
                 raise ValueError(
                     "preference dimension must match product embedding dimension"
                 )
 
-        updated_preference = self._optimize(
-            preference=preference,
-            embeddings=embeddings,
+        differences = self._pair_differences(
+            feedback.pairwise_preferences,
+            embeddings_by_id,
         )
+
+        if self.config.variant == "map_refit":
+            updated_preference = self._refit(
+                feedback=feedback,
+                history=history,
+                catalog=catalog,
+                dimension=preference.shape[0],
+            )
+        elif self.config.variant == "sgd_decay":
+            updated_preference = self._sgd_step_decay(
+                preference=preference,
+                differences=differences,
+                interaction_count=state.interaction_count,
+            )
+        else:
+            updated_preference = self._optimize(
+                preference=preference,
+                differences=differences,
+            )
 
         return UserPreferenceState(
             user_id=state.user_id,
@@ -141,32 +172,48 @@ class PreferenceEstimator:
         self,
         product_ids: tuple[str, ...],
         catalog: EmbeddingCatalog,
-    ) -> NDArray[np.float64]:
-        """Retrieve and validate embeddings in ranking order."""
-        embeddings = [
-            np.asarray(
+    ) -> dict[str, NDArray[np.float64]]:
+        """Retrieve and validate embeddings keyed by product ID."""
+        embeddings = {
+            product_id: np.asarray(
                 catalog.get_embedding(product_id),
                 dtype=np.float64,
             )
             for product_id in product_ids
-        ]
+        }
 
         if not embeddings:
             raise ValueError("feedback must contain at least one product")
 
-        first_shape = embeddings[0].shape
+        first_shape = next(iter(embeddings.values())).shape
 
         if len(first_shape) != 1 or first_shape[0] == 0:
             raise ValueError("product embeddings must be non-empty vectors")
 
-        for embedding in embeddings:
+        for embedding in embeddings.values():
             if embedding.shape != first_shape:
                 raise ValueError("all product embeddings must have the same dimension")
 
             if not np.isfinite(embedding).all():
                 raise ValueError("product embeddings must contain only finite values")
 
-        return np.stack(embeddings)
+        return embeddings
+
+    @staticmethod
+    def _pair_differences(
+        pairwise_preferences: tuple[tuple[str, str], ...],
+        embeddings_by_id: dict[str, NDArray[np.float64]],
+    ) -> NDArray[np.float64]:
+        """Return preferred-minus-less-preferred embedding differences."""
+        if not pairwise_preferences:
+            return np.empty((0, 0), dtype=np.float64)
+
+        return np.stack(
+            [
+                embeddings_by_id[preferred] - embeddings_by_id[less_preferred]
+                for preferred, less_preferred in pairwise_preferences
+            ]
+        )
 
     def _initialize_preference(
         self,
@@ -198,27 +245,63 @@ class PreferenceEstimator:
             f"unsupported preference initialization: {self.config.initialization}"
         )
 
+    def _refit(
+        self,
+        feedback: ProcessedFeedback,
+        history: Sequence[ProcessedFeedback],
+        catalog: EmbeddingCatalog,
+        dimension: int,
+    ) -> NDArray[np.float32]:
+        """Fit from zero on every stored pair, including the current feedback."""
+        blocks = []
+
+        for item in (*history, feedback):
+            embeddings = self._get_ranked_embeddings(
+                item.feedback.ranked_product_ids,
+                catalog,
+            )
+            differences = self._pair_differences(item.pairwise_preferences, embeddings)
+
+            if differences.size:
+                blocks.append(differences)
+
+        zero = np.zeros(dimension, dtype=np.float64)
+
+        if not blocks:
+            return zero.astype(np.float32)
+
+        return self._optimize(
+            preference=zero,
+            differences=np.concatenate(blocks),
+        )
+
+    def _sgd_step_decay(
+        self,
+        preference: NDArray[np.float64],
+        differences: NDArray[np.float64],
+        interaction_count: int,
+    ) -> NDArray[np.float32]:
+        """One pass of per-pair SGD with step learning_rate / (1 + decay * n)."""
+        step = self.config.learning_rate / (1.0 + self.config.decay * interaction_count)
+        theta = preference.copy()
+
+        for difference in differences:
+            margin = float(difference @ theta)
+            pairwise_gradient = np.exp(-np.logaddexp(0.0, margin))
+            gradient = -pairwise_gradient * difference
+            gradient += self.config.regularization * theta
+            theta -= step * gradient
+
+        return theta.astype(np.float32)
+
     def _optimize(
         self,
         preference: NDArray[np.float64],
-        embeddings: NDArray[np.float64],
+        differences: NDArray[np.float64],
     ) -> NDArray[np.float32]:
-        """Optimize preferences using pairwise logistic ranking loss."""
-        if len(embeddings) < 2:
+        """Optimize preferences by gradient descent on the pairwise logistic loss."""
+        if len(differences) == 0:
             return preference.astype(np.float32)
-
-        preferred = []
-        less_preferred = []
-
-        for first_index in range(len(embeddings) - 1):
-            for second_index in range(
-                first_index + 1,
-                len(embeddings),
-            ):
-                preferred.append(embeddings[first_index])
-                less_preferred.append(embeddings[second_index])
-
-        differences = np.stack(preferred) - np.stack(less_preferred)
 
         for _ in range(self.config.optimization_steps):
             margins = differences @ preference

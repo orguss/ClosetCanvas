@@ -9,6 +9,7 @@ import pytest
 from numpy.typing import NDArray
 
 from closet_canvas.rl_recommender.config import PreferenceConfig
+from closet_canvas.rl_recommender.feedback import ProcessedFeedback
 from closet_canvas.rl_recommender.preference import PreferenceEstimator
 from closet_canvas.rl_recommender.types import (
     RankingFeedback,
@@ -67,12 +68,34 @@ def state() -> UserPreferenceState:
 def make_feedback(
     ranked_product_ids: tuple[str, ...],
     user_id: str = "user-1",
-) -> RankingFeedback:
-    """Create ranking feedback for a test user."""
-    return RankingFeedback(
+) -> ProcessedFeedback:
+    """Create processed ranking feedback for a test user.
+
+    Mirrors FeedbackProcessor's derived signals. Built directly because a
+    single-item ranking has no pairs or rewards and cannot pass the processor.
+    """
+    feedback = RankingFeedback(
         recommendation_id="recommendation-1",
         user_id=user_id,
         ranked_product_ids=ranked_product_ids,
+    )
+    last_index = max(len(ranked_product_ids) - 1, 1)
+
+    return ProcessedFeedback(
+        feedback=feedback,
+        displayed_positions=tuple(
+            (product_id, position)
+            for position, product_id in enumerate(ranked_product_ids)
+        ),
+        pairwise_preferences=tuple(
+            (ranked_product_ids[first], ranked_product_ids[second])
+            for first in range(len(ranked_product_ids) - 1)
+            for second in range(first + 1, len(ranked_product_ids))
+        ),
+        rewards=tuple(
+            (product_id, 1.0 - rank / last_index)
+            for rank, product_id in enumerate(ranked_product_ids)
+        ),
     )
 
 
@@ -421,3 +444,63 @@ def test_score_rejects_non_finite_embedding(
             state,
             np.array([np.nan, 0.0], dtype=np.float32),
         )
+
+
+def test_update_consumes_pairwise_preferences_from_feedback(
+    estimator: PreferenceEstimator,
+    catalog: MockCatalog,
+    state: UserPreferenceState,
+) -> None:
+    """The estimator must learn from the pairs it is given, not recompute them."""
+    forward = make_feedback(("A", "C"))
+    reversed_pairs = ProcessedFeedback(
+        feedback=forward.feedback,
+        displayed_positions=forward.displayed_positions,
+        pairwise_preferences=(("C", "A"),),
+        rewards=forward.rewards,
+    )
+
+    learned_forward = estimator.update(state=state, feedback=forward, catalog=catalog)
+    learned_reversed = estimator.update(
+        state=state,
+        feedback=reversed_pairs,
+        catalog=catalog,
+    )
+
+    assert learned_forward.preference[0] > 0.0
+    assert learned_reversed.preference[0] < 0.0
+
+
+def test_pairwise_logistic_loss_decreases_monotonically(
+    catalog: MockCatalog,
+) -> None:
+    """Gradient steps on fixed pairs must not increase the regularized loss."""
+    config = PreferenceConfig(
+        learning_rate=0.05,
+        optimization_steps=1,
+        regularization=0.01,
+        initialization="zero",
+    )
+    estimator = PreferenceEstimator(config)
+    pairs = (("A", "B"), ("A", "C"), ("B", "C"))
+    differences = np.stack(
+        [
+            np.asarray(catalog.get_embedding(first), dtype=np.float64)
+            - np.asarray(catalog.get_embedding(second), dtype=np.float64)
+            for first, second in pairs
+        ]
+    )
+
+    def loss(weights: NDArray[np.float64]) -> float:
+        margins = differences @ weights
+        logistic = np.mean(np.logaddexp(0.0, -margins))
+        return float(logistic + 0.5 * config.regularization * weights @ weights)
+
+    weights = np.array([0.3, -0.2], dtype=np.float64)
+    previous = loss(weights)
+
+    for _ in range(50):
+        weights = estimator._optimize(weights, differences).astype(np.float64)
+        current = loss(weights)
+        assert current <= previous + 1e-12
+        previous = current
