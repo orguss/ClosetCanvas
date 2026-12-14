@@ -1,6 +1,6 @@
 # ADR 0002: Stochastic slate sampling with exact propensities
 
-Status: accepted, revised after the ablation (see the Revision section).
+Status: accepted, revised after the ablation (see the Revision section). The open serving question is settled by ADR 0008.
 
 ## Context
 
@@ -27,9 +27,11 @@ propensity 1.0 for the chosen slate, so the logs say nothing about alternatives.
 
 ## Revision (after the ablation)
 
-Serving uses tau = 0 (argmax) by default. The ablation (`docs/benchmark-results.md`) showed
-that tau 0.5 and 1.0 raise Greedy regret from about 7.2 to 10.4 and 11.0. Stochastic slates
-cost roughly 3 to 4 regret units per 30-round user.
+Serving uses tau = 0 (argmax) by default. The first ablation (`docs/benchmark-results.md`)
+showed tau 0.5 and 1.0 raising regret by 3 to 4 units. That run used the pre-fix harness. The
+re-run under the fixed harness shows no such cost (tau 0.5 and 1.0 within noise of tau 0). The
+default is kept only because plan A6 approved deterministic serving. Revisit this default
+(see `docs/benchmark-results.md`, Decisions).
 
 So stochastic sampling is opt-in (`CC_TEMPERATURE`, `SlateConfig.temperature`), not the serving
 default. Logged propensities at tau = 0 are exactly 1.0, so logs from serving alone do not

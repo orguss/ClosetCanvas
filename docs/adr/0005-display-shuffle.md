@@ -1,6 +1,6 @@
 # ADR 0005: Shuffle the displayed order of each slate
 
-Status: accepted
+Status: superseded by ADR 0008 for the pilot. The display follows the model's ranking, at the user's request. The shuffle still exists in the engine as an option.
 
 ## Context
 
