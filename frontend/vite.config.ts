@@ -1,8 +1,8 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-// Dev: the API runs on :8000 (`uv run fastapi dev app/recommender_main.py`).
-const API = process.env.CC_API_URL ?? "http://localhost:8000";
+// Dev: the API runs on 127.0.0.1:8000 (`make api`).
+const API = process.env.CC_API_URL ?? "http://127.0.0.1:8000";
 
 export default defineConfig({
   plugins: [react()],
