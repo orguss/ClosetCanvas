@@ -80,6 +80,9 @@ class CatalogConfig:
         )
 
 
+PREFERENCE_VARIANTS = frozenset({"gradient", "sgd_decay", "map_refit"})
+
+
 @dataclass(frozen=True, slots=True)
 class PreferenceConfig:
     """Configure user preference estimation."""
@@ -88,8 +91,24 @@ class PreferenceConfig:
     optimization_steps: int = 100
     regularization: float = 0.01
     initialization: str = "zero"
+    # "gradient": descent on this round's pairs from the stored state.
+    # "sgd_decay": one pass of per-pair SGD, step learning_rate / (1 + decay * n).
+    # "map_refit": refit from zero on all of the user's stored pairs.
+    variant: str = "gradient"
+    decay: float = 0.0
 
     def __post_init__(self) -> None:
+        if self.variant not in PREFERENCE_VARIANTS:
+            raise ValueError(
+                f"variant must be one of {sorted(PREFERENCE_VARIANTS)}; got {self.variant!r}."
+            )
+
+        object.__setattr__(
+            self,
+            "decay",
+            validate_finite_number(self.decay, "decay", minimum=0.0),
+        )
+
         object.__setattr__(
             self,
             "learning_rate",
@@ -175,7 +194,7 @@ class PolicyConfig:
     regularization: float = 1.0
 
     def __post_init__(self) -> None:
-        valid_policies = {"linucb", "greedy", "random"}
+        valid_policies = {"linucb", "btucb", "greedy", "random"}
 
         if not isinstance(self.name, str) or self.name not in valid_policies:
             raise ValueError(f"name must be one of {sorted(valid_policies)}.")
@@ -212,6 +231,8 @@ class SlateConfig:
     candidate_pool_size: int = 100
     diversity_weight: float = 0.15
     allow_duplicates: bool = False
+    temperature: float = 0.0
+    exploration_rate: float = 0.0
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -251,6 +272,29 @@ class SlateConfig:
             validate_boolean(
                 self.allow_duplicates,
                 "allow_duplicates",
+            ),
+        )
+
+        # 0 selects the deterministic argmax; > 0 samples a softmax over slots.
+        object.__setattr__(
+            self,
+            "temperature",
+            validate_finite_number(
+                self.temperature,
+                "temperature",
+                minimum=0.0,
+            ),
+        )
+
+        # Share of the candidate pool drawn uniformly at random (0 disables).
+        object.__setattr__(
+            self,
+            "exploration_rate",
+            validate_finite_number(
+                self.exploration_rate,
+                "exploration_rate",
+                minimum=0.0,
+                maximum=1.0,
             ),
         )
 

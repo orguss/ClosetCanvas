@@ -17,6 +17,7 @@ from closet_canvas.rl_recommender.types import (
     PolicyDecision,
     RecommendationItem,
     RecommendationSlate,
+    validate_finite_number,
 )
 
 
@@ -74,20 +75,27 @@ class SlateBuilder:
         while len(selected_ids) < slate_size:
             remaining_ids = candidate_ids.difference(selected_ids)
 
-            adjusted_scores = {
-                product_id: self.calculate_mmr_score(
-                    product_id=product_id,
-                    selected_ids=selected_ids,
-                    relevance=relevance,
-                    embeddings=context.candidate_embeddings,
-                )
-                for product_id in remaining_ids
-            }
+            if policy.name == "random":
+                # Uniform baseline: no relevance or diversity ordering. Sequential
+                # uniform sampling without replacement has propensity 1/(N-k) per slot.
+                ordered = sorted(remaining_ids)
+                selected_id = ordered[int(self.rng.integers(len(ordered)))]
+                selection_probability = 1.0 / len(ordered)
+            else:
+                adjusted_scores = {
+                    product_id: self.calculate_mmr_score(
+                        product_id=product_id,
+                        selected_ids=selected_ids,
+                        relevance=relevance,
+                        embeddings=context.candidate_embeddings,
+                    )
+                    for product_id in remaining_ids
+                }
 
-            selected_id, selection_probability = self.select_candidate(
-                adjusted_scores=adjusted_scores,
-                score_by_id=score_by_id,
-            )
+                selected_id, selection_probability = self.select_candidate(
+                    adjusted_scores=adjusted_scores,
+                    score_by_id=score_by_id,
+                )
 
             selected_score = score_by_id[selected_id]
 
@@ -111,6 +119,13 @@ class SlateBuilder:
             for position, product_id in enumerate(selected_ids)
         )
 
+        propensities = [decision.selection_probability for decision in decisions]
+        slate_propensity = (
+            float(np.prod(propensities))
+            if all(value is not None for value in propensities)
+            else None
+        )
+
         return RecommendationSlate(
             recommendation_id=uuid4().hex,
             user_id=context.user_state.user_id,
@@ -118,6 +133,7 @@ class SlateBuilder:
             policy_name=policy.name,
             policy_version=policy.version,
             decisions=tuple(decisions),
+            propensity=slate_propensity,
         )
 
     @staticmethod
@@ -257,14 +273,95 @@ class SlateBuilder:
 
         return float(np.clip(similarity, -1.0, 1.0))
 
+    @staticmethod
+    def slot_probabilities(
+        adjusted_scores: Mapping[str, float],
+        temperature: float,
+    ) -> dict[str, float]:
+        """Return softmax selection probabilities for one slate slot.
+
+        Every candidate receives a strictly positive probability, which the
+        propensity logging needs for off-policy evaluation.
+        """
+        if not adjusted_scores:
+            raise ValueError("no candidates remain for selection")
+
+        validated_temperature = validate_finite_number(
+            temperature,
+            "temperature",
+            minimum=0.0,
+        )
+
+        if validated_temperature == 0.0:
+            raise ValueError("temperature must be positive for softmax probabilities")
+
+        product_ids = list(adjusted_scores)
+        values = np.array(
+            [adjusted_scores[product_id] for product_id in product_ids],
+            dtype=np.float64,
+        )
+
+        logits = values / validated_temperature
+        logits -= logits.max()
+        weights = np.exp(logits)
+        probabilities = weights / weights.sum()
+
+        return {
+            product_id: float(probabilities[index])
+            for index, product_id in enumerate(product_ids)
+        }
+
+    def sample_candidate(
+        self,
+        adjusted_scores: Mapping[str, float],
+        score_by_id: Mapping[str, PolicyScore],
+    ) -> tuple[str, float]:
+        """Sample one candidate and return it with its conditional probability.
+
+        Policy-supplied selection probabilities (for example RandomPolicy's
+        uniform weights) define the distribution when present for every
+        remaining candidate. Otherwise the softmax over adjusted scores does.
+        """
+        product_ids = sorted(adjusted_scores)
+        supplied = [
+            score_by_id[product_id].selection_probability for product_id in product_ids
+        ]
+
+        if all(value is not None for value in supplied) and sum(supplied) > 0.0:
+            weights = np.asarray(supplied, dtype=np.float64)
+            probabilities = weights / weights.sum()
+        else:
+            softmax = self.slot_probabilities(
+                adjusted_scores,
+                self.config.temperature,
+            )
+            probabilities = np.array(
+                [softmax[product_id] for product_id in product_ids],
+                dtype=np.float64,
+            )
+
+        selected_index = int(self.rng.choice(len(product_ids), p=probabilities))
+
+        return (
+            product_ids[selected_index],
+            float(probabilities[selected_index]),
+        )
+
     def select_candidate(
         self,
         adjusted_scores: Mapping[str, float],
         score_by_id: Mapping[str, PolicyScore],
     ) -> tuple[str, float]:
-        """Select the highest-scoring candidate and its conditional probability."""
+        """Select a candidate and its conditional probability.
+
+        Temperature 0 keeps the deterministic argmax (ties broken by policy
+        probabilities, then by ID). Temperature above 0 samples stochastically.
+        """
         if not adjusted_scores:
             raise ValueError("no candidates remain for selection")
+
+        if self.config.temperature > 0.0:
+            return self.sample_candidate(adjusted_scores, score_by_id)
 
         maximum_score = max(adjusted_scores.values())
 

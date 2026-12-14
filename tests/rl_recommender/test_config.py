@@ -192,6 +192,15 @@ def test_slate_config_rejects_invalid_diversity_weight(
         SlateConfig(diversity_weight=diversity_weight)
 
 
+@pytest.mark.parametrize("exploration_rate", [-0.1, 1.1, float("nan")])
+def test_slate_config_rejects_invalid_exploration_rate(
+    exploration_rate: float,
+) -> None:
+    """Exploration rate must be finite and between zero and one."""
+    with pytest.raises(ValueError, match="exploration_rate"):
+        SlateConfig(exploration_rate=exploration_rate)
+
+
 def test_storage_config_normalizes_directory() -> None:
     """Storage directory should be normalized to a Path."""
     config = StorageConfig(directory="data/recommender")
