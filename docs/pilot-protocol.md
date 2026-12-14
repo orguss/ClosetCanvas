@@ -1,0 +1,97 @@
+# Pilot protocol (pre-registered)
+
+Status: pre-registered before any evaluation log is collected. Changes after the first
+session is logged need a dated amendment below, and the analysis must report them.
+
+## Question
+
+Do invited testers rate a slate of five items from the learned recommender higher than a
+slate from a uniform random baseline, on the survey question "How well do these 5 match
+your taste?" (1 to 5)?
+
+## Design
+
+- Local app on one machine (`make up`, or `make api` plus `make ui`). Loopback only, no login.
+- Arm assignment (`CC_ARM_MODE=ab`): each session is assigned `learned` or `random` by an
+  HMAC over its session ID, with a salt held in memory. The split is about 50/50 and
+  cannot be recomputed from the logs (ADR 0008).
+- `learned` serves BT-UCB, deterministic (temperature 0), with the showing cap of 2 and
+  repeat penalty 0.5. `random` draws uniformly from the eligible catalog (ADR 0007).
+- A session settles after two consecutive unchanged slates. It ends on Stop or at 30
+  rankings. The tester answers the survey after Stop, or skips it.
+
+## Outcomes
+
+Primary (decides the pilot):
+- `survey_score`: mean difference, learned minus random, over sessions with a survey.
+
+Secondary (reported, with Holm across all four outcomes):
+- `rounds_to_settle`: first round at which a session has two consecutive unchanged slates.
+  Only settled sessions count. This outcome is partly defined by the displayed order.
+- `repeat_share`: repeated product slots after round 1, divided by all slots after round 1.
+- `no_change_rate`: unchanged slates divided by rounds. Anchored on the displayed order,
+  so it is read with caution (ADR 0007).
+
+Not analysed in this version: prequential Kendall tau. The log holds predicted scores and
+rankings, so it can be computed later, but that needs its own pre-registration.
+
+## Analysis
+
+- `scripts/analyze_pilot.py` only. It reads `rounds.jsonl` and `surveys.jsonl`.
+- Difference of means, percentile bootstrap 95% CI (10,000 resamples, fixed seed), and a
+  two-sided bootstrap p-value. Holm across the four outcomes.
+- Survey records carry the arm but no session ID, so survey scores are analysed by arm
+  and cannot be joined to a session's rounds.
+
+## Sample size
+
+Power was estimated by simulation with the same analysis code. Effect d = 0.5 on the survey
+scale (within-arm SD 1, two-sided alpha 0.05, 200 repetitions per size):
+
+| Completed sessions (both arms) | Estimated power |
+|---|---|
+| 40 | 0.28 |
+| 80 | 0.52 |
+| 120 | 0.735 |
+
+Minimum: 120 completed sessions with a survey score, about 60 per arm. At this size the
+pilot can detect d of about 0.5 at roughly 75% power. It cannot detect smaller effects.
+We did not measure power above 120, and no result is expected to be decisive below it.
+
+## Stopping and exclusions
+
+- One analysis, run once, when 120 sessions with a survey score have completed. No interim
+  looks. If the count is not reached, report that and make no claim.
+- Excluded from the survey comparison: sessions that skipped the survey. They are counted
+  and reported.
+- Excluded from rounds outcomes: sessions with no ranked round.
+- Sessions with an unrecognised arm or missing fields are reported and excluded.
+
+## Data handling
+
+- Only `data/local/evaluation/` is kept. Session data is deleted on Stop and at server
+  start and stop (ADR 0009).
+- Back up with `scripts/backup_evaluation_log.py`. Restore into an empty directory with
+  `scripts/restore_evaluation_log.py`.
+- Records contain keyed session hashes, product IDs, scores and arm labels. No names, no
+  contact details, no free text.
+- Testers must be told what is logged (`docs/pilot-data-notice.md`).
+
+## Before collection
+
+- Dry run passes: `scripts/dry_run_pilot.py` recovers a known effect.
+- Load test passes (`docs/pilot-load-test.md`).
+- Record the git commit for the run in the runbook.
+
+## Limits
+
+- Simulator results are not evidence about people. Only this pilot is.
+- Showing the model's order can inflate "no change" and rounds-to-settle. The survey is
+  the check on that.
+- Deterministic serving means the learned arm has no off-policy estimate. The random A/B
+  comparison is the only valid evidence.
+- Session-only data means every tester starts cold. Early rounds carry the cold-start cost.
+
+## Amendments
+
+None yet.
