@@ -106,10 +106,15 @@ def holm(p_values: list[float]) -> list[float]:
 
 
 def compare(
-    outcome: str, values: dict[str, list[float]], seed: int
+    outcome: str,
+    values: dict[str, list[float]],
+    seed: int,
+    first: str = "learned",
+    second: str = "random",
 ) -> Comparison | None:
-    learned = np.asarray(values["learned"], dtype=float)
-    random_ = np.asarray(values["random"], dtype=float)
+    """Compare two groups as first minus second. Defaults to the pilot arms."""
+    learned = np.asarray(values[first], dtype=float)
+    random_ = np.asarray(values[second], dtype=float)
     if learned.size < 2 or random_.size < 2:
         return None
     rng = np.random.default_rng(seed)
@@ -127,9 +132,42 @@ def compare(
     )
 
 
-def analyse(evaluation_dir: Path, seed: int = 0) -> dict:
-    sessions = session_outcomes(read_jsonl(evaluation_dir / "rounds.jsonl"))
-    surveys = read_jsonl(evaluation_dir / "surveys.jsonl")
+def carryover_share(rows: list[dict]) -> float | None:
+    """Share of rounds whose displayed set holds last round's top-ranked product.
+
+    A log-only retention proxy: high values mean the user keeps seeing the product
+    they ranked first. The first round has no previous round and is skipped.
+    """
+    ordered = sorted(rows, key=lambda item: item["round"])
+    hits = [
+        previous["ranked_product_ids"][0] in current["displayed_product_ids"]
+        for previous, current in zip(ordered, ordered[1:], strict=False)
+        if previous["ranked_product_ids"]
+    ]
+    return sum(hits) / len(hits) if hits else None
+
+
+def before_cutoff(record: dict, since: str | None) -> bool:
+    """True when the record predates the pilot-start cutoff and must be excluded."""
+    return since is not None and record.get("timestamp", "") < since
+
+
+def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> dict:
+    """Summarise the pilot. Rows with a timestamp before ``since`` are excluded.
+
+    ``since`` is the pilot-start cutoff (D2). Dev rows predate it and are dropped.
+    """
+    rounds = [
+        r
+        for r in read_jsonl(evaluation_dir / "rounds.jsonl")
+        if not before_cutoff(r, since)
+    ]
+    surveys = [
+        s
+        for s in read_jsonl(evaluation_dir / "surveys.jsonl")
+        if not before_cutoff(s, since)
+    ]
+    sessions = session_outcomes(rounds)
 
     survey = {arm: [s["score"] for s in surveys if s["arm"] == arm] for arm in ARMS}
     settle = {arm: [] for arm in ARMS}
@@ -147,28 +185,55 @@ def analyse(evaluation_dir: Path, seed: int = 0) -> dict:
                 sum(r["no_change"] for r in row["rounds"]) / len(row["rounds"])
             )
 
+    carryover = {arm: [] for arm in ARMS}
+    display = {"model": [], "random": []}
+    display_no_change = {"model": [], "random": []}
+    display_settle = {"model": [], "random": []}
+    for row in sessions.values():
+        share = carryover_share(row["rounds"])
+        if share is not None:
+            carryover[row["arm"]].append(share)
+        if not row["rounds"]:
+            continue
+        order = row["rounds"][0].get("display_order", "model")
+        if order not in display:
+            continue
+        rate = sum(r["no_change"] for r in row["rounds"]) / len(row["rounds"])
+        display_no_change[order].append(rate)
+        if row["settled_at"] is not None:
+            display_settle[order].append(float(row["settled_at"]))
+
     comparisons = [
         compare("survey_score", survey, seed),
         compare("rounds_to_settle", settle, seed),
         compare("repeat_share", repeats, seed),
         compare("no_change_rate", no_change, seed),
+        compare("favourite_carryover", carryover, seed),
+    ]
+    # Display order is a separate split from arm: it is compared within the log only.
+    display_comparisons = [
+        compare("display_no_change_rate", display_no_change, seed, "random", "model"),
+        compare("display_rounds_to_settle", display_settle, seed, "random", "model"),
+    ]
+    names = [
+        "survey_score",
+        "rounds_to_settle",
+        "repeat_share",
+        "no_change_rate",
+        "favourite_carryover",
     ]
     present = [c for c in comparisons if c is not None]
+    present += [c for c in display_comparisons if c is not None]
     adjusted = holm([c.p_value for c in present])
     return {
+        "since": since,
         "sessions": len(sessions),
         "surveys": len(surveys),
         "comparisons": [
             {**asdict(c), "p_holm": p} for c, p in zip(present, adjusted, strict=True)
         ],
         "skipped": [
-            name
-            for name, c in zip(
-                ["survey_score", "rounds_to_settle", "repeat_share", "no_change_rate"],
-                comparisons,
-                strict=True,
-            )
-            if c is None
+            name for name, c in zip(names, comparisons, strict=True) if c is None
         ],
     }
 
@@ -177,8 +242,11 @@ def analyse(evaluation_dir: Path, seed: int = 0) -> dict:
 def main(
     evaluation_dir: Path = Path("data/local/evaluation"),
     output: Path | None = None,
+    since: str | None = typer.Option(
+        None, help="Pilot-start cutoff, ISO timestamp. Earlier rows are excluded."
+    ),
 ) -> None:
-    result = analyse(evaluation_dir)
+    result = analyse(evaluation_dir, since=since)
     text = json.dumps(result, indent=2)
     if output is not None:
         output.write_text(text + "\n", encoding="utf-8")
