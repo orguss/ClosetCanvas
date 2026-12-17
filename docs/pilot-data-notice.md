@@ -41,3 +41,6 @@ stated that the data is open-source and may be used for this project.
 You may skip the survey. You may stop at any time. You may ask the operator to delete the
 evaluation log (the operator should check with the protocol before doing this, since the
 analysis depends on it).
+
+Each ranked round also records how the slate was shown (model or shuffled order) and the
+serving temperature. Neither identifies anyone.
