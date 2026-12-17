@@ -15,6 +15,7 @@ def _round(session, arm, number, no_change, repeat_count=0):
         "arm": arm,
         "round": number,
         "displayed_product_ids": ["a", "b", "c", "d", "e"],
+        "ranked_product_ids": ["a", "b", "c", "d", "e"],
         "no_change": no_change,
         "repeat_count": repeat_count,
     }
@@ -93,3 +94,45 @@ def test_dry_run_recovers_a_known_effect(tmp_path):
     survey = next(c for c in result["comparisons"] if c["outcome"] == "survey_score")
 
     assert survey["ci_low"] <= 0.5 <= survey["ci_high"]
+
+
+def test_cutoff_excludes_rows_before_pilot_start(tmp_path):
+    rows = [
+        {**_round("dev", "learned", n, True), "timestamp": "2026-12-14T00:00:00+00:00"}
+        for n in (1, 2, 3)
+    ]
+    rows += [
+        {
+            **_round("pilot", "learned", n, False),
+            "timestamp": "2026-12-18T00:00:00+00:00",
+        }
+        for n in (1, 2)
+    ]
+    (tmp_path / "rounds.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n"
+    )
+    (tmp_path / "surveys.jsonl").write_text(
+        json.dumps(
+            {"score": 2, "arm": "learned", "timestamp": "2026-12-14T00:00:00+00:00"}
+        )
+        + "\n"
+    )
+    result = analysis.analyse(tmp_path, since="2026-12-17T00:00:00+00:00")
+    assert result["sessions"] == 1
+    assert result["surveys"] == 0
+    assert result["since"] == "2026-12-17T00:00:00+00:00"
+
+
+def test_carryover_is_one_when_the_top_product_stays_on_screen():
+    rows = [_round("s", "learned", 1, False), _round("s", "learned", 2, False)]
+    assert analysis.carryover_share(rows) == 1.0
+
+
+def test_carryover_is_zero_when_the_top_product_leaves():
+    first = _round("s", "learned", 1, False)
+    second = {**_round("s", "learned", 2, False), "displayed_product_ids": ["x", "y"]}
+    assert analysis.carryover_share([first, second]) == 0.0
+
+
+def test_carryover_needs_two_rounds():
+    assert analysis.carryover_share([_round("s", "learned", 1, False)]) is None

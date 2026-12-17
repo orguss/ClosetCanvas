@@ -51,8 +51,11 @@ def write_synthetic_log(
                     "arm": arm,
                     "round": number,
                     "displayed_product_ids": ["a", "b", "c", "d", "e"],
+                    "ranked_product_ids": ["a", "b", "c", "d", "e"],
                     "no_change": number >= 2,
                     "repeat_count": 0 if number == 1 else int(rng.integers(0, 2)),
+                    "display_order": "model",
+                    "timestamp": "2026-01-01T00:00:00+00:00",
                 }
             )
     directory.mkdir(parents=True, exist_ok=True)

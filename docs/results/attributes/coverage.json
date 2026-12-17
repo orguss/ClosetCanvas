@@ -1,0 +1,23 @@
+{
+  "items": 1000,
+  "coverage": {
+    "colour_known": 0.206,
+    "garment_known": 1.0
+  },
+  "colour_counts": {
+    "unknown": 794,
+    "black": 72,
+    "blue": 51,
+    "white": 25,
+    "red": 15,
+    "green": 13,
+    "grey": 9,
+    "brown": 5,
+    "navy": 4,
+    "beige": 3,
+    "purple": 3,
+    "orange": 2,
+    "pink": 2,
+    "yellow": 2
+  }
+}
