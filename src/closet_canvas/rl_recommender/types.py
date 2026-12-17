@@ -98,29 +98,35 @@ class UserPreferenceState:
     preference: tuple[float, ...] | None = None
     interaction_count: int = 0
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    # Onboarding prior: the preference right after onboarding. None before onboarding.
+    prior: tuple[float, ...] | None = None
 
     def __post_init__(self) -> None:
         validate_id(self.user_id, "user_id")
         validate_nonnegative_integer(self.interaction_count, "interaction_count")
         validate_timestamp(self.updated_at, "updated_at")
+        object.__setattr__(
+            self, "preference", _validated_vector(self.preference, "preference")
+        )
+        object.__setattr__(self, "prior", _validated_vector(self.prior, "prior"))
 
-        if self.preference is None:
-            return
 
-        if isinstance(self.preference, (str, bytes)):
-            raise ValueError("preference must be a numeric sequence.")
+def _validated_vector(values: Any, field_name: str) -> tuple[float, ...] | None:
+    if values is None:
+        return None
 
-        try:
-            preference = tuple(
-                validate_finite_number(value, "preference") for value in self.preference
-            )
-        except TypeError as exc:
-            raise ValueError("preference must be a numeric sequence.") from exc
+    if isinstance(values, (str, bytes)):
+        raise ValueError(f"{field_name} must be a numeric sequence.")
 
-        if not preference:
-            raise ValueError("preference must not be empty.")
+    try:
+        vector = tuple(validate_finite_number(value, field_name) for value in values)
+    except TypeError as exc:
+        raise ValueError(f"{field_name} must be a numeric sequence.") from exc
 
-        object.__setattr__(self, "preference", preference)
+    if not vector:
+        raise ValueError(f"{field_name} must not be empty.")
+
+    return vector
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,6 +218,9 @@ class RecommendationSlate:
     policy_version: str
     decisions: tuple[PolicyDecision, ...] = ()
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    decision_state: UserPreferenceState | None = None
+    candidate_product_ids: tuple[str, ...] = ()
+    propensity: float | None = None
 
     def __post_init__(self) -> None:
         validate_id(self.recommendation_id, "recommendation_id")
@@ -219,6 +228,33 @@ class RecommendationSlate:
         validate_id(self.policy_name, "policy_name")
         validate_id(self.policy_version, "policy_version")
         validate_timestamp(self.created_at, "created_at")
+
+        if self.propensity is not None:
+            object.__setattr__(
+                self,
+                "propensity",
+                validate_finite_number(
+                    self.propensity,
+                    "propensity",
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+            )
+
+        if self.decision_state is not None:
+            if not isinstance(self.decision_state, UserPreferenceState):
+                raise ValueError("decision_state must be a UserPreferenceState.")
+
+            if self.decision_state.user_id != self.user_id:
+                raise ValueError("decision_state user_id must match the slate user_id.")
+
+            if self.decision_state.preference is None:
+                raise ValueError("decision_state must contain a preference vector.")
+
+        candidate_product_ids = normalize_ids(
+            self.candidate_product_ids,
+            "candidate_product_ids",
+        )
 
         try:
             items = tuple(self.items)
@@ -257,8 +293,16 @@ class RecommendationSlate:
                     "Each policy decision must match its displayed slate item."
                 )
 
+        if candidate_product_ids and not set(product_ids).issubset(
+            candidate_product_ids
+        ):
+            raise ValueError(
+                "Slate items must belong to candidate_product_ids when a pool is recorded."
+            )
+
         object.__setattr__(self, "items", items)
         object.__setattr__(self, "decisions", decisions)
+        object.__setattr__(self, "candidate_product_ids", candidate_product_ids)
 
 
 @dataclass(frozen=True, slots=True)

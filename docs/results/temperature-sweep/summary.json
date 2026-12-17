@@ -1,0 +1,103 @@
+{
+  "rule": "largest tau with |regret diff| <= 0.3 and retention diff >= 0 versus tau = 0 at the primary round; else smallest positive grid value (owner decision)",
+  "grid": [
+    0.0,
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.0
+  ],
+  "primary_round": 30,
+  "units": 2000,
+  "qualifying": [
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.0
+  ],
+  "chosen_temperature": 2.0,
+  "owner_decision_needed": false,
+  "rows": [
+    {
+      "tau": 0.05,
+      "regret_diff_mean": -7.967608520382674e-05,
+      "regret_diff_ci": [
+        -0.013692813435664565,
+        0.013921508563762874
+      ],
+      "retention_diff_mean": -0.0003999999999999999,
+      "within_regret_tolerance": true,
+      "retention_not_lower": false,
+      "p_raw": 0.9932006799320068,
+      "p_holm": 0.9932006799320068
+    },
+    {
+      "tau": 0.1,
+      "regret_diff_mean": -0.01284982423714835,
+      "regret_diff_ci": [
+        -0.026520194565116964,
+        0.0008881996471962027
+      ],
+      "retention_diff_mean": 0.011400000000000002,
+      "within_regret_tolerance": true,
+      "retention_not_lower": true,
+      "p_raw": 0.06469353064693531,
+      "p_holm": 0.12938706129387062
+    },
+    {
+      "tau": 0.25,
+      "regret_diff_mean": -0.037749664137978145,
+      "regret_diff_ci": [
+        -0.051436622503958175,
+        -0.024011153117543697
+      ],
+      "retention_diff_mean": 0.016200000000000003,
+      "within_regret_tolerance": true,
+      "retention_not_lower": true,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0005999400059994001
+    },
+    {
+      "tau": 0.5,
+      "regret_diff_mean": -0.037418814172064295,
+      "regret_diff_ci": [
+        -0.050452528630651514,
+        -0.024310123342662315
+      ],
+      "retention_diff_mean": 0.018400000000000003,
+      "within_regret_tolerance": true,
+      "retention_not_lower": true,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0005999400059994001
+    },
+    {
+      "tau": 1.0,
+      "regret_diff_mean": -0.034600634741388914,
+      "regret_diff_ci": [
+        -0.04793063561033391,
+        -0.021072254616973384
+      ],
+      "retention_diff_mean": 0.0199,
+      "within_regret_tolerance": true,
+      "retention_not_lower": true,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0005999400059994001
+    },
+    {
+      "tau": 2.0,
+      "regret_diff_mean": -0.03475282902468652,
+      "regret_diff_ci": [
+        -0.04811277159765711,
+        -0.021740024476619203
+      ],
+      "retention_diff_mean": 0.018300000000000004,
+      "within_regret_tolerance": true,
+      "retention_not_lower": true,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0005999400059994001
+    }
+  ]
+}

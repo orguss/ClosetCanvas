@@ -16,3 +16,6 @@ scripts
 .env
 *.jpg
 *.png
+data
+frontend/node_modules
+frontend/dist

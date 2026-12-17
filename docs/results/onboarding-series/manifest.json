@@ -1,0 +1,14 @@
+{
+  "git_sha": "3514546b693926a012fb2ff1bedfcdc20c8abdde-dirty",
+  "config_sha256": "561b9fa093ec3e31a3a379f82bc91704c3ada7215fe67b973a8cc45f32f2e33b",
+  "catalog_manifest_sha256": "0d8ac41d9a0de34771429e21dbbac56d93d7f00a83cc975e94683b3da6b44d76",
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "nuisance_seed": 20261209,
+  "bootstrap_seed": 0
+}

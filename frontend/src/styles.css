@@ -1,0 +1,276 @@
+/* Palette roles from the dataviz reference palette (light values; dark overrides below). */
+:root {
+  color-scheme: light;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e3e3e3;
+  --accent: #257de0;
+  --error: #dc3c3d;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--text-primary);
+  background: var(--surface-1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #383838;
+    --accent: #338ced;
+    --error: #eb6263;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-1: #191919;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --grid: #383838;
+  --accent: #338ced;
+  --error: #eb6263;
+}
+
+body {
+  margin: 0;
+  background: var(--surface-1);
+}
+
+.app nav {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--grid);
+}
+
+.app nav a {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.app nav a[aria-current="page"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.brand {
+  font-weight: 700;
+  margin-right: auto;
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.page h1 {
+  margin-top: 0;
+}
+
+.lead,
+.note {
+  color: var(--text-secondary);
+}
+
+.error {
+  color: var(--error);
+  font-weight: 600;
+}
+
+button {
+  font: inherit;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.secondary {
+  background: transparent;
+  color: var(--text-primary);
+  border-color: var(--grid);
+}
+
+input[type="number"],
+select {
+  font: inherit;
+  padding: 4px 6px;
+  margin-left: 6px;
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.round-counter {
+  margin: 0 auto 0 0;
+  color: var(--text-secondary);
+}
+
+.slate-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.slate-card {
+  display: grid;
+  grid-template-columns: 32px 72px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 1px solid var(--grid);
+  border-radius: 8px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.rank-badge {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.slate-image {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--grid);
+}
+
+.slate-title {
+  font-weight: 600;
+}
+
+.slate-sub {
+  color: var(--text-secondary);
+  font-size: 0.9em;
+}
+
+.slate-buttons button {
+  background: transparent;
+  color: var(--text-primary);
+  border-color: var(--grid);
+  margin-left: 4px;
+}
+
+.actions {
+  margin: 12px 0;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: flex-end;
+}
+
+.controls fieldset {
+  border: 1px solid var(--grid);
+  border-radius: 8px;
+}
+
+.chart-box {
+  width: 100%;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-top: 8px;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--grid);
+}
+
+.small-multiples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+}
+
+.small-multiples figure {
+  margin: 0;
+}
+
+.small-multiples figcaption {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.top-picks-row {
+  display: flex;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+  flex-wrap: wrap;
+}
+
+.top-picks-row li {
+  display: flex;
+  flex-direction: column;
+  width: 120px;
+  font-size: 0.85rem;
+}
+
+.top-picks-row img {
+  width: 120px;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.dev-panel {
+  margin-top: 2rem;
+}
+
+.onboarding-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+}
+
+.onboarding-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  padding: 0.5rem;
+  background: transparent;
+  text-align: left;
+}
+
+.onboarding-card--selected {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}

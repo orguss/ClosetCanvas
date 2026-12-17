@@ -51,7 +51,7 @@ e_i \in \mathbb{R}^{d}
 
 represent its embedding, where \(d\) is the embedding dimension.
 
-Closet Canvas represents product images using fixed pretrained visual or multimodal embeddings (for example, EmbeddingGemma-2 or SigLIP2); `ProductCatalog` is model-agnostic and accepts any finite float32 embedding matrix. These embeddings provide a shared feature space for comparing products and estimating user preferences.
+Closet Canvas represents product images using fixed pretrained visual or multimodal embeddings (currently EmbeddingGemma-2, image-only; see `docs/adr/0001-embedding-choice.md`); `ProductCatalog` is model-agnostic and accepts any finite float32 embedding matrix. These embeddings provide a shared feature space for comparing products and estimating user preferences.
 
 The catalog also maintains product metadata, which supports filtering and candidate retrieval.
 
@@ -565,3 +565,14 @@ The simulator validates the loop, the feedback budget and the metrics. Its utili
 ### Calibration on real data
 
 `scripts/fit_personas.py` fits one anchor per user from positively rated items in `working_set/v1`. On `catalog_1k_v1` with at least three items rated 4 or higher it yields 291 users. In the raw embedding space, median concentration is 0.88 and half-history stability is 0.82. Centering by removing the catalog's mean normalized embedding drops concentration to 0.61 and stability to 0.14 across 66 users with four or more items, showing that raw-space coherence is inflated by a common component across items.
+
+## Current design (pilot baseline)
+
+- Session flow and stop rule: `docs/adr/0007-stop-rule-and-repeat-control.md`.
+- Serving, arms and the evaluation log: `docs/adr/0008-logging-and-serving.md`.
+- Session data lifetime, loopback binding, no login: `docs/adr/0009-session-scoped-local-data.md`.
+- Seeded per-request randomness (`rl_recommender/seeding.py`): the pool and slate draws for
+  a request depend only on the seed, session, interaction count and purpose, so they replay
+  after a restart.
+- Regret in the simulator is measured against the best item in the whole catalog, so it is
+  comparable across policies (benchmark protocol, Amendment 3).

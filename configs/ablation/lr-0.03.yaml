@@ -1,0 +1,17 @@
+# Ablation point: lr-0.03 (sensitivity analysis, not the pre-registered benchmark).
+personas:
+- stable
+- diverse
+- noisy
+policies:
+- random
+- greedy
+- linucb
+- btucb
+users_per_persona: 100
+seeds:
+- 1
+rounds: 30
+bootstrap_resamples: 2000
+nuisance_seed: 20261209
+preference_learning_rate: 0.03

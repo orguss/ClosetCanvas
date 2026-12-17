@@ -74,8 +74,8 @@ flowchart TD
         PRODUCTS --> TEXT["Prepare Text<br/>title + features_text"]
         PRODUCTS --> IMAGES["Prepare Product Images"]
 
-        TEXT --> TEXTENC["SigLIP2 Text Encoder"]
-        IMAGES --> IMAGEENC["SigLIP2 Image Encoder"]
+        TEXT --> TEXTENC["Text fusion (deferred, ADR 0001)"]
+        IMAGES --> IMAGEENC["EmbeddingGemma-2 Image Encoder"]
 
         TEXTENC --> TEXTVEC["Text Embeddings"]
         IMAGEENC --> IMAGEVEC["Image Embeddings"]
@@ -310,7 +310,7 @@ One row per review or interaction, containing:
 
 ## Stage 5: Embedding Generation
 
-Generate separate text and image representations for each processed product using SigLIP2.
+Generate one image embedding per processed product using EmbeddingGemma-2 (768-d, Matryoshka 256-d truncation). Text fusion is deferred; see `docs/adr/0001-embedding-choice.md`.
 
 - Encode `title` and `features_text` to generate text embeddings.
 - Encode available product images to generate image embeddings.
@@ -368,3 +368,11 @@ Apply validation and version tracking throughout the pipeline.
 - Track dataset, model, preprocessing, and policy versions.
 - Maintain audit records for rejected, unresolved, unmatched, and failed records.
 - Monitor data quality and consistency between offline processing and online recommendations.
+## Session data and the evaluation log (current)
+
+Session data (preference state, slates, interactions, feedback) lives in one directory per
+session under `data/local/sessions/`. Stop deletes it, and so does starting or stopping the
+server (`docs/adr/0009-session-scoped-local-data.md`). The anonymized evaluation log
+(`data/local/evaluation/rounds.jsonl`, `surveys.jsonl`) is kept; its fields are listed in
+`docs/pilot-data-notice.md`. Earlier references to a per-user storage directory describe the
+previous layout.

@@ -45,6 +45,7 @@ dev = [
     "pip>=26.2.2",
     "pre-commit>=4.5.1",
     "pytest>=9.1.1",
+    "pyyaml>=6.0.2",
     "ruff>=0.16.6",
 ]
 

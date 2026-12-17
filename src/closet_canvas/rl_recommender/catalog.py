@@ -457,8 +457,13 @@ class ProductCatalog:
         product_ids: Iterable[str] | None = None,
         department: str | None = None,
         chunk_size: int = 65_536,
+        rng: np.random.Generator | None = None,
     ) -> tuple[str, ...]:
-        """Retrieve the most similar products using chunked exact search."""
+        """Retrieve the most similar products using chunked exact search.
+
+        A zero query (cold start) returns a uniform random sample. Pass a seeded
+        ``rng`` for reproducible samples; without one, sampling is unseeded.
+        """
         if isinstance(limit, bool) or not isinstance(limit, Integral):
             raise TypeError("Limit must be an integer.")
 
@@ -523,7 +528,7 @@ class ProductCatalog:
                 return ()
 
         if is_cold_start:
-            rng = np.random.default_rng()
+            sampler = rng if rng is not None else np.random.default_rng()
 
             reservoir = []
             eligible_count = 0
@@ -553,7 +558,7 @@ class ProductCatalog:
                     if len(reservoir) < limit:
                         reservoir.append(index)
                     else:
-                        replacement_index = int(rng.integers(0, eligible_count))
+                        replacement_index = int(sampler.integers(0, eligible_count))
 
                         if replacement_index < limit:
                             reservoir[replacement_index] = index

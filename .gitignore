@@ -1,14 +1,32 @@
 *.cache
 *.csv
 *.json
+# Frontend project config must be tracked despite the blanket *.json rule above
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/tsconfig*.json
+# Committed test fixtures (CI loads the tiny catalog) despite the blanket *.json rule above
+!tests/fixtures/**/*.json
 *.jsonl
 *.jsonl.gz
 .env
 __pycache__/
-results/
+/results/
 data/
 Closet Canvas.one
 OLD/
 raw/images/
 models/
 scripts/raw_data/work/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+
+# Committed benchmark evidence (docs/results/*.json). Raw runs stay in the ignored /results/.
+!docs/results/
+!docs/results/**/*.json
+# Raw per-round benchmark arrays are large binaries; keep them local
+docs/results/**/*.npz
