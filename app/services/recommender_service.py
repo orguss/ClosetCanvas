@@ -21,7 +21,11 @@ from typing import Any
 
 from app.logging_config import get_logger
 from app.recommender_settings import RecommenderSettings
-from closet_canvas.rl_recommender.arms import LEARNED, assign_arm
+from closet_canvas.rl_recommender.arms import (
+    LEARNED,
+    assign_arm,
+    assign_display_order,
+)
 from closet_canvas.rl_recommender.catalog import ProductCatalog
 from closet_canvas.rl_recommender.config import (
     PolicyConfig,
@@ -272,6 +276,9 @@ class RecommenderService:
         template = self._onboarding_template(department) if onboard else ()
         session_id = uuid.uuid4().hex
         arm = assign_arm(session_id, self._salt, self.settings.arm_mode)
+        display_order = assign_display_order(
+            session_id, self._salt, self.settings.display_order
+        )
         session_dir = self._session_dir(session_id)
         with self._lock:
             session_dir.mkdir(parents=True, exist_ok=False)
@@ -291,6 +298,7 @@ class RecommenderService:
                 template=list(template),
                 onboarded=False,
                 onboarding_picks=None,
+                display_order=display_order,
             )
         _log.info("session_created", extra={"session_hash": self._hash(session_id)})
         return session_id
@@ -351,7 +359,9 @@ class RecommenderService:
             recommender = self._recommender(session_dir, arm)
             try:
                 slate = recommender.recommend(
-                    session_id, department=meta.get("department")
+                    session_id,
+                    department=meta.get("department"),
+                    display_order=meta.get("display_order", "model"),
                 )
             except EligibleCatalogExhaustedError as exc:
                 raise ConflictError(
@@ -492,6 +502,8 @@ class RecommenderService:
                 preference=slate.decision_state.preference,
                 stop_reason=progress.stop_reason,
                 timestamp=_now(),
+                display_order=self._meta(session_dir).get("display_order", "model"),
+                temperature=self.settings.temperature,
             )
 
         _log.info(

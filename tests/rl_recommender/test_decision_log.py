@@ -72,6 +72,8 @@ def test_round_record_has_the_pilot_fields(tmp_path):
         "repeat_count",
         "preference_hash",
         "stop_reason",
+        "display_order",
+        "temperature",
         "timestamp",
     }
     assert set(record) == expected

@@ -21,13 +21,16 @@ class RecommenderSettings(BaseSettings):
     policy: str = "btucb"
     # "learned": every session gets the learned policy. "ab": 50/50 learned vs random.
     arm_mode: str = "learned"
+    # "model": show rank order. "random": show a seeded shuffle. "ab": 50/50 per session.
+    display_order: str = "model"
     slate_size: int = 5
     candidate_pool_size: int = 100
     exploration: float = 1.0
     # First slate of a session is argmax; later slates sample at this temperature (D1).
-    # Provisional value until the pre-registered sweep (plan C7/C8) sets it.
+    # Set by the pre-registered S0 sweep (docs/results/temperature-sweep/summary.json):
+    # largest grid value within tolerance with retention not lower. This is the grid edge (2.0 of 0..2).
     # No exploration slice: exploration_rate stays 0.
-    temperature: float = 1.0
+    temperature: float = 2.0
     exploration_rate: float = 0.0
     diversity_weight: float = 0.15
     # Chosen by scripts/sweep_repeat_penalty.py (docs/results/repeat-penalty-sweep).

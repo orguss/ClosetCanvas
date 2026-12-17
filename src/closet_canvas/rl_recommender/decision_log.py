@@ -64,8 +64,14 @@ class EvaluationLog:
         preference: Sequence[float] | np.ndarray,
         stop_reason: str | None,
         timestamp: str,
+        display_order: str = "model",
+        temperature: float | None = None,
     ) -> dict[str, Any]:
-        """Append one ranked round. Returns the record written."""
+        """Append one ranked round. Returns the record written.
+
+        ``display_order`` is how the slate was shown (model or random). ``temperature``
+        is the serving temperature in force when the slate was built.
+        """
         record = {
             "record_type": "round",
             "session_hash": self.session_hash(session_id),
@@ -81,6 +87,8 @@ class EvaluationLog:
             "repeat_count": repeat_count,
             "preference_hash": self.preference_hash(preference),
             "stop_reason": stop_reason,
+            "display_order": display_order,
+            "temperature": temperature,
             "timestamp": timestamp,
         }
         self._append(ROUNDS_FILE, record)

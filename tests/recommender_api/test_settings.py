@@ -7,9 +7,19 @@ def test_serving_defaults_sample_after_first_slate() -> None:
     settings = RecommenderSettings()
 
     # D1: later slates sample (temperature > 0); the first slate is argmax in code.
-    assert settings.temperature > 0.0
+    assert (
+        settings.temperature == 2.0
+    )  # S0 sweep result (temperature-sweep/summary.json)
     assert settings.exploration_rate == 0.0
     assert settings.preference_variant == "gradient"
+
+
+def test_arm_mode_defaults_to_learned_and_reads_ab(monkeypatch) -> None:
+    monkeypatch.delenv("CC_ARM_MODE", raising=False)
+    assert RecommenderSettings().arm_mode == "learned"
+
+    monkeypatch.setenv("CC_ARM_MODE", "ab")
+    assert RecommenderSettings().arm_mode == "ab"
 
 
 def test_temperature_reads_from_prefixed_environment(monkeypatch) -> None:
