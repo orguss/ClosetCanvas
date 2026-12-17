@@ -93,3 +93,49 @@ mean regret among penalties with repeat share at most 5%.
 Results from the earlier 4-policy run (`docs/results/benchmark-07d400400321`) used the old
 regret definition and the non-uniform random arm. They are kept for history and are not
 comparable with the rerun.
+
+## Amendment 4 (2026-12-17, pre-registered; before any retention, drift or serving-temperature run)
+
+Adds a retention metric, a learner-drift scenario and gates for the learner's drift away from
+the stated preference. Nothing in this amendment has been run when it is written. The protocol
+rules below are fixed before any result exists.
+
+**Metrics** (defined in `closet_canvas.rl_recommender.evaluation`, unit-tested on known values):
+
+- `anchor_retention`: anchor = centroid of the user's onboarding picks, fixed after onboarding.
+  Threshold tau_u = 10th percentile of catalog cosine to the anchor. Per round, the share of
+  shown items with cosine at or above tau_u. Simulation-only: the anchor is the synthetic user's
+  stated preference, not a real user's.
+- `drift`: mean cosine of each slate's items to the previous round's top-ranked item. Diagnostic
+  for H3, not a decision metric.
+- `reinforcement_share`: share of rounds where the user's ranking equals the displayed order.
+  Diagnostic for H5.
+- `target_share`: deferred to the drift scenario (its target set is defined there).
+
+Per-round fields are recorded from C3. Simulator summaries aggregate them from C5 onward.
+
+**Gate S0 (serving temperature).** Grid: tau in {0.05, 0.1, 0.25, 0.5, 1.0, 2.0}, learned arm,
+same users and seeds as the primary run. Choose the largest tau whose round-30 regret is within
+0.3 of tau = 0 and whose round-30 `anchor_retention` is no lower than at tau = 0. If none
+qualifies, the provisional default (1.0) is replaced by the smallest grid value above 0 and the
+owner is told. Reported with Holm-corrected paired intervals.
+
+**Gate S1 (fixes).**
+
+1. Baseline: current BT-UCB at the S0 temperature, onboarding on, learner-drift scenario. A fix
+   is considered only if `anchor_retention` falls significantly across rounds in the baseline.
+   If it does not, no fix is chosen from the plan.
+2. Each fix against the baseline, same users and seeds. Primary: `anchor_retention` at round 30.
+   Secondary: regret at round 30, noise threshold 0.3. Holm across comparisons.
+3. A fix passes only if retention improves significantly and regret does not worsen beyond 0.3.
+4. Both scenarios (learner-drift and two-mode) must pass before any default changes.
+
+**Gate S2.** Onboarding enters the simulator once. Results before and after are reported
+separately and not compared as one series.
+
+**Power.** Before the baseline run, estimate by simulation the number of users per persona needed
+to detect a retention difference of 0.05 with 80% power at the Holm-corrected level. Report the
+estimate; the users-per-persona count is set from it only if it is larger than the current 200.
+
+**Scope.** The learner-drift scenario keeps the true taste fixed and removes `drift_rate`. The
+existing `evolving` persona (true taste drift) stays as a separate scenario.
