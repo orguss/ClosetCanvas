@@ -406,3 +406,45 @@ def test_rounds_to_threshold_returns_first_crossing() -> None:
 
 def test_rounds_to_threshold_returns_none_when_never_reached() -> None:
     assert rounds_to_threshold([0.1, 0.2], threshold=0.5) is None
+
+
+class TestAnchorMetrics:
+    """Known-value checks for retention, threshold and drift helpers (N2)."""
+
+    CATALOG = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.6, 0.8]])
+
+    def test_threshold_is_quantile_of_catalog_cosine(self) -> None:
+        from closet_canvas.rl_recommender.evaluation import anchor_threshold
+
+        # Cosines to [1, 0] are [1, 0, -1, 0.6]; sorted [-1, 0, 0.6, 1].
+        # Median is between 0 and 0.6 at 0.3 (linear interpolation).
+        assert anchor_threshold(
+            self.CATALOG, [1.0, 0.0], quantile=0.5
+        ) == pytest.approx(0.3)
+
+    def test_threshold_rejects_bad_quantile(self) -> None:
+        from closet_canvas.rl_recommender.evaluation import anchor_threshold
+
+        with pytest.raises(ValueError, match="quantile"):
+            anchor_threshold(self.CATALOG, [1.0, 0.0], quantile=1.0)
+
+    def test_retention_is_share_at_or_above_threshold(self) -> None:
+        from closet_canvas.rl_recommender.evaluation import anchor_retention
+
+        shown = np.array([[1.0, 0.0], [0.0, 1.0]])
+        assert anchor_retention(shown, [1.0, 0.0], threshold=0.5) == pytest.approx(0.5)
+        assert anchor_retention(shown, [1.0, 0.0], threshold=-2.0) == pytest.approx(1.0)
+        # Cosine 0 meets threshold 0.0 (inclusive comparison).
+        assert anchor_retention(shown, [1.0, 0.0], threshold=0.0) == pytest.approx(1.0)
+
+    def test_mean_cosine_to_reference(self) -> None:
+        from closet_canvas.rl_recommender.evaluation import mean_cosine_to
+
+        shown = np.array([[1.0, 0.0], [0.0, 1.0]])
+        assert mean_cosine_to(shown, [1.0, 0.0]) == pytest.approx(0.5)
+
+    def test_zero_vectors_are_rejected(self) -> None:
+        from closet_canvas.rl_recommender.evaluation import mean_cosine_to
+
+        with pytest.raises(ValueError, match="non-zero"):
+            mean_cosine_to([[0.0, 0.0]], [1.0, 0.0])

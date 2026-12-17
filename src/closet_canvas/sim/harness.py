@@ -20,8 +20,11 @@ from closet_canvas.rl_recommender.config import (
     validate_positive_integer,
 )
 from closet_canvas.rl_recommender.evaluation import (
+    anchor_retention,
+    anchor_threshold,
     calculate_pairwise_accuracy,
     calculate_regret,
+    mean_cosine_to,
 )
 from closet_canvas.rl_recommender.feedback import FeedbackProcessor
 from closet_canvas.rl_recommender.policies import (
@@ -62,6 +65,16 @@ class RoundResult:
     mean_utility: float
     pairwise_accuracy: float
     shown_product_ids: tuple[str, ...]
+    ranked_product_ids: tuple[str, ...] = ()
+    # Share of shown items within the anchor threshold; None without an anchor.
+    anchor_retention: float | None = None
+    # Mean cosine of this slate to the previous round's top-ranked item; None in round 1.
+    drift: float | None = None
+
+    @property
+    def unchanged(self) -> bool:
+        """True when the user's ranking equals the displayed order (no change)."""
+        return self.ranked_product_ids == self.shown_product_ids
 
 
 # Chosen by scripts/sweep_repeat_penalty.py under the rule in docs/adr/0007.
@@ -173,10 +186,13 @@ def execute_rounds(
     *,
     rounds: int,
     on_round: Callable[[RoundResult], None] | None = None,
+    retention_anchor: np.ndarray | None = None,
 ) -> tuple[RoundResult, ...]:
     """Run ``rounds`` recommend-rank-learn cycles for one synthetic user.
 
     ``on_round`` is called after each round with its result (for live progress).
+    ``retention_anchor`` (the stated preference, e.g. the onboarding picks centroid)
+    enables ``anchor_retention``; without it that field is None.
 
     Cold-start protocol: a new user starts with a zero preference vector, so the
     first slate is a seeded random pool (see ``Recommender.build_candidate_pool``).
@@ -188,12 +204,28 @@ def execute_rounds(
     probe_embeddings = catalog.get_embeddings(probe_ids)
     probe_truth = user.utilities(probe_embeddings, user.bias_for(catalog, probe_ids))
 
+    threshold = (
+        None
+        if retention_anchor is None
+        else anchor_threshold(catalog.embeddings, retention_anchor)
+    )
+    previous_top: np.ndarray | None = None
+
     results: list[RoundResult] = []
     for index in range(rounds):
         slate = recommender.recommend(user.user_id, department=user.department)
         items = tuple(item.product_id for item in slate.items)
         embeddings = catalog.get_embeddings(items)
         bias = user.bias_for(catalog, items)
+        ranked = user.rank(items, embeddings=embeddings, bias=bias)
+        retention = (
+            None
+            if threshold is None
+            else anchor_retention(embeddings, retention_anchor, threshold)
+        )
+        drift = (
+            None if previous_top is None else mean_cosine_to(embeddings, previous_top)
+        )
         # Regret reference: the best item in the whole catalog for this user at
         # this round. It does not depend on the policy's candidate pool, so
         # regret is comparable across policies. Shown items are indexed into the
@@ -208,7 +240,7 @@ def execute_rounds(
         feedback = RankingFeedback(
             recommendation_id=slate.recommendation_id,
             user_id=user.user_id,
-            ranked_product_ids=user.rank(items, embeddings=embeddings, bias=bias),
+            ranked_product_ids=ranked,
         )
         # Learning metrics describe the model the slate was built from (decision
         # time), so they are held out from this round's feedback, like the Play page.
@@ -235,8 +267,12 @@ def execute_rounds(
                     learned_scores, probe_truth
                 ),
                 shown_product_ids=items,
+                ranked_product_ids=ranked,
+                anchor_retention=retention,
+                drift=drift,
             )
         )
+        previous_top = catalog.get_embeddings((ranked[0],))[0]
         if on_round is not None:
             on_round(results[-1])
         user.step()
@@ -250,6 +286,7 @@ def run_rounds(
     *,
     rounds: int,
     on_round: Callable[[RoundResult], None] | None = None,
+    retention_anchor: np.ndarray | None = None,
 ) -> tuple[RoundResult, ...]:
     validated_rounds = validate_positive_integer(rounds, "rounds")
     dimension = recommender.catalog.embeddings.shape[1]
@@ -275,6 +312,7 @@ def run_rounds(
         user,
         rounds=validated_rounds,
         on_round=on_round,
+        retention_anchor=retention_anchor,
     )
 
 

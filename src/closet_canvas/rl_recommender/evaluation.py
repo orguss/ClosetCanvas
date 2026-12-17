@@ -585,3 +585,48 @@ def rounds_to_threshold(
             return round_index
 
     return None
+
+
+def _unit_rows(vectors: ArrayLike) -> NDArray[np.float64]:
+    values = np.asarray(vectors, dtype=np.float64)
+    norms = np.linalg.norm(values, axis=-1, keepdims=True)
+    if np.any(norms == 0.0):
+        raise ValueError("embeddings must be non-zero to measure cosine similarity")
+    return values / norms
+
+
+def anchor_threshold(
+    catalog_embeddings: ArrayLike,
+    anchor: ArrayLike,
+    quantile: float = 0.1,
+) -> float:
+    """Return the catalog cosine level that counts as "still near the anchor".
+
+    The threshold is the ``quantile`` of catalog cosine similarities to the anchor,
+    so a random catalog item clears it with probability about ``1 - quantile``.
+    Simulation-only in use: the anchor is the user's stated preference.
+    """
+    if not 0.0 < quantile < 1.0:
+        raise ValueError("quantile must be strictly between 0 and 1")
+    similarities = _unit_rows(catalog_embeddings) @ _unit_rows(anchor)
+    return float(np.quantile(similarities, quantile))
+
+
+def anchor_retention(
+    shown_embeddings: ArrayLike,
+    anchor: ArrayLike,
+    threshold: float,
+) -> float:
+    """Return the share of shown items whose cosine to the anchor reaches ``threshold``."""
+    similarities = _unit_rows(shown_embeddings) @ _unit_rows(anchor)
+    if similarities.size == 0:
+        raise ValueError("at least one shown embedding is required")
+    return float(np.mean(similarities >= threshold))
+
+
+def mean_cosine_to(vectors: ArrayLike, reference: ArrayLike) -> float:
+    """Return the mean cosine similarity of each vector to one reference vector."""
+    similarities = _unit_rows(vectors) @ _unit_rows(reference)
+    if similarities.size == 0:
+        raise ValueError("at least one vector is required")
+    return float(np.mean(similarities))
