@@ -735,3 +735,52 @@ def test_regret_uses_the_whole_catalog_reference(
     expected = float(utilities.max() - utilities[shown].max())
     assert result.regret == pytest.approx(expected, abs=1e-9)
     assert result.regret >= 0.0
+
+
+def test_round_metrics_populate_drift_and_retention(
+    catalog: ProductCatalog, tmp_path
+) -> None:
+    anchor = catalog.embeddings[0]
+    user = SyntheticUser(
+        user_id="metrics-1",
+        anchors=catalog.embeddings[[0]],
+        profile=PROFILES["stable"],
+        seed=5,
+    )
+    recommender = build_recommender(
+        catalog,
+        tmp_path / "metrics",
+        policy="linucb",
+        candidate_pool=len(catalog),
+        seed=5,
+        max_showings=10,
+    )
+
+    results = run_rounds(recommender, user, rounds=3, retention_anchor=anchor)
+
+    assert results[0].drift is None
+    assert all(-1.0 <= r.drift <= 1.0 for r in results[1:])
+    assert all(0.0 <= r.anchor_retention <= 1.0 for r in results)
+    assert all(r.ranked_product_ids for r in results)
+    assert all(isinstance(r.unchanged, bool) for r in results)
+
+
+def test_retention_is_none_without_anchor(catalog: ProductCatalog, tmp_path) -> None:
+    user = SyntheticUser(
+        user_id="metrics-2",
+        anchors=catalog.embeddings[[0]],
+        profile=PROFILES["stable"],
+        seed=6,
+    )
+    recommender = build_recommender(
+        catalog,
+        tmp_path / "no-anchor",
+        policy="linucb",
+        candidate_pool=len(catalog),
+        seed=6,
+        max_showings=10,
+    )
+
+    results = run_rounds(recommender, user, rounds=2)
+
+    assert all(r.anchor_retention is None for r in results)
