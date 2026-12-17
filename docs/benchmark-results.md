@@ -83,12 +83,11 @@ Caveat from the baseline run: the baseline row here is 100 users on 3 personas, 
 - **Preference estimator (plan row 12): keep the gradient variant (A).** MAP refit and SGD with decay
   are within noise of the baseline (btucb 15.77 and 15.58 vs 15.71; greedy 15.79 and 15.70 vs 15.87).
   No evidence to switch.
-- **Serving temperature: OPEN, needs your decision.** The earlier claim that stochastic slates cost
-  3 to 4 regret units came from the pre-fix harness and no longer holds. Under the fixed harness,
-  tau 0.5 and 1.0 are within noise of tau 0 (btucb 15.50 and 15.56 vs 15.71). Serving is still tau = 0
-  because plan A6 approved deterministic serving, but the cost argument for it is gone. The remaining
-  argument is the logging design in ADR 0002. Options: keep tau = 0 with the randomized A/B only, or
-  use tau > 0 so the learned arm is off-policy evaluable. Not changed in code.
+- **Serving temperature: INVALID, re-run pending (plan C7).** The tau 0.5 and 1.0 rows were produced
+  with a sampler bug: learned policies reported selection probability 1.0, so slates were sampled
+  uniformly over the candidate pool and ignored scores. Those rows therefore show no effect of
+  temperature and do not support "no regret cost". Fixed in the serving revision of ADR 0002. The
+  pre-registered sweep (gate S0) replaces these rows.
 - **Regularisation: keep l2 = 0.**  l2 0.1 raises regret for every learned policy (about +2).
 - **Serving policy: BT-UCB** (diagonal), kept as default. It is not significantly better than Greedy in any persona. It is significantly better than LinUCB in three personas. Choice is a judgment call, not a proven win over Greedy.
 - **Exploration slice (rho) and diversity weight: keep defaults.** Mixed or noisy effects.
