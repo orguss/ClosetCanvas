@@ -78,6 +78,46 @@ are not comparable to the baseline.
 
 Caveat from the baseline run: the baseline row here is 100 users on 3 personas, not the full 5-persona run above.
 
+## Serving temperature sweep (S0, pre-registered rule)
+
+Source: `docs/results/temperature-sweep/summary.json`. BT-UCB, learner-drift and two-mode
+personas, onboarding on, 2000 paired units, primary round 30.
+
+| tau | regret diff vs tau 0 (95% CI) | retention diff | within 0.3 | retention not lower |
+|---|---|---|---|---|
+| 0.05 | -0.0001 (-0.014, 0.014) | -0.0004 | yes | no |
+| 0.10 | -0.013 (-0.027, 0.001) | +0.011 | yes | yes |
+| 0.25 | -0.038 (-0.051, -0.024) | +0.016 | yes | yes |
+| 0.50 | -0.037 (-0.050, -0.024) | +0.018 | yes | yes |
+| 1.00 | -0.035 (-0.048, -0.021) | +0.020 | yes | yes |
+| 2.00 | -0.035 (-0.048, -0.022) | +0.018 | yes | yes |
+
+The pre-registered rule selects the largest qualifying value, tau = 2.0, which is the top of
+the grid. Sampling reduces regret against tau = 0 at tau >= 0.25 (Holm p = 0.0006). The
+rule does not test values above 2.0; a higher grid would need a new amendment. Set as
+`CC_TEMPERATURE` default (plan C8).
+
+## Drift sweep (S1, amendment 5)
+
+Source: `docs/results/drift-sweep/summary.json`. BT-UCB at the S0 temperature (tau = 2.0),
+learner-drift and two-mode personas, onboarding on, 1000 units per persona, round 30. Each
+variant is compared with the baseline on retention. Holm across all comparisons.
+
+| variant | learner_drift retention diff (95% CI) | two_mode retention diff (95% CI) | regret within noise | passes both |
+|---|---|---|---|---|
+| prior_0.5 | +0.027 (+0.017, +0.036) | +0.035 (+0.025, +0.045) | yes | yes |
+| prior_2.0 | +0.024 (+0.015, +0.034) | +0.035 (+0.026, +0.045) | yes | yes |
+| max_step_0.05 | +0.033 (+0.024, +0.042) | +0.041 (+0.031, +0.050) | yes | yes |
+| max_step_0.1 | +0.028 (+0.018, +0.037) | +0.035 (+0.026, +0.045) | yes | yes |
+| no_change_0.5 | +0.001 (-0.004, +0.006) | +0.003 (-0.002, +0.009) | yes | no |
+| no_change_0.0 | -0.001 (-0.005, +0.004) | +0.001 (-0.004, +0.006) | yes | no |
+
+Four variants pass both scenarios. The two no-change variants do not reduce retention
+loss on their own. Defaults were not changed by this run: the sweep reports only, and
+the choice between passing variants is recorded in ADR 0011 (plan C25), pending owner
+review. Regret-within-noise uses the 0.3 tolerance from amendment 4; regret difference is
+variant minus baseline (positive means higher regret). All variants stay within the 0.3 tolerance.
+
 ## Decisions
 
 - **Preference estimator (plan row 12): keep the gradient variant (A).** MAP refit and SGD with decay

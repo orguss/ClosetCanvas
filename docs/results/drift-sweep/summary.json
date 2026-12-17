@@ -1,0 +1,183 @@
+{
+  "rule": "see scripts/run_drift_sweep.py and benchmark protocol amendment 5",
+  "temperature": 2.0,
+  "primary_round": 30,
+  "units_per_persona": 1000,
+  "rows": [
+    {
+      "variant": "prior_0.5",
+      "scenario": "learner_drift",
+      "retention_diff_mean": 0.026600000000000002,
+      "retention_ci": [
+        0.017,
+        0.036199999999999996
+      ],
+      "p_raw": 9.999000099990002e-05,
+      "regret_diff_mean": 0.09406439692275514,
+      "regret_within_noise": true,
+      "p_holm": 0.0011998800119988001,
+      "passes_scenario": true
+    },
+    {
+      "variant": "prior_0.5",
+      "scenario": "two_mode",
+      "retention_diff_mean": 0.035,
+      "retention_ci": [
+        0.0252,
+        0.0448
+      ],
+      "p_raw": 9.999000099990002e-05,
+      "regret_diff_mean": 0.10596276319657534,
+      "regret_within_noise": true,
+      "p_holm": 0.0011998800119988001,
+      "passes_scenario": true
+    },
+    {
+      "variant": "prior_2.0",
+      "scenario": "learner_drift",
+      "retention_diff_mean": 0.024399999999999998,
+      "retention_ci": [
+        0.014599999999999998,
+        0.0344
+      ],
+      "p_raw": 9.999000099990002e-05,
+      "regret_diff_mean": 0.11498720413428579,
+      "regret_within_noise": true,
+      "p_holm": 0.0011998800119988001,
+      "passes_scenario": true
+    },
+    {
+      "variant": "prior_2.0",
+      "scenario": "two_mode",
+      "retention_diff_mean": 0.0354,
+      "retention_ci": [
+        0.025799999999999997,
+        0.0452
+      ],
+      "p_raw": 9.999000099990002e-05,
+      "regret_diff_mean": 0.11984289370768955,
+      "regret_within_noise": true,
+      "p_holm": 0.0011998800119988001,
+      "passes_scenario": true
+    },
+    {
+      "variant": "max_step_0.05",
+      "scenario": "learner_drift",
+      "retention_diff_mean": 0.032799999999999996,
+      "retention_ci": [
+        0.023600000000000003,
+        0.042199999999999994
+      ],
+      "p_raw": 9.999000099990002e-05,
+      "regret_diff_mean": 0.052956336581937054,
+      "regret_within_noise": true,
+      "p_holm": 0.0011998800119988001,
+      "passes_scenario": true
+    },
+    {
+      "variant": "max_step_0.05",
+      "scenario": "two_mode",
+      "retention_diff_mean": 0.0406,
+      "retention_ci": [
+        0.031,
+        0.05019999999999999
+      ],
+      "p_raw": 9.999000099990002e-05,
+      "regret_diff_mean": 0.05524751992551484,
+      "regret_within_noise": true,
+      "p_holm": 0.0011998800119988001,
+      "passes_scenario": true
+    },
+    {
+      "variant": "max_step_0.1",
+      "scenario": "learner_drift",
+      "retention_diff_mean": 0.027600000000000003,
+      "retention_ci": [
+        0.0184,
+        0.037
+      ],
+      "p_raw": 9.999000099990002e-05,
+      "regret_diff_mean": 0.025604728967429897,
+      "regret_within_noise": true,
+      "p_holm": 0.0011998800119988001,
+      "passes_scenario": true
+    },
+    {
+      "variant": "max_step_0.1",
+      "scenario": "two_mode",
+      "retention_diff_mean": 0.035399999999999994,
+      "retention_ci": [
+        0.026,
+        0.044599999999999994
+      ],
+      "p_raw": 9.999000099990002e-05,
+      "regret_diff_mean": 0.020366936096312127,
+      "regret_within_noise": true,
+      "p_holm": 0.0011998800119988001,
+      "passes_scenario": true
+    },
+    {
+      "variant": "no_change_0.5",
+      "scenario": "learner_drift",
+      "retention_diff_mean": 0.001,
+      "retention_ci": [
+        -0.0036,
+        0.005799999999999999
+      ],
+      "p_raw": 0.6818318168183182,
+      "regret_diff_mean": 0.0026291619108401174,
+      "regret_within_noise": true,
+      "p_holm": 1.0,
+      "passes_scenario": false
+    },
+    {
+      "variant": "no_change_0.5",
+      "scenario": "two_mode",
+      "retention_diff_mean": 0.0031999999999999997,
+      "retention_ci": [
+        -0.0022,
+        0.0086
+      ],
+      "p_raw": 0.24237576242375763,
+      "regret_diff_mean": -0.0010428428370790966,
+      "regret_within_noise": true,
+      "p_holm": 0.9695030496950305,
+      "passes_scenario": false
+    },
+    {
+      "variant": "no_change_0.0",
+      "scenario": "learner_drift",
+      "retention_diff_mean": -0.0006000000000000002,
+      "retention_ci": [
+        -0.005199999999999999,
+        0.003999999999999999
+      ],
+      "p_raw": 0.7946205379462054,
+      "regret_diff_mean": -0.003925670808620983,
+      "regret_within_noise": true,
+      "p_holm": 1.0,
+      "passes_scenario": false
+    },
+    {
+      "variant": "no_change_0.0",
+      "scenario": "two_mode",
+      "retention_diff_mean": 0.0009999999999999998,
+      "retention_ci": [
+        -0.004200000000000001,
+        0.006199999999999999
+      ],
+      "p_raw": 0.7270272972702729,
+      "regret_diff_mean": -0.0029894144321775122,
+      "regret_within_noise": true,
+      "p_holm": 1.0,
+      "passes_scenario": false
+    }
+  ],
+  "variants_passing_all_scenarios": [
+    "prior_0.5",
+    "prior_2.0",
+    "max_step_0.05",
+    "max_step_0.1"
+  ],
+  "default_change_allowed": true
+}
