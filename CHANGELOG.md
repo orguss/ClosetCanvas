@@ -7,12 +7,25 @@ it and creates a GitHub Release whose notes are that version's section below.
 
 ## [Unreleased]
 
+### Added
+
+- Department question at session start (Men, Women, or Prefer not to say). It filters the
+  session's slates and is not written to the evaluation log (ADR 0010, protocol amendment 1).
+- Onboarding: the user picks 3 of a fixed 9-product template before the first slate. The
+  picks seed the learned preference. The template is spread over the most typical half of
+  the section's catalog (`src/closet_canvas/rl_recommender/onboarding.py`).
+- API: `POST /api/v1/sessions` takes `department` and `onboard`. New
+  `GET` and `POST /api/v1/sessions/{id}/onboarding`. Session status returns `department` and
+  `onboarding_required`.
+
 ### Changed
 
 - Recommender API is session-based (`/api/v1/sessions`). The per-user endpoints
   (`/api/v1/users/...`, `top-picks`, `progress`, `history`) and `/api/v1/catalog/map` are removed.
 - Stop rule: a session settles after two unchanged slates and ends on Stop or after 30 rankings.
-- Serving is deterministic with a showing cap of 2 and repeat penalty 0.5 (chosen by sweep).
+- Serving: the first slate of a session is the argmax; later slates sample from a softmax at
+  `CC_TEMPERATURE` (default 1.0, provisional until the pre-registered sweep). Showing cap 2 and
+  repeat penalty 0.5 are unchanged (ADR 0002, revision 2; protocol amendment 2).
 - Random baseline draws its pool uniformly. The regret reference is the whole catalog
   (benchmark protocol, Amendment 3). Earlier benchmark results are not comparable.
 - Session data is deleted on Stop and at server start and stop. The anonymized evaluation log
@@ -92,6 +105,9 @@ it and creates a GitHub Release whose notes are that version's section below.
 
 ### Fixed
 
+- Learned policies sampled uniformly when serving at temperature above 0. Their selection
+  probability marker (1.0) was used as the distribution. Slates now follow the softmax over scores.
+  Earlier serving-temperature results (tau 0.5 and 1.0) are invalid and are being re-run.
 - Random baseline now samples slates uniformly without replacement, with exact per-slot
   propensities; it previously picked diversity-ordered items deterministically.
 - Recommender RNG is seeded from the run seed, so simulated runs reproduce.

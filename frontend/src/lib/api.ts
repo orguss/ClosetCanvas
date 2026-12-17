@@ -38,6 +38,19 @@ export interface SessionStatus {
   consecutive_no_change: number;
   stop_reason: string | null;
   pending_slate: Slate | null;
+  department: Department | null;
+  onboarding_required: boolean;
+}
+
+/** The catalog section chosen at the start. "null" means no filter. */
+export type Department = "Men" | "Women";
+
+export interface OnboardingTemplate {
+  items: SlateItem[];
+}
+
+export interface OnboardingResult {
+  onboarded: boolean;
 }
 
 export interface AppConfig {
@@ -78,7 +91,18 @@ const sessionPath = (sessionId: string) => `/api/v1/sessions/${encodeURIComponen
 
 export const api = {
   config: () => request<AppConfig>("/api/v1/config"),
-  createSession: () => request<SessionCreated>("/api/v1/sessions", { method: "POST" }),
+  createSession: (options: { department: Department | null; onboard: boolean }) =>
+    request<SessionCreated>("/api/v1/sessions", {
+      method: "POST",
+      body: JSON.stringify({ department: options.department, onboard: options.onboard }),
+    }),
+  onboardingTemplate: (sessionId: string) =>
+    request<OnboardingTemplate>(`${sessionPath(sessionId)}/onboarding`),
+  submitOnboarding: (sessionId: string, productIds: string[]) =>
+    request<OnboardingResult>(`${sessionPath(sessionId)}/onboarding`, {
+      method: "POST",
+      body: JSON.stringify({ product_ids: productIds }),
+    }),
   session: (sessionId: string) => request<SessionStatus>(sessionPath(sessionId)),
   createSlate: (sessionId: string) =>
     request<Slate>(`${sessionPath(sessionId)}/slates`, { method: "POST", body: "{}" }),

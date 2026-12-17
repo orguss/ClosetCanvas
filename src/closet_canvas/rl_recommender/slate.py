@@ -51,6 +51,7 @@ class SlateBuilder:
         context: PolicyContext,
         rng: np.random.Generator | None = None,
         penalties: Mapping[str, float] | None = None,
+        deterministic: bool = False,
     ) -> RecommendationSlate:
         """Build a slate from policy scores and candidate embeddings.
 
@@ -58,6 +59,8 @@ class SlateBuilder:
         for reproducible slates. ``penalties`` lowers each candidate's relevance
         before diversity selection (the soft repeat penalty). The random arm
         ignores penalties: its slate is a uniform draw from the candidate set.
+        ``deterministic=True`` takes the argmax at every slot, whatever the
+        configured temperature (used for the first slate of a session).
         """
         if not isinstance(policy, BasePolicy):
             raise TypeError("policy must implement BasePolicy")
@@ -105,6 +108,7 @@ class SlateBuilder:
                     adjusted_scores=adjusted_scores,
                     score_by_id=score_by_id,
                     rng=active_rng,
+                    deterministic=deterministic,
                 )
 
             selected_score = score_by_id[selected_id]
@@ -331,32 +335,24 @@ class SlateBuilder:
     def sample_candidate(
         self,
         adjusted_scores: Mapping[str, float],
-        score_by_id: Mapping[str, PolicyScore],
         rng: np.random.Generator | None = None,
     ) -> tuple[str, float]:
         """Sample one candidate and return it with its conditional probability.
 
-        Policy-supplied selection probabilities (for example RandomPolicy's
-        uniform weights) define the distribution when present for every
-        remaining candidate. Otherwise the softmax over adjusted scores does.
+        The distribution is the softmax over adjusted scores at
+        ``config.temperature``. Learned policies report ``selection_probability``
+        1.0 as a deterministic marker, not as a distribution, so it is ignored
+        here.
         """
         product_ids = sorted(adjusted_scores)
-        supplied = [
-            score_by_id[product_id].selection_probability for product_id in product_ids
-        ]
-
-        if all(value is not None for value in supplied) and sum(supplied) > 0.0:
-            weights = np.asarray(supplied, dtype=np.float64)
-            probabilities = weights / weights.sum()
-        else:
-            softmax = self.slot_probabilities(
-                adjusted_scores,
-                self.config.temperature,
-            )
-            probabilities = np.array(
-                [softmax[product_id] for product_id in product_ids],
-                dtype=np.float64,
-            )
+        softmax = self.slot_probabilities(
+            adjusted_scores,
+            self.config.temperature,
+        )
+        probabilities = np.array(
+            [softmax[product_id] for product_id in product_ids],
+            dtype=np.float64,
+        )
 
         active_rng = self.rng if rng is None else rng
         selected_index = int(active_rng.choice(len(product_ids), p=probabilities))
@@ -371,17 +367,18 @@ class SlateBuilder:
         adjusted_scores: Mapping[str, float],
         score_by_id: Mapping[str, PolicyScore],
         rng: np.random.Generator | None = None,
+        deterministic: bool = False,
     ) -> tuple[str, float]:
         """Select a candidate and its conditional probability.
 
-        Temperature 0 keeps the deterministic argmax (ties broken by policy
-        probabilities, then by ID). Temperature above 0 samples stochastically.
+        Temperature 0, or ``deterministic=True``, keeps the argmax (ties broken by
+        policy probabilities, then by ID). Otherwise a temperature above 0 samples.
         """
         if not adjusted_scores:
             raise ValueError("no candidates remain for selection")
 
-        if self.config.temperature > 0.0:
-            return self.sample_candidate(adjusted_scores, score_by_id, rng=rng)
+        if self.config.temperature > 0.0 and not deterministic:
+            return self.sample_candidate(adjusted_scores, rng=rng)
 
         maximum_score = max(adjusted_scores.values())
 

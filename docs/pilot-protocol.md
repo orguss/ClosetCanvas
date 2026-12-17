@@ -15,8 +15,9 @@ your taste?" (1 to 5)?
 - Arm assignment (`CC_ARM_MODE=ab`): each session is assigned `learned` or `random` by an
   HMAC over its session ID, with a salt held in memory. The split is about 50/50 and
   cannot be recomputed from the logs (ADR 0008).
-- `learned` serves BT-UCB, deterministic (temperature 0), with the showing cap of 2 and
-  repeat penalty 0.5. `random` draws uniformly from the eligible catalog (ADR 0007).
+- `learned` serves BT-UCB with the showing cap of 2 and repeat penalty 0.5. The first slate of
+  a session is the argmax. Later slates sample from a softmax at the configured temperature,
+  and each slate logs its propensities (amendment 2). `random` draws uniformly from the eligible catalog (ADR 0007).
 - A session settles after two consecutive unchanged slates. It ends on Stop or at 30
   rankings. The tester answers the survey after Stop, or skips it.
 
@@ -94,4 +95,33 @@ We did not measure power above 120, and no result is expected to be decisive bel
 
 ## Amendments
 
-None yet.
+### Amendment 1 (2026-12-17): department question and onboarding
+
+Changes the Play flow, so it is dated and reported with the analysis.
+
+- Before the first slate, each session asks Men, Women, or Prefer not to say. The answer
+  filters that session's slates. It is session data only and is not in the evaluation log.
+- Before the first slate, the user picks 3 of 9 products from a fixed template. The picks
+  seed the learned preference (`docs/adr/0010-onboarding-and-department.md`). Both arms show
+  the same screens. The random arm's slates ignore the preference, so for that arm the picks
+  change only its logged preference state, not its slates.
+- Sessions started before this amendment are excluded from the primary analysis unless the
+  operator states otherwise. They are dev or smoke data. The pilot-start cutoff is set in
+  amendment 3 (planned).
+- The department is not logged, so the analysis cannot stratify or adjust by it.
+
+### Amendment 2 (2026-12-17): stochastic serving for the learned arm (supersedes A6)
+
+Changes the serving rule, so it is dated and reported with the analysis.
+
+- A6 (deterministic serving) is superseded. The first slate of each session is the argmax.
+  Every later slate samples from a softmax over the candidate scores at `temperature`, and
+  logs each slot's probability and the slate propensity (ADR 0002, revised).
+- `temperature` is `CC_TEMPERATURE`. Its default is provisional (1.0) until the pre-registered
+  sweep in the benchmark protocol (gate S0) sets it. Recording the value per session is not
+  yet implemented and must be added before collection starts.
+- The random arm is unchanged.
+- Before this amendment, the sampler ignored scores for learned policies (they report
+  selection probability 1.0). No pilot data was collected under it. The dev rows in the
+  evaluation log predate this fix and will be excluded by the pilot-start cutoff.
+- Owner review is required before collection (plan C2).

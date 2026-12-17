@@ -24,8 +24,10 @@ class RecommenderSettings(BaseSettings):
     slate_size: int = 5
     candidate_pool_size: int = 100
     exploration: float = 1.0
-    # Serving is deterministic: argmax at temperature 0, no exploration slice.
-    temperature: float = 0.0
+    # First slate of a session is argmax; later slates sample at this temperature (D1).
+    # Provisional value until the pre-registered sweep (plan C7/C8) sets it.
+    # No exploration slice: exploration_rate stays 0.
+    temperature: float = 1.0
     exploration_rate: float = 0.0
     diversity_weight: float = 0.15
     # Chosen by scripts/sweep_repeat_penalty.py (docs/results/repeat-penalty-sweep).
