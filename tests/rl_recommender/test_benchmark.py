@@ -224,3 +224,15 @@ def test_benchmark_config_rejects_invalid_sweep_values(override) -> None:
     }
     with pytest.raises(ValueError):
         BenchmarkConfig(**base, **override)
+
+
+def test_summary_reports_retention_only_with_onboarding(catalog) -> None:
+    without = summarize(run_benchmark(catalog, _config(onboard=False)))
+    with_onboarding = summarize(run_benchmark(catalog, _config(onboard=True)))
+
+    for row in without["policies"]:
+        assert row["anchor_retention_primary_mean"] is None
+        assert 0.0 <= row["reinforcement_share"] <= 1.0
+    for row in with_onboarding["policies"]:
+        assert 0.0 <= row["anchor_retention_primary_mean"] <= 1.0
+        assert row["drift_mean"] is not None

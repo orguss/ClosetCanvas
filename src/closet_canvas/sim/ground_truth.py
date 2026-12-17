@@ -32,8 +32,25 @@ class GroundTruthConfig:
 
     attribute_scale: float = 0.3
     nuisance_scale: float = 0.2
+    # Attractor: every item of this clothing type gets a fixed utility boost that
+    # the user's rankings reward. The embedding can only move the learner toward it
+    # if the boost is absorbed into the preference direction. None = no attractor.
+    attractor_clothing_type: str | None = None
+    attractor_bias: float = 0.0
 
     def __post_init__(self) -> None:
+        if self.attractor_clothing_type is not None and (
+            not isinstance(self.attractor_clothing_type, str)
+            or not self.attractor_clothing_type.strip()
+        ):
+            raise ValueError("attractor_clothing_type must be a non-empty string.")
+        object.__setattr__(
+            self,
+            "attractor_bias",
+            validate_finite_number(self.attractor_bias, "attractor_bias", minimum=0.0),
+        )
+        if self.attractor_bias > 0.0 and self.attractor_clothing_type is None:
+            raise ValueError("attractor_bias requires attractor_clothing_type.")
         object.__setattr__(
             self,
             "attribute_scale",
@@ -100,5 +117,18 @@ def build_item_bias(
             size=len(unique_levels),
         )
         bias += effects[[level_index[level] for level in levels]]
+
+    if config.attractor_clothing_type is not None and config.attractor_bias > 0.0:
+        clothing = [
+            str(catalog.get_metadata(product_id).get("clothing_type") or UNKNOWN_LEVEL)
+            for product_id in catalog.product_ids
+        ]
+        attracted = np.asarray(
+            [level == config.attractor_clothing_type for level in clothing],
+            dtype=bool,
+        )
+        if not attracted.any():
+            raise ValueError("attractor_clothing_type matches no catalog item.")
+        bias[attracted] += config.attractor_bias
 
     return bias

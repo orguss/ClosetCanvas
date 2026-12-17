@@ -784,3 +784,56 @@ def test_retention_is_none_without_anchor(catalog: ProductCatalog, tmp_path) -> 
     results = run_rounds(recommender, user, rounds=2)
 
     assert all(r.anchor_retention is None for r in results)
+
+
+def test_onboard_seeds_preference_and_sets_anchor(
+    catalog: ProductCatalog, tmp_path
+) -> None:
+    user = SyntheticUser(
+        user_id="onboard-1",
+        anchors=catalog.embeddings[[0]],
+        profile=PROFILES["stable"],
+        seed=8,
+    )
+    recommender = build_recommender(
+        catalog,
+        tmp_path / "onboard",
+        policy="linucb",
+        candidate_pool=len(catalog),
+        seed=8,
+        max_showings=10,
+    )
+
+    results = run_rounds(recommender, user, rounds=2, onboard=True)
+
+    # Onboarding is one learning step, then one per ranking.
+    assert results[-1].interaction_count == 3
+    assert all(r.anchor_retention is not None for r in results)
+
+
+def test_onboard_and_explicit_anchor_are_exclusive(
+    catalog: ProductCatalog, tmp_path
+) -> None:
+    user = SyntheticUser(
+        user_id="onboard-2",
+        anchors=catalog.embeddings[[0]],
+        profile=PROFILES["stable"],
+        seed=9,
+    )
+    recommender = build_recommender(
+        catalog,
+        tmp_path / "both",
+        policy="linucb",
+        candidate_pool=len(catalog),
+        seed=9,
+        max_showings=10,
+    )
+
+    with pytest.raises(ValueError, match="either onboard"):
+        run_rounds(
+            recommender,
+            user,
+            rounds=1,
+            onboard=True,
+            retention_anchor=catalog.embeddings[0],
+        )

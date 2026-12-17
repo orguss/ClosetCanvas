@@ -121,3 +121,53 @@ def test_bias_must_match_catalog_length(catalog) -> None:
 
     with pytest.raises(ValueError, match="item_bias"):
         user.bias_for(catalog, ["p00"])
+
+
+def test_attractor_adds_exact_boost_only_to_target_type(catalog) -> None:
+    # Items 0 and 2 are shirts, 1 and 3 are dresses.
+    nuisance = np.zeros(len(catalog))
+    plain = build_item_bias(
+        catalog,
+        attribute_rng=np.random.default_rng(1),
+        nuisance=nuisance,
+        config=GroundTruthConfig(),
+    )
+    attracted = build_item_bias(
+        catalog,
+        attribute_rng=np.random.default_rng(1),
+        nuisance=nuisance,
+        config=GroundTruthConfig(attractor_clothing_type="shirt", attractor_bias=0.3),
+    )
+
+    difference = attracted - plain
+    assert difference[[0, 2]] == pytest.approx([0.3, 0.3])
+    assert difference[[1, 3]] == pytest.approx([0.0, 0.0])
+
+
+def test_default_config_has_no_attractor(catalog) -> None:
+    config = GroundTruthConfig()
+
+    assert config.attractor_clothing_type is None
+    assert config.attractor_bias == 0.0
+
+
+def test_attractor_bias_requires_a_type() -> None:
+    with pytest.raises(ValueError, match="attractor_clothing_type"):
+        GroundTruthConfig(attractor_bias=0.3)
+
+
+def test_attractor_must_match_some_item(catalog) -> None:
+    with pytest.raises(ValueError, match="matches no catalog item"):
+        build_item_bias(
+            catalog,
+            attribute_rng=np.random.default_rng(1),
+            nuisance=np.zeros(len(catalog)),
+            config=GroundTruthConfig(
+                attractor_clothing_type="coat", attractor_bias=0.3
+            ),
+        )
+
+
+def test_new_profiles_are_defined() -> None:
+    assert PROFILES["learner_drift"].drift_rate == 0.0
+    assert PROFILES["two_mode"].anchors == 2

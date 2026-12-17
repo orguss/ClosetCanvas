@@ -50,7 +50,17 @@ from closet_canvas.sim.statistics import (
 
 SUPPORTED_POLICIES = ("random", "greedy", "linucb", "btucb")
 BASELINE_POLICY = "random"
-METRIC_NAMES = ("regret", "mean_utility", "tau", "pairwise_accuracy", "recovery_cosine")
+METRIC_NAMES = (
+    "regret",
+    "mean_utility",
+    "tau",
+    "pairwise_accuracy",
+    "recovery_cosine",
+    # NaN where undefined: retention without an anchor, drift in round 1.
+    "anchor_retention",
+    "drift",
+    "unchanged",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,10 +84,15 @@ class BenchmarkConfig:
     preference_learning_rate: float = 0.1
     preference_steps: int = 100
     preference_regularization: float = 0.01
+    preference_prior_strength: float = 0.0  # R1: pull toward the onboarding prior
+    preference_max_step: float = 0.0  # R2: per-ranking step cap after onboarding
+    preference_no_change_weight: float = 1.0  # R3: weight of unchanged rankings
     embedding_dimension: int = 768  # 768 or the 256-d Matryoshka truncation
     utility_threshold: float = 0.5
     ground_truth: GroundTruthConfig = GroundTruthConfig()
     nuisance_seed: int = 0
+    # Run onboarding before the first slate (S2). A separate series from onboard=false.
+    onboard: bool = False
     bootstrap_resamples: int = 10_000
     bootstrap_seed: int = 0
     confidence_level: float = 0.95
@@ -239,9 +254,18 @@ def run_unit(
                 learning_rate=config.preference_learning_rate,
                 optimization_steps=config.preference_steps,
                 regularization=config.preference_regularization,
+                prior_strength=config.preference_prior_strength,
+                max_step=config.preference_max_step,
+                no_change_weight=config.preference_no_change_weight,
             ),
         )
-        return run_rounds(recommender, user, rounds=config.rounds, on_round=on_round)
+        return run_rounds(
+            recommender,
+            user,
+            rounds=config.rounds,
+            on_round=on_round,
+            onboard=config.onboard,
+        )
 
 
 _WORKER_STATE: dict[str, Any] = {}
@@ -374,6 +398,17 @@ def _aggregate(
                     metrics["recovery_cosine"][unit_index, round_index] = (
                         result.recovery_cosine
                     )
+                    metrics["anchor_retention"][unit_index, round_index] = (
+                        np.nan
+                        if result.anchor_retention is None
+                        else result.anchor_retention
+                    )
+                    metrics["drift"][unit_index, round_index] = (
+                        np.nan if result.drift is None else result.drift
+                    )
+                    metrics["unchanged"][unit_index, round_index] = float(
+                        result.unchanged
+                    )
 
                 shown = [result.shown_product_ids for result in results]
                 unit_coverage[unit_index] = calculate_coverage(
@@ -460,6 +495,9 @@ def summarize(result: BenchmarkResult) -> dict[str, Any]:
             key = (policy, persona)
             cumulative = result.rounds_metrics[key]["regret"][:, :primary].sum(axis=1)
             reached = result.rounds_to_threshold[key]
+            retention = result.rounds_metrics[key]["anchor_retention"][:, primary - 1]
+            drift = result.rounds_metrics[key]["drift"][:, :primary]
+            unchanged = result.rounds_metrics[key]["unchanged"][:, :primary]
             policy_table.append(
                 {
                     "persona": persona,
@@ -473,6 +511,16 @@ def summarize(result: BenchmarkResult) -> dict[str, Any]:
                         if np.any(~np.isnan(reached))
                         else None
                     ),
+                    # Retention is None without an anchor (onboarding off).
+                    "anchor_retention_primary_mean": (
+                        float(np.nanmean(retention))
+                        if np.any(~np.isnan(retention))
+                        else None
+                    ),
+                    "drift_mean": (
+                        float(np.nanmean(drift)) if np.any(~np.isnan(drift)) else None
+                    ),
+                    "reinforcement_share": float(unchanged.mean()),
                 }
             )
 

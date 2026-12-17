@@ -139,3 +139,24 @@ estimate; the users-per-persona count is set from it only if it is larger than t
 
 **Scope.** The learner-drift scenario keeps the true taste fixed and removes `drift_rate`. The
 existing `evolving` persona (true taste drift) stays as a separate scenario.
+
+## Amendment 5 (2026-12-17, pre-registered; before any S1 run)
+
+Defines the S1 sweep for the three learner fixes. Each factor is varied alone against the
+baseline, so the comparisons stay few and interpretable (a full grid is not run).
+
+- Scenarios: `learner_drift` and `two_mode` (`configs/benchmark-drift.yaml`), onboarding on,
+  BT-UCB, same users and seeds as the baseline. Temperature: the value set by gate S0.
+- Baseline: prior_strength 0, max_step 0, no_change_weight 1.
+- Variants (one at a time): prior_strength in {0.5, 2.0} (R1); max_step in {0.05, 0.1} (R2);
+  no_change_weight in {0.5, 0.0} (R3).
+- Primary metric: `anchor_retention` at round 30, paired against the baseline on the same units.
+- Secondary metric: regret at round 30, paired. Noise threshold 0.3.
+- Statistics: paired bootstrap CI, paired bootstrap p-value, Holm across all variant
+  comparisons within a scenario.
+- Decision rule: a variant passes only if its primary difference is positive with Holm-adjusted
+  p < 0.05 and its secondary difference is no worse than 0.3. A variant must pass in both
+  scenarios before any default changes (gate S1, step 4).
+- Scope: the recommender's no-change weight applies to the preference estimator only. The
+  BT-UCB policy update is not weighted (stated limitation).
+- Not run when written. Results will be appended as a separate section with the run's digest.
