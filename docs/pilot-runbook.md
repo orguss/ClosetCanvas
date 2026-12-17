@@ -20,12 +20,14 @@ Run one worker only. The server refuses to start if `WEB_CONCURRENCY` is greater
 
 ## Pilot arms
 
-For the randomized comparison, start with `CC_ARM_MODE=ab`. Each session is then assigned
-`learned` or `random` by HMAC, and the assignment cannot be recomputed from the logs. For
-normal local use, leave it at `learned`.
+For the randomized comparison, start with `make pilot` (same servers as `make dev`, with
+`CC_ARM_MODE=ab` and `CC_DISPLAY_ORDER=ab` set for that run). Each session is then assigned
+`learned` or `random` by HMAC, and independently `model` or `random` display order (amendment 3).
+Neither assignment can be recomputed from the logs. For normal local use, run
+`make dev`; the app default is `learned`, so no arm split happens.
 
-With the container, set it in the shell before `make up`, for example
-`CC_ARM_MODE=ab make up`.
+With the container, set both in the shell before `make up`, for example
+`CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab make up`.
 
 ## Stop
 

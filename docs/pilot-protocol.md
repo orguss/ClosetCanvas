@@ -125,3 +125,32 @@ Changes the serving rule, so it is dated and reported with the analysis.
   selection probability 1.0). No pilot data was collected under it. The dev rows in the
   evaluation log predate this fix and will be excluded by the pilot-start cutoff.
 - Owner review is required before collection (plan C2).
+
+### Amendment 3 (2026-12-17): display-order arm, arm configuration, pilot-start cutoff
+
+Dated before any collection. Adds a second randomized split and a cutoff. Owner review is
+required before collection (plan C19).
+
+- **Display-order arm.** `CC_DISPLAY_ORDER=ab` assigns each session `model` (the policy's rank
+  order, as before) or `random` (a seeded shuffle of the same five products). The assignment
+  uses its own HMAC key, independent of the arm split, so the two form a 2×2 design. The
+  logged slate keeps the model order; the interaction and the round record hold the displayed
+  order. Rankings are still validated against the displayed set.
+- **Purpose.** Tests whether showing the model's order inflates "no change" and rounds to
+  settle (see Limits). Compared within the log as `random` minus `model` display order, with
+  the same bootstrap and Holm adjustment as the arm comparisons. The survey has no session ID,
+  so survey scores are not split by display order.
+- **Limit.** Under `random` display, a user who ranks in the displayed order is counted as
+  "no change". The no-change weight (simulator-only, default off) is therefore not used in
+  the pilot.
+- **Arm configuration.** `make pilot` sets `CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab`. The app
+  defaults stay `learned` and `model`, so `make dev` runs no split.
+- **Logged per round.** `display_order` and `temperature` are added to each round record. No
+  other fields are added. Department and onboarding picks remain out of the log (D3).
+- **Cutoff.** Analysis runs with `scripts/analyze_pilot.py --since <pilot-start timestamp>`.
+  Rows with an earlier timestamp are excluded. The pilot-start timestamp is recorded in the
+  runbook before the first tester session. Dev rows (2026-12-14 to 12-17) are excluded by
+  this cutoff, not deleted (D2).
+- **New outcome.** `favourite_carryover`: the share of rounds whose displayed set holds the
+  product the user ranked first in the previous round. Log-only retention proxy; it does not
+  use embeddings.
