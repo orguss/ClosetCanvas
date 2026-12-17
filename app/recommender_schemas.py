@@ -16,6 +16,19 @@ class SessionCreated(BaseModel):
     round_count: int
 
 
+class SessionCreateRequest(BaseModel):
+    department: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description="Men or Women. Omit or null for no department filter.",
+    )
+    onboard: bool = Field(
+        default=False,
+        description="Ask the user to pick 3 of a 9-product template before the first slate.",
+    )
+
+
 class SlateRequest(BaseModel):
     department: str | None = Field(default=None, min_length=1, max_length=64)
 
@@ -54,6 +67,20 @@ class SessionStatus(BaseModel):
     consecutive_no_change: int
     stop_reason: str | None
     pending_slate: SlateResponse | None
+    department: str | None = None
+    onboarding_required: bool = False
+
+
+class OnboardingResponse(BaseModel):
+    items: list[SlateItem]
+
+
+class OnboardingRequest(BaseModel):
+    product_ids: list[str] = Field(min_length=3, max_length=3)
+
+
+class OnboardingResult(BaseModel):
+    onboarded: bool
 
 
 class PicksResponse(BaseModel):

@@ -13,6 +13,7 @@ import secrets
 import shutil
 import threading
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,6 +30,11 @@ from closet_canvas.rl_recommender.config import (
     StorageConfig,
 )
 from closet_canvas.rl_recommender.decision_log import EvaluationLog
+from closet_canvas.rl_recommender.onboarding import (
+    PICK_COUNT,
+    TEMPLATE_SIZE,
+    select_template,
+)
 from closet_canvas.rl_recommender.recommender import (
     EligibleCatalogExhaustedError,
     Recommender,
@@ -95,6 +101,8 @@ class SessionView:
     consecutive_no_change: int
     stop_reason: str | None
     pending: SlateView | None = field(default=None)
+    department: str | None = field(default=None)
+    onboarding_required: bool = field(default=False)
 
 
 def _now() -> str:
@@ -188,14 +196,18 @@ class RecommenderService:
             preference_config=PreferenceConfig(variant=s.preference_variant),
         )
 
-    def _load(self, session_id: str) -> tuple[Path, str, SessionProgress]:
-        """Return (directory, arm, progress) for an existing session."""
-        session_dir = self._session_dir(session_id)
+    def _meta(self, session_dir: Path) -> dict[str, Any]:
         meta = self._storage(session_dir).read_record(
             session_dir / SESSION_META_FILE, SESSION_RECORD_TYPE
         )
         if meta is None:
             raise NotFoundError("unknown session")
+        return meta
+
+    def _load(self, session_id: str) -> tuple[Path, str, SessionProgress]:
+        """Return (directory, arm, progress) for an existing session."""
+        session_dir = self._session_dir(session_id)
+        meta = self._meta(session_dir)
         progress = SessionProgress(
             rounds=meta["rounds"],
             consecutive_no_change=meta["consecutive_no_change"],
@@ -209,25 +221,55 @@ class RecommenderService:
         arm: str,
         progress: SessionProgress,
         created_at: str,
+        **profile: Any,
     ) -> None:
-        self._storage(session_dir).write_record(
-            session_dir / SESSION_META_FILE,
-            SESSION_RECORD_TYPE,
-            {
-                "arm": arm,
-                "rounds": progress.rounds,
-                "consecutive_no_change": progress.consecutive_no_change,
-                "stop_reason": progress.stop_reason,
-                "created_at": created_at,
-            },
-        )
+        """Write session meta. Profile fields (department, onboarding) are kept unless given."""
+        storage = self._storage(session_dir)
+        path = session_dir / SESSION_META_FILE
+        existing = storage.read_record(path, SESSION_RECORD_TYPE) or {}
+        record = {
+            **existing,
+            "arm": arm,
+            "rounds": progress.rounds,
+            "consecutive_no_change": progress.consecutive_no_change,
+            "stop_reason": progress.stop_reason,
+            "created_at": created_at,
+            **profile,
+        }
+        storage.write_record(path, SESSION_RECORD_TYPE, record)
 
     def _hash(self, session_id: str) -> str:
         return self.evaluation.session_hash(session_id)
 
     # Public operations ---------------------------------------------------
 
-    def create_session(self) -> str:
+    def _check_department(self, department: str | None) -> None:
+        if department is not None and department not in self._departments:
+            raise InvalidRequestError(f"unknown department: {department}")
+
+    def _onboarding_template(self, department: str | None) -> tuple[str, ...]:
+        """Distinct products spread over the embedding space, within the department."""
+        eligible: dict[str, Any] = {}
+        for product_id in self.catalog.product_ids:
+            if department is not None and not ProductCatalog.matches_department(
+                self.catalog.get_metadata(product_id), department
+            ):
+                continue
+            if self.image_url(product_id) is None:
+                continue
+            eligible[product_id] = self.catalog.get_embedding(product_id)
+        if len(eligible) < TEMPLATE_SIZE:
+            raise InvalidRequestError("too few products with images for onboarding")
+        return select_template(eligible, size=TEMPLATE_SIZE)
+
+    def create_session(
+        self,
+        department: str | None = None,
+        onboard: bool = False,
+    ) -> str:
+        """Start a session. ``department`` filters every slate (None means no filter)."""
+        self._check_department(department)
+        template = self._onboarding_template(department) if onboard else ()
         session_id = uuid.uuid4().hex
         arm = assign_arm(session_id, self._salt, self.settings.arm_mode)
         session_dir = self._session_dir(session_id)
@@ -239,13 +281,24 @@ class RecommenderService:
                 embedding_dimension=self.catalog.embeddings.shape[1],
             )
             recommender.storage.save_preference_state(state)
-            self._save(session_dir, arm, SessionProgress(), _now())
+            self._save(
+                session_dir,
+                arm,
+                SessionProgress(),
+                _now(),
+                department=department,
+                onboard=onboard,
+                template=list(template),
+                onboarded=False,
+                onboarding_picks=None,
+            )
         _log.info("session_created", extra={"session_hash": self._hash(session_id)})
         return session_id
 
     def get_session(self, session_id: str) -> SessionView:
         with self._lock:
             session_dir, _arm, progress = self._load(session_id)
+            meta = self._meta(session_dir)
             pending = self._pending_slate(session_dir, session_id, progress)
         return SessionView(
             session_id=session_id,
@@ -254,6 +307,8 @@ class RecommenderService:
             consecutive_no_change=progress.consecutive_no_change,
             stop_reason=progress.stop_reason,
             pending=pending,
+            department=meta.get("department"),
+            onboarding_required=_needs_onboarding(meta),
         )
 
     def _pending_slate(
@@ -275,19 +330,29 @@ class RecommenderService:
         )
 
     def create_slate(self, session_id: str, department: str | None) -> SlateView:
-        """Return the unranked slate if one is pending, otherwise build a new one."""
-        if department is not None and department not in self._departments:
-            raise InvalidRequestError(f"unknown department: {department}")
+        """Return the unranked slate if one is pending, otherwise build a new one.
+
+        The department is fixed when the session starts. A request may repeat it,
+        but may not change it.
+        """
+        self._check_department(department)
         with self._lock:
             session_dir, arm, progress = self._load(session_id)
+            meta = self._meta(session_dir)
+            if department is not None and department != meta.get("department"):
+                raise ConflictError("the department is fixed when the session starts")
             if progress.stop_reason is not None:
                 raise ConflictError("session has stopped")
+            if _needs_onboarding(meta):
+                raise ConflictError("pick the onboarding products first")
             pending = self._pending_slate(session_dir, session_id, progress)
             if pending is not None:
                 return pending
             recommender = self._recommender(session_dir, arm)
             try:
-                slate = recommender.recommend(session_id, department=department)
+                slate = recommender.recommend(
+                    session_id, department=meta.get("department")
+                )
             except EligibleCatalogExhaustedError as exc:
                 raise ConflictError(
                     "no eligible products remain; stop the session"
@@ -300,6 +365,52 @@ class RecommenderService:
             round_number=progress.rounds + 1,
             product_ids=interaction.displayed_product_ids,
         )
+
+    def get_onboarding(self, session_id: str) -> tuple[dict[str, Any], ...]:
+        """Return the onboarding template for a session that still needs it."""
+        with self._lock:
+            session_dir, _arm, _progress = self._load(session_id)
+            meta = self._meta(session_dir)
+            if not _needs_onboarding(meta):
+                raise ConflictError("no onboarding is pending for this session")
+            template = tuple(meta["template"])
+        return tuple(self.product(product_id) for product_id in template)
+
+    def submit_onboarding(self, session_id: str, picked: tuple[str, ...]) -> None:
+        """Seed the preference from the user's picks. Repeating the same picks is a no-op."""
+        with self._lock:
+            session_dir, arm, progress = self._load(session_id)
+            storage = self._storage(session_dir)
+            meta = self._meta(session_dir)
+            if not meta.get("onboard"):
+                raise ConflictError("onboarding is not enabled for this session")
+            if meta.get("onboarded"):
+                if tuple(meta["onboarding_picks"]) == picked:
+                    return
+                raise ConflictError("onboarding already submitted with other picks")
+            if progress.stop_reason is not None:
+                raise ConflictError("session has stopped")
+
+            template = tuple(meta["template"])
+            if len(picked) != PICK_COUNT or len(set(picked)) != PICK_COUNT:
+                raise InvalidRequestError(
+                    f"pick exactly {PICK_COUNT} distinct products"
+                )
+            if not set(picked).issubset(template):
+                raise InvalidRequestError(
+                    "picks must come from the onboarding template"
+                )
+
+            recommender = self._recommender(session_dir, arm)
+            recommender.onboard(session_id, template, picked)
+            self._save(
+                session_dir,
+                arm,
+                progress,
+                _meta_created_at(storage),
+                onboarded=True,
+                onboarding_picks=list(picked),
+            )
 
     def submit_ranking(
         self,
@@ -464,6 +575,10 @@ class RecommenderService:
         if isinstance(reference, Path):
             return f"{IMAGE_URL_PREFIX}/{product_id}.jpg"
         return str(reference)
+
+
+def _needs_onboarding(meta: Mapping[str, Any]) -> bool:
+    return bool(meta.get("onboard")) and not meta.get("onboarded")
 
 
 def _meta_created_at(storage: RecommenderStorage) -> str:

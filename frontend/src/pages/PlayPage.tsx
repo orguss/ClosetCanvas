@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DepartmentQuestion } from "../components/DepartmentQuestion";
+import { OnboardingGrid } from "../components/OnboardingGrid";
 import { SortableSlate } from "../components/SortableSlate";
 import { SurveyForm } from "../components/SurveyForm";
-import { ApiError, api, type Slate, type SlateItem } from "../lib/api";
+import { ApiError, api, type Department, type Slate, type SlateItem } from "../lib/api";
 import { moveItem } from "../lib/reorder";
 
 const SESSION_KEY = "cc.session_id";
 const DEFAULT_ROUND_CAP = 30;
 
-type Phase = "loading" | "playing" | "survey" | "ended";
+type Phase = "loading" | "department" | "onboarding" | "playing" | "survey" | "ended";
 
 /** Rank five items, then confirm. The session ends on Stop or when the server stops. */
 export function PlayPage() {
@@ -19,6 +21,7 @@ export function PlayPage() {
   const [settled, setSettled] = useState(false);
   const [bannerOpen, setBannerOpen] = useState(false);
   const [picks, setPicks] = useState<SlateItem[]>([]);
+  const [onboardingItems, setOnboardingItems] = useState<SlateItem[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,34 +32,35 @@ export function PlayPage() {
     setOrder(next.items.map((item) => item.product_id));
   }, []);
 
-  /** The server forgot this session (restart or Stop elsewhere): start clean and say so. */
-  const startNewSession = useCallback(
-    async (reason: string | null) => {
-      setBusy(true);
-      setError(null);
-      setSettled(false);
-      setBannerOpen(false);
-      try {
-        const created = await api.createSession();
-        sessionStorage.setItem(SESSION_KEY, created.session_id);
-        setSessionId(created.session_id);
-        acceptSlate(await api.createSlate(created.session_id));
-        setNotice(reason);
-        setPhase("playing");
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "could not start a session");
-      } finally {
-        setBusy(false);
-      }
-    },
-    [acceptSlate],
-  );
+  /** Create a session for the chosen section, then show the nine-product onboarding. */
+  const startNewSession = useCallback(async (department: Department | null, reason: string | null) => {
+    setBusy(true);
+    setError(null);
+    setSettled(false);
+    setBannerOpen(false);
+    try {
+      const created = await api.createSession({ department, onboard: true });
+      sessionStorage.setItem(SESSION_KEY, created.session_id);
+      setSessionId(created.session_id);
+      setOnboardingItems((await api.onboardingTemplate(created.session_id)).items);
+      setNotice(reason);
+      setPhase("onboarding");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "could not start a session");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
 
+  /** The server forgot this session (restart or Stop elsewhere): ask again and say so. */
   const lost = useCallback(async () => {
     sessionStorage.removeItem(SESSION_KEY);
     setSessionId(null);
-    await startNewSession("Your previous session ended because the local server restarted. Starting a new one.");
-  }, [startNewSession]);
+    setSlate(null);
+    setError(null);
+    setNotice("Your previous session ended because the local server restarted. Starting a new one.");
+    setPhase("department");
+  }, []);
 
   // Resume the stored session on load; start one if none exists or the server forgot it.
   useEffect(() => {
@@ -69,7 +73,7 @@ export function PlayPage() {
 
     const stored = sessionStorage.getItem(SESSION_KEY);
     if (!stored) {
-      void startNewSession(null);
+      setPhase("department");
       return;
     }
     setBusy(true);
@@ -78,7 +82,13 @@ export function PlayPage() {
       .then(async (status) => {
         if (status.state === "stopped") {
           sessionStorage.removeItem(SESSION_KEY);
-          await startNewSession(null);
+          setPhase("department");
+          return;
+        }
+        if (status.onboarding_required) {
+          setSessionId(stored);
+          setOnboardingItems((await api.onboardingTemplate(stored)).items);
+          setPhase("onboarding");
           return;
         }
         setSettled(status.state === "settled");
@@ -93,7 +103,26 @@ export function PlayPage() {
         setError(cause instanceof Error ? cause.message : "could not resume the session");
       })
       .finally(() => setBusy(false));
-  }, [acceptSlate, lost, startNewSession]);
+  }, [acceptSlate, lost]);
+
+  async function submitOnboarding(productIds: string[]) {
+    if (!sessionId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.submitOnboarding(sessionId, productIds);
+      acceptSlate(await api.createSlate(sessionId));
+      setPhase("playing");
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 404) {
+        await lost();
+      } else {
+        setError(cause instanceof Error ? cause.message : "could not save your picks");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function confirm() {
     if (!slate || !sessionId) return;
@@ -182,9 +211,37 @@ export function PlayPage() {
       <section className="page">
         <h1>Session ended</h1>
         <p>Your rankings were deleted. Only the anonymized evaluation log remains.</p>
-        <button type="button" onClick={() => void startNewSession(null)} disabled={busy}>
+        <button type="button" onClick={() => setPhase("department")} disabled={busy}>
           Start a new session
         </button>
+      </section>
+    );
+  }
+
+  if (phase === "department") {
+    return (
+      <section className="page">
+        <h1>Play</h1>
+        {notice ? <p className="notice">{notice}</p> : null}
+        <DepartmentQuestion busy={busy} onChoose={(department) => void startNewSession(department, null)} />
+        {error ? (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        ) : null}
+      </section>
+    );
+  }
+
+  if (phase === "onboarding") {
+    return (
+      <section className="page">
+        <OnboardingGrid items={onboardingItems} busy={busy} onSubmit={(ids) => void submitOnboarding(ids)} />
+        {error ? (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        ) : null}
       </section>
     );
   }

@@ -281,6 +281,22 @@ class TestRecommendation:
         components["storage"].save_recommendation_slate.assert_called_once()
         components["storage"].save_interaction.assert_called_once()
 
+    def test_first_slate_is_deterministic_later_slates_sample(
+        self,
+        components,
+        interaction,
+    ):
+        recommender = components["recommender"]
+        builder = components["slate_builder"]
+
+        components["storage"].list_interactions.return_value = ()
+        recommender.recommend(user_id="user-1")
+        assert builder.build.call_args.kwargs["deterministic"] is True
+
+        components["storage"].list_interactions.return_value = (interaction,)
+        recommender.recommend(user_id="user-1")
+        assert builder.build.call_args.kwargs["deterministic"] is False
+
     def test_passes_department_to_catalog(self, components):
         components["catalog"].get_metadata.return_value = {"department": "Men"}
         components["recommender"].recommend(

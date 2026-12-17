@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 import numpy as np
@@ -11,6 +11,7 @@ from numpy.typing import ArrayLike
 
 from closet_canvas.rl_recommender.catalog import ProductCatalog
 from closet_canvas.rl_recommender.feedback import FeedbackProcessor, ProcessedFeedback
+from closet_canvas.rl_recommender.onboarding import onboarding_feedback
 from closet_canvas.rl_recommender.policies.base import BasePolicy, PolicyContext
 from closet_canvas.rl_recommender.preference import PreferenceEstimator
 from closet_canvas.rl_recommender.seeding import derive_rng
@@ -256,11 +257,14 @@ class Recommender:
             else None
         )
 
+        # The first slate of a session is the argmax (D1). Later slates sample at
+        # the configured temperature, so every later slate logs its propensities.
         slate = self.slate_builder.build(
             policy=self.policy,
             context=context,
             rng=derive_rng(self.seed, user_id, count, "slate"),
             penalties=penalties,
+            deterministic=not shown,
         )
 
         if slate.user_id != user_id:
@@ -310,6 +314,59 @@ class Recommender:
             policy_version=self.policy.version,
         ):
             return self._process_feedback_locked(feedback)
+
+    def onboard(
+        self,
+        user_id: str,
+        template_ids: Sequence[str],
+        picked_ids: Sequence[str],
+    ) -> UserPreferenceState:
+        """Seed a new user's preference from onboarding picks. No slate is logged.
+
+        Runs the same policy and preference updates as a ranking, using the pairs
+        from ``onboarding_feedback``. Allowed once, before any ranking.
+        """
+        user_state = self.get_user_state(
+            user_id=user_id,
+            embedding_dimension=self.catalog.embeddings.shape[1],
+        )
+
+        if user_state.interaction_count != 0:
+            raise ValueError("onboarding is only allowed before any ranking.")
+
+        processed = onboarding_feedback(user_id, template_ids, picked_ids)
+        context = self.create_policy_context(
+            user_state=user_state,
+            product_ids=template_ids,
+        )
+
+        latest_policy_state = self.storage.load_policy_state(
+            policy_name=self.policy.name,
+            policy_version=self.policy.version,
+        )
+        if latest_policy_state is not None:
+            self.policy.load_state_dict(latest_policy_state)
+
+        previous_policy_state = self.policy.state_dict()
+
+        try:
+            self.policy.update(feedback=processed, context=context)
+            updated_state = self.preference_estimator.update(
+                state=user_state,
+                feedback=processed,
+                catalog=self.catalog,
+            )
+            self.storage.save_policy_state(
+                policy_name=self.policy.name,
+                policy_version=self.policy.version,
+                state=self.policy.state_dict(),
+            )
+            self.storage.save_preference_state(updated_state)
+        except Exception:
+            self.policy.load_state_dict(previous_policy_state)
+            raise
+
+        return updated_state
 
     def _stored_history(self, user_id: str) -> tuple[ProcessedFeedback, ...]:
         """Return processed feedback already stored for a user.

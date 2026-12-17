@@ -9,6 +9,10 @@ Shown to testers before they start.
 - Stop deletes everything about the session. Stopping the local server deletes it too,
   and so does starting the server again.
 - The app keeps no account, no name, no contact details and no saved profile.
+- Before the first slate, you choose Men, Women, or Prefer not to say. This limits your
+  session's slates to that section. The answer is kept only in the session and is deleted
+  with it. It is not written to the evaluation log.
+- You then pick 3 of 9 products. Your picks are kept only in the session.
 - If you answer the survey, the score and the arm you were tested under are kept. The
   survey has no link to your session.
 
@@ -23,7 +27,7 @@ holds:
 - the model's predicted scores, whether the slate was unchanged, the pool size and the repeat count
 - a hash of the model state and a timestamp
 
-It does not hold names, contact details or free text.
+It does not hold names, contact details, free text, the section you chose, or your onboarding picks.
 
 ## Catalog data
 

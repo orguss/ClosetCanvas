@@ -608,3 +608,47 @@ class TestRandomPolicySlate:
 
         # Sequential uniform sampling without replacement: 1/4 then 1/3.
         assert slate.propensity == pytest.approx(1 / 12)
+
+
+class TestFirstSlateAndSamplerRegression:
+    """Regression: learned-style probabilities must not override the softmax (D1)."""
+
+    def test_sampler_follows_scores_when_policy_marks_probability_one(self) -> None:
+        builder = SlateBuilder(
+            config=SlateConfig(size=1, candidate_pool_size=3, temperature=0.05),
+            seed=0,
+        )
+        adjusted = {"a": 1.0, "b": 0.0, "c": -1.0}
+        scores = {
+            product_id: PolicyScore(product_id, value, 0.0, selection_probability=1.0)
+            for product_id, value in adjusted.items()
+        }
+        rng = np.random.default_rng(1)
+
+        picks = [
+            builder.select_candidate(adjusted, scores, rng=rng)[0] for _ in range(300)
+        ]
+
+        assert set(picks) == {"a"}
+
+    def test_deterministic_flag_takes_argmax_at_positive_temperature(
+        self,
+        context: PolicyContext,
+    ) -> None:
+        argmax = SlateBuilder(
+            config=SlateConfig(size=4, candidate_pool_size=4, temperature=0.0),
+            seed=0,
+        ).build(GreedyPolicy(), context, rng=np.random.default_rng(5))
+        flagged = SlateBuilder(
+            config=SlateConfig(size=4, candidate_pool_size=4, temperature=1.0),
+            seed=0,
+        ).build(
+            GreedyPolicy(),
+            context,
+            rng=np.random.default_rng(5),
+            deterministic=True,
+        )
+
+        assert [item.product_id for item in flagged.items] == [
+            item.product_id for item in argmax.items
+        ]

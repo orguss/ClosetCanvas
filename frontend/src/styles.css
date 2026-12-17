@@ -251,3 +251,26 @@ td {
 .dev-panel {
   margin-top: 2rem;
 }
+
+.onboarding-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+}
+
+.onboarding-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  padding: 0.5rem;
+  background: transparent;
+  text-align: left;
+}
+
+.onboarding-card--selected {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}

@@ -9,11 +9,15 @@ from fastapi.responses import JSONResponse
 
 from app.recommender_schemas import (
     ConfigResponse,
+    OnboardingRequest,
+    OnboardingResponse,
+    OnboardingResult,
     PicksResponse,
     ProductResponse,
     RankingRequest,
     RankingResponse,
     SessionCreated,
+    SessionCreateRequest,
     SessionStatus,
     SlateItem,
     SlateRequest,
@@ -74,8 +78,14 @@ def get_config(request: Request) -> ConfigResponse:
 
 
 @router.post("/sessions", response_model=SessionCreated, status_code=201)
-def create_session(service: ServiceDep) -> SessionCreated:
-    session_id = service.create_session()
+def create_session(
+    service: ServiceDep,
+    body: SessionCreateRequest | None = None,
+) -> SessionCreated:
+    session_id = service.create_session(
+        department=body.department if body else None,
+        onboard=body.onboard if body else False,
+    )
     view = service.get_session(session_id)
     return SessionCreated(
         session_id=session_id,
@@ -97,7 +107,37 @@ def get_session(session_id: str, service: ServiceDep) -> SessionStatus:
         consecutive_no_change=view.consecutive_no_change,
         stop_reason=view.stop_reason,
         pending_slate=pending,
+        department=view.department,
+        onboarding_required=view.onboarding_required,
     )
+
+
+@router.get("/sessions/{session_id}/onboarding", response_model=OnboardingResponse)
+def get_onboarding(session_id: str, service: ServiceDep) -> OnboardingResponse:
+    products = service.get_onboarding(session_id)
+    return OnboardingResponse(
+        items=[
+            SlateItem(
+                product_id=product["product_id"],
+                position=position,
+                title=product["title"],
+                clothing_type=product["clothing_type"],
+                department=product["department"],
+                image_url=product["image_url"],
+            )
+            for position, product in enumerate(products)
+        ]
+    )
+
+
+@router.post("/sessions/{session_id}/onboarding", response_model=OnboardingResult)
+def submit_onboarding(
+    session_id: str,
+    body: OnboardingRequest,
+    service: ServiceDep,
+) -> OnboardingResult:
+    service.submit_onboarding(session_id, tuple(body.product_ids))
+    return OnboardingResult(onboarded=True)
 
 
 @router.post(

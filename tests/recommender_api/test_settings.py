@@ -3,10 +3,11 @@
 from app.recommender_settings import RecommenderSettings
 
 
-def test_serving_defaults_are_deterministic_argmax() -> None:
+def test_serving_defaults_sample_after_first_slate() -> None:
     settings = RecommenderSettings()
 
-    assert settings.temperature == 0.0
+    # D1: later slates sample (temperature > 0); the first slate is argmax in code.
+    assert settings.temperature > 0.0
     assert settings.exploration_rate == 0.0
     assert settings.preference_variant == "gradient"
 
