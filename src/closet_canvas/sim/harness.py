@@ -27,6 +27,11 @@ from closet_canvas.rl_recommender.evaluation import (
     mean_cosine_to,
 )
 from closet_canvas.rl_recommender.feedback import FeedbackProcessor
+from closet_canvas.rl_recommender.onboarding import (
+    PICK_COUNT,
+    TEMPLATE_SIZE,
+    select_template,
+)
 from closet_canvas.rl_recommender.policies import (
     BTUCBPolicy,
     GreedyPolicy,
@@ -180,6 +185,34 @@ def build_recommender(
     )
 
 
+def onboard_user(recommender: Recommender, user: SyntheticUser) -> np.ndarray:
+    """Run the onboarding step for a synthetic user and return the picks centroid.
+
+    The template is the section's fixed 9-product template (as in the app). Picks are
+    the user's three highest true utilities on it. That is an oracle choice, so it is
+    an upper bound on onboarding quality (see ADR 0010).
+    """
+    catalog = recommender.catalog
+    eligible = {
+        product_id: catalog.get_embedding(product_id)
+        for product_id in catalog.product_ids
+        if user.department is None
+        or ProductCatalog.matches_department(
+            catalog.get_metadata(product_id), user.department
+        )
+    }
+    template = select_template(eligible, size=TEMPLATE_SIZE)
+    utilities = user.utilities(
+        catalog.get_embeddings(template),
+        user.bias_for(catalog, template),
+    )
+    order = np.argsort(-utilities, kind="stable")
+    picks = tuple(template[index] for index in order[:PICK_COUNT])
+
+    recommender.onboard(user.user_id, template, picks)
+    return catalog.get_embeddings(picks).mean(axis=0)
+
+
 def execute_rounds(
     recommender: Recommender,
     user: SyntheticUser,
@@ -187,17 +220,24 @@ def execute_rounds(
     rounds: int,
     on_round: Callable[[RoundResult], None] | None = None,
     retention_anchor: np.ndarray | None = None,
+    onboard: bool = False,
 ) -> tuple[RoundResult, ...]:
     """Run ``rounds`` recommend-rank-learn cycles for one synthetic user.
 
     ``on_round`` is called after each round with its result (for live progress).
-    ``retention_anchor`` (the stated preference, e.g. the onboarding picks centroid)
-    enables ``anchor_retention``; without it that field is None.
+    ``retention_anchor`` (the stated preference) enables ``anchor_retention``; without
+    it that field is None. ``onboard=True`` runs onboarding first and uses its picks
+    centroid as the anchor, so the two options cannot be combined.
 
     Cold-start protocol: a new user starts with a zero preference vector, so the
     first slate is a seeded random pool (see ``Recommender.build_candidate_pool``).
     An existing user's stored state is resumed.
     """
+    if onboard:
+        if retention_anchor is not None:
+            raise ValueError("pass either onboard or retention_anchor, not both")
+        retention_anchor = onboard_user(recommender, user)
+
     catalog = recommender.catalog
     # Fixed probe set: the first PROBE_SIZE catalog items, scored once per run.
     probe_ids = tuple(catalog.product_ids[:PROBE_SIZE])
@@ -287,6 +327,7 @@ def run_rounds(
     rounds: int,
     on_round: Callable[[RoundResult], None] | None = None,
     retention_anchor: np.ndarray | None = None,
+    onboard: bool = False,
 ) -> tuple[RoundResult, ...]:
     validated_rounds = validate_positive_integer(rounds, "rounds")
     dimension = recommender.catalog.embeddings.shape[1]
@@ -313,6 +354,7 @@ def run_rounds(
         rounds=validated_rounds,
         on_round=on_round,
         retention_anchor=retention_anchor,
+        onboard=onboard,
     )
 
 

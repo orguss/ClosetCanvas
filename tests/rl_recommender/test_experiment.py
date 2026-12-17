@@ -464,7 +464,7 @@ def test_simulate_users_cli_writes_output_and_creates_parent_dirs(
     assert "profile" in result.stdout
     assert "stable" in result.stdout
     written = json.loads(output_path.read_text(encoding="utf-8"))
-    assert len(written) == 5
+    assert len(written) == len(PROFILES)
     assert written[0]["interaction_count"] == 2
 
 

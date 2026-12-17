@@ -74,6 +74,11 @@ PROFILES: dict[str, PersonaProfile] = {
     "narrow": PersonaProfile(name="narrow", temperature=0.01),
     "diverse": PersonaProfile(name="diverse", anchors=3, temperature=0.1),
     "noisy": PersonaProfile(name="noisy", temperature=0.5, swap_probability=0.2),
+    # Learner-drift scenario: fixed narrow truth, no true-taste drift. Drift can only
+    # come from the learner (see the attractor in the drift benchmark config).
+    "learner_drift": PersonaProfile(name="learner_drift", temperature=0.01),
+    # Two-mode scenario: two latent anchors that a single vector must cover (H4).
+    "two_mode": PersonaProfile(name="two_mode", anchors=2, temperature=0.05),
 }
 
 
