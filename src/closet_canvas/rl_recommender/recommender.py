@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
@@ -17,6 +18,7 @@ from closet_canvas.rl_recommender.preference import PreferenceEstimator
 from closet_canvas.rl_recommender.seeding import derive_rng
 from closet_canvas.rl_recommender.slate import SlateBuilder
 from closet_canvas.rl_recommender.storage import RecommenderStorage
+from closet_canvas.rl_recommender.strata import assign_strata
 from closet_canvas.rl_recommender.types import (
     Interaction,
     RankingFeedback,
@@ -52,6 +54,7 @@ class Recommender:
         self.policy = policy
         self.slate_builder = slate_builder
         self.storage = storage
+        self._strata_cache: dict[int, dict[str, int]] = {}
 
         policy_state = self.storage.load_policy_state(
             policy_name=self.policy.name,
@@ -123,9 +126,22 @@ class Recommender:
         """
         generator = rng if rng is not None else np.random.default_rng(self.seed)
         pool_size = self.slate_builder.config.candidate_pool_size
+        strata = self.slate_builder.config.pool_strata
+        allowed_ids = None if product_ids is None else tuple(product_ids)
+
+        # The random arm stays a uniform draw, so strata never apply to it.
+        if strata > 1 and self.policy.name != "random":
+            return self._stratified_pool(
+                query_embedding=query_embedding,
+                pool_size=pool_size,
+                strata=strata,
+                allowed_ids=allowed_ids,
+                department=department,
+                rng=generator,
+            )
+
         explore_count = round(self.slate_builder.config.exploration_rate * pool_size)
         exploit_count = pool_size - explore_count
-        allowed_ids = None if product_ids is None else tuple(product_ids)
 
         ranked = self.catalog.get_top_candidates(
             query_embedding=query_embedding,
@@ -182,11 +198,14 @@ class Recommender:
         user_id: str,
         product_ids: Iterable[str] | None = None,
         department: str | None = None,
+        display_order: str = "model",
     ) -> RecommendationSlate:
         """Generate, persist, and return a recommendation slate.
 
-        The slate is in rank order, best first. That order is what the user sees,
-        and the interaction logs it. Products shown ``max_showings`` times are not
+        The slate is in rank order, best first. With ``display_order="model"`` the
+        user sees that order. With ``"random"`` the user sees a seeded shuffle of the
+        same products; the stored slate keeps the model order, and the interaction
+        logs the displayed order. Products shown ``max_showings`` times are not
         eligible. Each shown product also loses ``repeat_penalty`` per showing.
         The random arm draws its pool uniformly from the eligible catalog. Its
         preference is still learned, so the logged metrics stay comparable.
@@ -248,13 +267,10 @@ class Recommender:
             product_ids=candidate_ids,
         )
 
-        penalties = (
-            {
-                product_id: config.repeat_penalty * shown.get(product_id, 0)
-                for product_id in candidate_ids
-            }
-            if config.repeat_penalty > 0.0 and not is_random
-            else None
+        penalties = self._penalties(
+            candidate_ids=candidate_ids,
+            shown=shown,
+            is_random=is_random,
         )
 
         # The first slate of a session is the argmax (D1). Later slates sample at
@@ -277,10 +293,14 @@ class Recommender:
                 "The generated slate contains products outside the candidate set."
             )
 
+        displayed_ids = self._display_order(
+            slate_product_ids, display_order, user_id, count
+        )
+
         interaction = Interaction(
             recommendation_id=slate.recommendation_id,
             user_id=slate.user_id,
-            displayed_product_ids=slate_product_ids,
+            displayed_product_ids=displayed_ids,
             policy_name=slate.policy_name,
             policy_version=slate.policy_version,
             displayed_at=slate.created_at,
@@ -297,6 +317,105 @@ class Recommender:
         self.storage.save_interaction(interaction)
 
         return slate
+
+    def _display_order(
+        self,
+        product_ids: tuple[str, ...],
+        display_order: str,
+        user_id: str,
+        interaction_count: int,
+    ) -> tuple[str, ...]:
+        """Return the order the user sees. Shuffling uses its own RNG stream."""
+        if display_order == "model":
+            return product_ids
+        if display_order != "random":
+            raise ValueError("display_order must be 'model' or 'random'.")
+        rng = derive_rng(self.seed, user_id, interaction_count, "display")
+        return tuple(product_ids[index] for index in rng.permutation(len(product_ids)))
+
+    def _stratified_pool(
+        self,
+        query_embedding: ArrayLike,
+        pool_size: int,
+        strata: int,
+        allowed_ids: tuple[str, ...] | None,
+        department: str | None,
+        rng: np.random.Generator,
+    ) -> tuple[str, ...]:
+        """Take the best matches from each catalog stratum, interleaved by rank.
+
+        Each stratum contributes up to ``ceil(pool_size / strata)`` items, so a
+        pool cannot collapse into one neighbourhood of the catalog.
+        """
+        labels = self._stratum_labels(strata)
+        per_stratum = math.ceil(pool_size / strata)
+        pool_ids = self.catalog.product_ids if allowed_ids is None else allowed_ids
+
+        ranked_by_stratum = []
+        for stratum in range(strata):
+            members = tuple(pid for pid in pool_ids if labels[pid] == stratum)
+            if not members:
+                continue
+            ranked_by_stratum.append(
+                self.catalog.get_top_candidates(
+                    query_embedding=query_embedding,
+                    limit=per_stratum,
+                    product_ids=members,
+                    department=department,
+                    rng=rng,
+                )
+            )
+
+        interleaved: list[str] = []
+        for rank in range(per_stratum):
+            for ranked in ranked_by_stratum:
+                if rank < len(ranked):
+                    interleaved.append(ranked[rank])
+
+        return tuple(dict.fromkeys(interleaved))[:pool_size]
+
+    def _penalties(
+        self,
+        candidate_ids: tuple[str, ...],
+        shown: Counter,
+        is_random: bool,
+    ) -> dict[str, float] | None:
+        """Soft score penalties: repeats, then overexposed clusters. None if unused."""
+        config = self.slate_builder.config
+        if is_random:
+            return None
+
+        penalties: dict[str, float] = {}
+        if config.repeat_penalty > 0.0:
+            penalties = {
+                product_id: config.repeat_penalty * shown.get(product_id, 0)
+                for product_id in candidate_ids
+            }
+
+        if config.exposure_penalty > 0.0:
+            labels = self._stratum_labels(config.pool_strata)
+            exposure: Counter = Counter()
+            for product_id, count in shown.items():
+                exposure[labels[product_id]] += count
+            total = sum(exposure.values())
+            if total:
+                for product_id in candidate_ids:
+                    share = exposure[labels[product_id]] / total
+                    penalties[product_id] = (
+                        penalties.get(product_id, 0.0) + config.exposure_penalty * share
+                    )
+
+        return penalties or None
+
+    def _stratum_labels(self, strata: int) -> dict[str, int]:
+        """Cluster labels per product for ``strata`` clusters, cached per count."""
+        cache = self._strata_cache
+        if strata not in cache:
+            labels = assign_strata(self.catalog.embeddings, strata, seed=self.seed)
+            cache[strata] = dict(
+                zip(self.catalog.product_ids, labels.tolist(), strict=True)
+            )
+        return cache[strata]
 
     def process_feedback(
         self,
@@ -361,6 +480,8 @@ class Recommender:
                 policy_version=self.policy.version,
                 state=self.policy.state_dict(),
             )
+            # The onboarding result is the prior every later update may pull toward.
+            updated_state = replace(updated_state, prior=updated_state.preference)
             self.storage.save_preference_state(updated_state)
         except Exception:
             self.policy.load_state_dict(previous_policy_state)
@@ -478,11 +599,19 @@ class Recommender:
                 context=context,
             )
 
+            displayed_unchanged = (
+                tuple(feedback.ranked_product_ids) == interaction.displayed_product_ids
+            )
             updated_state = self.preference_estimator.update(
                 state=user_state,
                 feedback=processed_feedback,
                 catalog=self.catalog,
                 history=history,
+                pair_weight=(
+                    self.preference_estimator.config.no_change_weight
+                    if displayed_unchanged
+                    else 1.0
+                ),
             )
 
             self.storage.save_feedback_update(

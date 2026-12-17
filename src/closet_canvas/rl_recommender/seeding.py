@@ -12,7 +12,7 @@ import json
 
 import numpy as np
 
-PURPOSES = frozenset({"pool", "slate"})
+PURPOSES = frozenset({"pool", "slate", "display"})
 
 
 def derive_rng(
