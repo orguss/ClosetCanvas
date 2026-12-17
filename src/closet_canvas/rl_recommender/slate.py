@@ -84,10 +84,22 @@ class SlateBuilder:
 
         slate_size = min(self.config.size, len(candidate_ids))
 
+        dpp_order: list[str] | None = None
+        if self.config.slate_method == "dpp" and policy.name != "random":
+            dpp_order = self.dpp_order(
+                relevance=relevance,
+                embeddings=context.candidate_embeddings,
+                size=slate_size,
+            )
+
         while len(selected_ids) < slate_size:
             remaining_ids = candidate_ids.difference(selected_ids)
 
-            if policy.name == "random":
+            if dpp_order is not None:
+                # Deterministic greedy MAP: each slot's choice is certain.
+                selected_id = dpp_order[len(selected_ids)]
+                selection_probability = 1.0
+            elif policy.name == "random":
                 # Uniform baseline: no relevance or diversity ordering. Sequential
                 # uniform sampling without replacement has propensity 1/(N-k) per slot.
                 ordered = sorted(remaining_ids)
@@ -149,6 +161,46 @@ class SlateBuilder:
             decisions=tuple(decisions),
             propensity=slate_propensity,
         )
+
+    @staticmethod
+    def dpp_order(
+        relevance: Mapping[str, float],
+        embeddings: Mapping[str, np.ndarray],
+        size: int,
+    ) -> list[str]:
+        """Return up to ``size`` product IDs by greedy MAP for a DPP.
+
+        Kernel: L = diag(q) S diag(q), with quality q = exp(relevance) and S the
+        cosine Gram matrix of the candidate embeddings (positive semidefinite).
+        Uses the incremental Cholesky update of Chen, Zhang and Zhou (NeurIPS 2018).
+        Ties on the gain go to the smaller product ID.
+        """
+        ids = sorted(embeddings)
+        matrix = np.asarray(
+            [embeddings[product_id] for product_id in ids], dtype=np.float64
+        )
+        matrix /= np.linalg.norm(matrix, axis=1, keepdims=True)
+        quality = np.exp(np.asarray([relevance[product_id] for product_id in ids]))
+        kernel = quality[:, None] * (matrix @ matrix.T) * quality[None, :]
+
+        count = len(ids)
+        gains = np.diag(kernel).copy()
+        columns = np.zeros((min(size, count), count))
+        chosen: list[int] = []
+        for step in range(min(size, count)):
+            available = [index for index in range(count) if index not in chosen]
+            best = max(available, key=lambda index: (gains[index], -index))
+            chosen.append(best)
+            projection = columns[:step, best] @ columns[:step, :]
+            if gains[best] <= 1e-12:
+                # No remaining volume: further picks add nothing to the determinant.
+                column = np.zeros(count)
+            else:
+                column = (kernel[best] - projection) / np.sqrt(gains[best])
+            columns[step] = column
+            gains = gains - column**2
+
+        return [ids[index] for index in chosen]
 
     @staticmethod
     def validate_scores(

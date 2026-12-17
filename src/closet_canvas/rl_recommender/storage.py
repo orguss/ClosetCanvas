@@ -25,7 +25,9 @@ from closet_canvas.rl_recommender.types import (
     UserPreferenceState,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+# Version 1 records (no prior) are still read; they load with prior=None.
+READABLE_SCHEMA_VERSIONS = (1, 2)
 PREFERENCES_RECORD_TYPE = "preferences"
 RECOMMENDATIONS_RECORD_TYPE = "recommendations"
 INTERACTIONS_RECORD_TYPE = "interactions"
@@ -271,7 +273,7 @@ class RecommenderStorage:
         if not isinstance(record, dict):
             raise ValueError("Stored record must be a JSON object.")
 
-        if record.get("schema_version") != SCHEMA_VERSION:
+        if record.get("schema_version") not in READABLE_SCHEMA_VERSIONS:
             raise ValueError("Unsupported storage schema version.")
 
         if record.get("record_type") != expected_record_type:
@@ -316,6 +318,7 @@ class RecommenderStorage:
             "preference": state.preference,
             "interaction_count": state.interaction_count,
             "updated_at": state.updated_at.isoformat(),
+            "prior": None if state.prior is None else list(state.prior),
         }
 
         self.write_record(path, "preference_state", data)
@@ -340,11 +343,17 @@ class RecommenderStorage:
         if not isinstance(preference, list):
             raise ValueError("Stored preference must be a list.")
 
+        prior = data.get("prior")
+
+        if prior is not None and not isinstance(prior, list):
+            raise ValueError("Stored prior must be a list or null.")
+
         return UserPreferenceState(
             user_id=data["user_id"],
             preference=tuple(preference),
             interaction_count=data["interaction_count"],
             updated_at=self.parse_timestamp(data["updated_at"]),
+            prior=None if prior is None else tuple(prior),
         )
 
     def save_recommendation_slate(
@@ -390,6 +399,11 @@ class RecommenderStorage:
                 else {
                     "user_id": slate.decision_state.user_id,
                     "preference": list(slate.decision_state.preference),
+                    "prior": (
+                        None
+                        if slate.decision_state.prior is None
+                        else list(slate.decision_state.prior)
+                    ),
                     "interaction_count": slate.decision_state.interaction_count,
                     "updated_at": slate.decision_state.updated_at.isoformat(),
                 }
@@ -454,11 +468,13 @@ class RecommenderStorage:
             if not isinstance(decision_state_data, dict):
                 raise ValueError("Stored decision_state must be an object.")
 
+            decision_prior = decision_state_data.get("prior")
             decision_state = UserPreferenceState(
                 user_id=decision_state_data["user_id"],
                 preference=tuple(decision_state_data["preference"]),
                 interaction_count=decision_state_data["interaction_count"],
                 updated_at=self.parse_timestamp(decision_state_data["updated_at"]),
+                prior=None if decision_prior is None else tuple(decision_prior),
             )
 
         return RecommendationSlate(

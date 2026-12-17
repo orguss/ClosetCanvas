@@ -74,12 +74,20 @@ class PreferenceEstimator:
         feedback: ProcessedFeedback,
         catalog: EmbeddingCatalog,
         history: Sequence[ProcessedFeedback] = (),
+        pair_weight: float = 1.0,
     ) -> UserPreferenceState:
         """Update a user's preference vector from processed ranking feedback.
 
         ``history`` holds the user's earlier processed feedback. Only the
         ``map_refit`` variant uses it, so other variants reject it.
+        ``pair_weight`` scales this ranking's pairs (1.0 = full, 0.0 = no learning
+        step). It applies to the gradient and sgd_decay variants only.
         """
+        if not 0.0 <= pair_weight <= 1.0:
+            raise ValueError("pair_weight must be between 0 and 1")
+        if pair_weight < 1.0 and self.config.variant not in ("gradient", "sgd_decay"):
+            raise ValueError("pair_weight below 1 requires gradient or sgd_decay")
+
         if state.user_id != feedback.feedback.user_id:
             raise ValueError("feedback user_id must match the preference state user_id")
 
@@ -112,8 +120,13 @@ class PreferenceEstimator:
             feedback.pairwise_preferences,
             embeddings_by_id,
         )
+        # _optimize updates its input in place, so keep the pre-update vector for the cap.
+        previous_preference = preference.copy()
 
-        if self.config.variant == "map_refit":
+        if pair_weight == 0.0:
+            # No learning step for this ranking: keep the preference unchanged.
+            updated_preference = preference.astype(np.float32)
+        elif self.config.variant == "map_refit":
             updated_preference = self._refit(
                 feedback=feedback,
                 history=history,
@@ -123,21 +136,58 @@ class PreferenceEstimator:
         elif self.config.variant == "sgd_decay":
             updated_preference = self._sgd_step_decay(
                 preference=preference,
-                differences=differences,
+                differences=differences * pair_weight,
                 interaction_count=state.interaction_count,
             )
         else:
             updated_preference = self._optimize(
                 preference=preference,
-                differences=differences,
+                differences=differences * pair_weight,
+                anchor=self._anchor_for(state),
             )
+
+        updated_preference = self._cap_step(
+            before=previous_preference,
+            after=updated_preference,
+            interaction_count=state.interaction_count,
+        )
 
         return UserPreferenceState(
             user_id=state.user_id,
             preference=tuple(updated_preference.tolist()),
             interaction_count=state.interaction_count + 1,
             updated_at=datetime.now(UTC),
+            prior=state.prior,
         )
+
+    def _cap_step(
+        self,
+        before: NDArray[np.float64],
+        after: NDArray[np.float32],
+        interaction_count: int,
+    ) -> NDArray[np.float32]:
+        """Limit the L2 size of one ranking's change, after onboarding only.
+
+        Onboarding (interaction_count 0) is the seed step, so it is never capped.
+        ``max_step == 0`` disables the cap.
+        """
+        limit = self.config.max_step
+        if limit == 0.0 or interaction_count == 0:
+            return after
+
+        step = after.astype(np.float64) - before
+        size = float(np.linalg.norm(step))
+        if size <= limit:
+            return after
+
+        return (before + step * (limit / size)).astype(np.float32)
+
+    def _anchor_for(self, state: UserPreferenceState) -> NDArray[np.float64] | None:
+        """Return the onboarding prior that the ridge pulls toward, if enabled."""
+        if self.config.prior_strength == 0.0 or state.prior is None:
+            return None
+
+        return np.asarray(state.prior, dtype=np.float64)
 
     def score(
         self,
@@ -298,10 +348,17 @@ class PreferenceEstimator:
         self,
         preference: NDArray[np.float64],
         differences: NDArray[np.float64],
+        anchor: NDArray[np.float64] | None = None,
     ) -> NDArray[np.float32]:
-        """Optimize preferences by gradient descent on the pairwise logistic loss."""
+        """Optimize preferences by gradient descent on the pairwise logistic loss.
+
+        With ``anchor`` (the onboarding prior) and ``prior_strength > 0``, the ridge
+        pulls toward the anchor instead of zero. Otherwise the ridge is centred at zero.
+        """
         if len(differences) == 0:
             return preference.astype(np.float32)
+
+        pull_strength = self.config.prior_strength if anchor is not None else 0.0
 
         for _ in range(self.config.optimization_steps):
             margins = differences @ preference
@@ -311,7 +368,10 @@ class PreferenceEstimator:
 
             gradient = -(differences.T @ pairwise_gradients) / len(differences)
 
-            gradient += self.config.regularization * preference
+            if pull_strength > 0.0:
+                gradient += pull_strength * (preference - anchor)
+            else:
+                gradient += self.config.regularization * preference
 
             preference -= self.config.learning_rate * gradient
 

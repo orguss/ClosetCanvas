@@ -74,7 +74,7 @@ class TestSeeding:
             (True, "s", 0, "pool"),
             (0, "", 0, "pool"),
             (0, "s", -1, "pool"),
-            (0, "s", 0, "display"),
+            (0, "s", 0, "unknown"),
         ],
     )
     def test_rejects_invalid_inputs(self, args):
