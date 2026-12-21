@@ -9,15 +9,17 @@ from closet_canvas.web import create_app
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_makefile_dev_target_binds_loopback_only() -> None:
+def test_makefile_api_binds_loopback_only() -> None:
     makefile = (ROOT / "Makefile").read_text()
 
-    dev_lines = [
-        line for line in makefile.splitlines() if "fastapi" in line and "dev" in line
+    commands = [
+        line
+        for line in makefile.splitlines()
+        if line.startswith("\t") and "fastapi" in line
     ]
-    assert dev_lines, "Makefile has no dev target"
-    assert all("--host 127.0.0.1" in line for line in dev_lines)
-    assert not any("0.0.0.0" in line for line in dev_lines)
+    assert commands, "Makefile runs no fastapi command"
+    assert all("--host 127.0.0.1" in line for line in commands)
+    assert not any("0.0.0.0" in line for line in commands)
 
 
 def test_simulation_routes_are_absent_when_disabled(settings) -> None:
