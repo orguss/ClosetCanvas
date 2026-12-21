@@ -21,13 +21,17 @@ Run one worker only. The server refuses to start if `WEB_CONCURRENCY` is greater
 ## Pilot arms
 
 For the randomized comparison, start with `make pilot` (same servers as `make dev`, with
-`CC_ARM_MODE=ab` and `CC_DISPLAY_ORDER=ab` set for that run). Each session is then assigned
-`learned` or `random` by HMAC, and independently `model` or `random` display order (amendment 3).
-Neither assignment can be recomputed from the logs. For normal local use, run
-`make dev`; the app default is `learned`, so no arm split happens.
+`CC_ARM_MODE=ab`, `CC_DISPLAY_ORDER=ab` and `CC_SIM_ENABLED=false` set for that run). Each
+session is then assigned `learned` or `random` by HMAC, and independently `model` or `random`
+display order (amendment 3). Neither assignment can be recomputed from the logs. The Simulator
+page and its API are off. For normal local use, run `make dev`; the app default is `learned`,
+so no arm split happens.
 
-With the container, set both in the shell before `make up`, for example
-`CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab make up`.
+With the container, set the same three in the shell before `make up`:
+`CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab CC_SIM_ENABLED=false make up`.
+
+The browser tests (`make test`, `npm run e2e`) start their own servers on ports 8001 and 5174
+with a temporary evaluation log, so they never write to a running pilot's log.
 
 ## Stop
 

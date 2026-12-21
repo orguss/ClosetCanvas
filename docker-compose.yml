@@ -42,6 +42,9 @@ services:
       CC_POLICY: ${CC_POLICY:-btucb}
       CC_PREFERENCE_VARIANT: ${CC_PREFERENCE_VARIANT:-gradient}
       CC_ARM_MODE: ${CC_ARM_MODE:-learned}
+      CC_DISPLAY_ORDER: ${CC_DISPLAY_ORDER:-model}
+      CC_TEMPERATURE: ${CC_TEMPERATURE:-2.0}
+      CC_SIM_ENABLED: ${CC_SIM_ENABLED:-true}
       CC_CATALOG_DIR: /data/catalog
       CC_IMAGE_DIR: /data/images
       CC_SESSION_DIR: /data/local/sessions

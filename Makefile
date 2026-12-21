@@ -7,10 +7,11 @@
 dev:
 	$(MAKE) -j2 api ui
 
-# Pilot session: the same servers with the randomized arm split (learned vs random).
-# CC_ARM_MODE is set for this run only; the app default stays "learned".
+# Pilot session: the same servers with the randomized arm and display-order splits.
+# The simulator is off, so no simulator run shares the process with tester sessions.
+# These are set for this run only; the app defaults stay "learned", "model" and on.
 pilot:
-	CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab $(MAKE) -j2 api ui
+	CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab CC_SIM_ENABLED=false $(MAKE) -j2 api ui
 
 api:
 	uv run fastapi dev app/recommender_main.py --host 127.0.0.1 --port 8000
