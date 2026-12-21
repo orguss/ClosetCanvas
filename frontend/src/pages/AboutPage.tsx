@@ -4,7 +4,7 @@ export function AboutPage() {
       <h1>About</h1>
       <p>
         Closet Canvas learns your taste from rankings. Each round shows five apparel items. You order them from most to
-        least preferred. A Bradley-Terry model turns those pairwise preferences into a taste vector. LinUCB chooses the
+        least preferred. A Bradley-Terry model turns those pairwise preferences into a taste vector. BT-UCB chooses the
         next slate, balancing items the model likes against items it is unsure about.
       </p>
       <p>
