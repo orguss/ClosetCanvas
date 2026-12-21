@@ -29,13 +29,13 @@ scripts/
   source_data/           # raw data conversion and inventory scripts
   raw_data/              # raw metadata and review filtering/inspection scripts
   processed_data/        # processed metadata and review creation scripts
-  dataset_converter.py   # one-off utility: JSONL -> CSV/JSON
   extract_size_chart_images.py
 tests/
   test_size_extractor.py
   test_size_standardizer.py
   test_pipeline.py
   test_jobs_api.py
+  test_extract_size_chart_images.py
   rl_recommender/        # unit tests for rl_recommender
 main.py                  # root shim: ASGI app for `fastapi run main.py`, CLI when run directly
 .env.example             # every documented env var, ready to copy to .env
@@ -64,6 +64,25 @@ For each dataset item, in batches:
 
 ```bash
 uv sync
+```
+
+Install the git hooks once so ruff runs on every commit:
+
+```bash
+uv run pre-commit install
+```
+
+Copy `.env.example` to `.env` in the repo root (loaded automatically) and fill in `HF_TOKEN` (required — see "Configuration reference" below for what each variable does):
+
+```bash
+cp .env.example .env
+```
+
+If you're using Ollama, make sure the model is pulled and the server is running:
+
+```bash
+ollama pull qwen2.5:7b
+ollama serve
 ```
 
 ## Extract size-chart images
@@ -112,28 +131,7 @@ same `--out`, or `size_charts/` will mix rules.
 
 `results.csv` records every processed image with its OCR text (the run resumes from it),
 and `charts.csv` lists only the charts. Paddle can segfault on some images; the script
-skips a crashing image on the next run, so wrap long runs in a retry loop. A previous
-classifier-based approach is archived in `archive/size_chart_model/`.
-
-Copy `.env.example` to `.env` and fill in `HF_TOKEN` (required — see "Configuration reference" below for what each variable does):
-Install the git hooks once so ruff runs on every commit:
-
-```bash
-uv run pre-commit install
-```
-
-Create a `.env` file in the repo root (loaded automatically):
-
-```bash
-cp .env.example .env
-```
-
-If you're using Ollama, make sure the model is pulled and the server is running:
-
-```bash
-ollama pull qwen2.5:7b
-ollama serve
-```
+skips a crashing image on the next run, so wrap long runs in a retry loop.
 
 ## Running the pipeline locally
 
