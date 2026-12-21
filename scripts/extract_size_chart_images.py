@@ -31,7 +31,7 @@ from closet_canvas.sizing.adapters.dataset import (
     load_dataset_items,
 )
 from closet_canvas.sizing.adapters.ocr import extract_text_from_image
-from closet_canvas.sizing.application.settings import settings
+from closet_canvas.sizing.application.settings import require_hf_token, settings
 
 SIZE_TOKEN = re.compile(
     r"\b(?:xxs|xs|s|m|l|xl|xxl|xxxl|[2-6]xl|small|medium|large|one size)\b", re.I
@@ -204,7 +204,7 @@ def main() -> None:
     chart_dir.mkdir(parents=True, exist_ok=True)
 
     path = download_dataset_file(
-        settings.dataset_repo_id, settings.dataset_filename, settings.hf_token
+        settings.dataset_repo_id, settings.dataset_filename, require_hf_token()
     )
     items = load_dataset_items(path, start=args.start, limit=args.limit)
     print(f"Scanning {len(items)} items")

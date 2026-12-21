@@ -13,13 +13,23 @@ it and creates a GitHub Release whose notes are that version's section below.
   session's slates and is not written to the evaluation log (ADR 0010, protocol amendment 1).
 - Onboarding: the user picks 3 of a fixed 9-product template before the first slate. The
   picks seed the learned preference. The template is spread over the most typical half of
-  the section's catalog (`src/closet_canvas/rl_recommender/onboarding.py`).
+  the section's catalog (`src/closet_canvas/recommendation/domain/onboarding.py`).
 - API: `POST /api/v1/sessions` takes `department` and `onboard`. New
   `GET` and `POST /api/v1/sessions/{id}/onboarding`. Session status returns `department` and
   `onboarding_required`.
 
 ### Changed
 
+- One package, `closet_canvas`, split by feature area (kernel, catalog, recommendation,
+  evaluation, sizing, platform), each with domain, application and adapter modules. The
+  `rl_recommender` and `sim` packages and the `app/` directory are gone.
+- One web app (`closet_canvas.web`) serves the recommender API, the simulator, the built UI
+  and, with `CC_SIZING_ENABLED=true`, the size-extraction job routes. The size-chart API's
+  own app, its `GET /` message and its `{"status": "chilling"}` health response are removed;
+  `GET /health` returns `{"status": "ok"}`.
+- One Docker image and one compose service, on 127.0.0.1 only. The size-chart API no longer
+  listens on all interfaces.
+- The size-extraction command is `python -m closet_canvas size-extraction`.
 - Recommender API is session-based (`/api/v1/sessions`). The per-user endpoints
   (`/api/v1/users/...`, `top-picks`, `progress`, `history`) and `/api/v1/catalog/map` are removed.
 - Stop rule: a session settles after two unchanged slates and ends on Stop or after 30 rankings.
@@ -31,8 +41,7 @@ it and creates a GitHub Release whose notes are that version's section below.
 - Session data is deleted on Stop and at server start and stop. The anonymized evaluation log
   is kept (`data/local/evaluation/`).
 - Simulator page is behind `CC_SIM_ENABLED` and loaded on demand.
-- Local only: `make dev` and `make up` bind 127.0.0.1. The compose `recommender` service is
-  under profile `local`.
+- Local only: `make dev` and `make up` bind 127.0.0.1.
 - Action pins: `actions/setup-node` pinned by commit SHA.
 
 ### Added
@@ -63,7 +72,7 @@ it and creates a GitHub Release whose notes are that version's section below.
   of appending onto a prior run's file (results across runs are not deduplicated or merged).
 - FastAPI app exposing the pipeline as a background job over HTTP: `POST /jobs/size-extraction`
   to queue a run, `GET /jobs/{job_id}` to poll status/progress, `GET /jobs/{job_id}/results`
-  once done, `GET /jobs` to list jobs, and `GET /health`; plus a CLI entrypoint (`uv run main.py`).
+  once done, `GET /jobs` to list jobs, and `GET /health`; plus a CLI entrypoint (`python -m closet_canvas size-extraction`).
 - `HF_TOKEN` is required and validated at startup (non-empty), rather than failing deep inside
   the Hugging Face client; OCR engine initialization failures (e.g. a broken native dependency)
   now fail the job instead of silently producing empty results for every item.
@@ -77,11 +86,11 @@ it and creates a GitHub Release whose notes are that version's section below.
 - Tests covering the dataset/OCR helpers, size standardization, the job/pipeline batching
   logic, and the jobs API.
 
-- RL apparel recommender (`src/closet_canvas/rl_recommender/`): ranks slates of 5 products from
+- RL apparel recommender (`src/closet_canvas/recommendation/`): ranks slates of 5 products from
   pairwise feedback. Bradley-Terry preference estimator (gradient, SGD with step decay, and MAP
   refit variants), Greedy, LinUCB and Random policies, Plackett-Luce slate sampling with exact
   propensities, an exploration slice of the candidate pool, and seeded display shuffling.
-- Recommender API (`app/recommender_main.py`): user, slate, ranking, history, progress and catalog
+- Recommender API (`src/closet_canvas/web.py`): user, slate, ranking, history, progress and catalog
   map endpoints under `/api/v1`, plus simulator runs with SSE progress events. Settings use the
   `CC_` prefix and do not require `HF_TOKEN`.
 - React UI (`frontend/`): a Play page to rank slates with drag or up/down controls and a learning
@@ -90,8 +99,8 @@ it and creates a GitHub Release whose notes are that version's section below.
   metrics; paired bootstrap confidence intervals; Holm correction; pre-registered protocol in
   `docs/benchmark-protocol.md`.
 - Off-policy evaluation (IPS, SNIPS, doubly robust) with simulator validation.
-- `Dockerfile.recommender` (multi-stage: UI build, then API serving the UI on one port) and
-  `docker-compose.yml` `recommender` service (profile `recommender`; read-only catalog mount, storage volume).
+- `Dockerfile` (multi-stage: UI build, then API serving the UI on one port) and
+  the `docker-compose.yml` service (read-only catalog mount, storage volume).
 - `GET /health` on the recommender API.
 - Frontend CI job (typecheck, build, Vitest, Playwright) and ADRs 0001-0004.
 
@@ -101,7 +110,7 @@ it and creates a GitHub Release whose notes are that version's section below.
 - `GET /api/v1/users/{id}/top-picks`: top items by the current preference and by the preference
   after one update, backing the Play page's "Your top picks now" strip.
 - `Makefile` targets: `make dev`, `make test`, `make up`.
-- Build-only CI job for `Dockerfile.recommender`.
+- Build-only CI job for the `Dockerfile` image with a container smoke test.
 
 ### Fixed
 

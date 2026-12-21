@@ -22,7 +22,7 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
-      command: `uv run --locked fastapi dev app/recommender_main.py --host 127.0.0.1 --port ${API_PORT}`,
+      command: `uv run --locked fastapi dev src/closet_canvas/web.py --host 127.0.0.1 --port ${API_PORT}`,
       cwd: "..",
       url: `http://127.0.0.1:${API_PORT}/health`,
       timeout: 120_000,

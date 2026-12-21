@@ -1,4 +1,4 @@
-"""Settings for the local recommender app. Separate from app/config.py, so no HF_TOKEN is needed."""
+"""Settings of the web app (CC_ prefix). Sizing has its own, which need HF_TOKEN."""
 
 from pathlib import Path
 
@@ -42,6 +42,8 @@ class RecommenderSettings(BaseSettings):
     preference_variant: str = "gradient"
     seed: int = 0
     sim_enabled: bool = True
+    # Size-extraction job routes. Off by default, since they need HF_TOKEN.
+    sizing_enabled: bool = False
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
 
     # Checked at startup against the values the recommender accepts, so a typo

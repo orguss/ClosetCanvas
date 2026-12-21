@@ -120,15 +120,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Build recommender image
-        run: docker build -f Dockerfile.recommender -t closetcanvas-recommender:ci .
+      - name: Build image
+        run: docker build -t closetcanvas-smoke:ci .
 
       # Runs the image on the tiny fixture catalog and exercises one session over HTTP.
       - name: Container smoke test (fixture catalog)
         run: |
           docker run -d --name cc-smoke -p 127.0.0.1:8000:8000 \
             -v "$PWD/tests/fixtures/catalog_tiny:/data/catalog:ro" \
-            closetcanvas-recommender:ci
+            closetcanvas-smoke:ci
           for _ in $(seq 1 60); do
             curl -fsS http://127.0.0.1:8000/health && break
             sleep 2

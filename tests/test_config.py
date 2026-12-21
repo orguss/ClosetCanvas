@@ -1,21 +1,27 @@
 import pytest
 from pydantic import ValidationError
 
-from closet_canvas.sizing.application.settings import Settings
+from closet_canvas.sizing.application import settings as sizing_settings
+from closet_canvas.sizing.application.settings import Settings, require_hf_token
 
 
-def test_settings_rejects_missing_hf_token(monkeypatch):
+def test_settings_load_without_hf_token(monkeypatch):
     monkeypatch.delenv("HF_TOKEN", raising=False)
 
-    with pytest.raises(ValidationError):
-        Settings()
+    assert Settings().hf_token == ""
 
 
-def test_settings_rejects_blank_hf_token(monkeypatch):
-    monkeypatch.setenv("HF_TOKEN", "")
+def test_require_hf_token_rejects_a_blank_token(monkeypatch):
+    monkeypatch.setattr(sizing_settings.settings, "hf_token", "")
 
-    with pytest.raises(ValidationError):
-        Settings()
+    with pytest.raises(RuntimeError, match="HF_TOKEN"):
+        require_hf_token()
+
+
+def test_require_hf_token_returns_the_token(monkeypatch):
+    monkeypatch.setattr(sizing_settings.settings, "hf_token", "hf_abc123")
+
+    assert require_hf_token() == "hf_abc123"
 
 
 def test_settings_accepts_a_non_blank_hf_token(monkeypatch):

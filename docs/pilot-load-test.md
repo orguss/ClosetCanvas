@@ -42,7 +42,7 @@ pilot's scale.
 
 ```
 CC_SESSION_DIR=/tmp/cc-load/sessions CC_EVALUATION_DIR=/tmp/cc-load/evaluation \
-  uv run --locked fastapi run app/recommender_main.py --host 127.0.0.1 --port 8000
+  uv run --locked fastapi run src/closet_canvas/web.py --host 127.0.0.1 --port 8000
 uv run --locked python scripts/load_test_api.py --sessions 200 --rounds 5 --concurrency 8 \
   --output docs/results/pilot-load-test/summary.json
 ```

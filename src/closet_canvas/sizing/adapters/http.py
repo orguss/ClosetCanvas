@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from closet_canvas.sizing.adapters.schemas import SizeExtractionParams
 from closet_canvas.sizing.application.jobs import Job, job_manager
 from closet_canvas.sizing.application.pipeline import run_pipeline
-from closet_canvas.sizing.application.settings import HF_TOKEN, settings
+from closet_canvas.sizing.application.settings import require_hf_token, settings
 
 router = APIRouter()
 
@@ -24,7 +24,7 @@ def _run_size_extraction(job: Job) -> list:
         repo_id=settings.dataset_repo_id,
         filename=settings.dataset_filename,
         output=None,
-        token=HF_TOKEN,
+        token=require_hf_token(),
         parser_model=settings.size_parser_model,
         progress_callback=on_progress,
     )
@@ -41,11 +41,6 @@ def _job_view(job: Job) -> dict:
         "progress": job.progress,
         "error": job.error,
     }
-
-
-@router.get("/health")
-async def health():
-    return {"status": "chilling"}
 
 
 @router.post("/jobs/size-extraction")

@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from app.recommender_main import _assert_single_worker
 from closet_canvas.platform.adapters.structured_logging import LOGGER_NAME
 from closet_canvas.recommendation.adapters.evaluation_log import (
     ROUNDS_FILE,
     SURVEYS_FILE,
 )
+from closet_canvas.web import _assert_single_worker
 
 
 def _session_dirs(settings):

@@ -1,7 +1,7 @@
-"""FastAPI entrypoint for the local recommender API and the built UI.
+"""The Closet Canvas web app: recommender API, simulator, sizing jobs and the built UI.
 
-Run: make dev (binds 127.0.0.1). This app does not import app/config.py, so it
-needs no HF_TOKEN.
+Run: make dev (binds 127.0.0.1). The sizing routes load only when CC_SIZING_ENABLED
+is set, and the app then refuses to start without HF_TOKEN.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app(settings: RecommenderSettings | None = None) -> FastAPI:
     resolved = settings or RecommenderSettings()
     configure_logging()
-    app = FastAPI(title="Closet Canvas recommender", lifespan=lifespan)
+    app = FastAPI(title="Closet Canvas", lifespan=lifespan)
     app.state.settings = resolved
 
     app.add_middleware(
@@ -91,6 +91,13 @@ def create_app(settings: RecommenderSettings | None = None) -> FastAPI:
     if resolved.sim_enabled:
         app.include_router(sim_router)
         register_sim_error_handlers(app)
+    if resolved.sizing_enabled:
+        # Imported here: the sizing modules load PaddleOCR and litellm.
+        from closet_canvas.sizing import require_hf_token
+        from closet_canvas.sizing import router as sizing_router
+
+        require_hf_token()
+        app.include_router(sizing_router)
     register_error_handlers(app)
 
     @app.get("/health")

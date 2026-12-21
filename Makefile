@@ -14,7 +14,7 @@ pilot:
 	CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab CC_SIM_ENABLED=false $(MAKE) -j2 api ui
 
 api:
-	uv run fastapi dev app/recommender_main.py --host 127.0.0.1 --port 8000
+	uv run fastapi dev src/closet_canvas/web.py --host 127.0.0.1 --port 8000
 
 ui:
 	cd frontend && npm ci && npm run dev -- --host 127.0.0.1
@@ -28,4 +28,4 @@ test:
 
 # Local container: the API and built UI on http://127.0.0.1:8000 (loopback only).
 up:
-	docker compose --profile local up --build recommender
+	docker compose up --build

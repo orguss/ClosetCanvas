@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.recommender_main import create_app
+from closet_canvas.web import create_app
 
 ROOT = Path(__file__).resolve().parents[2]
 

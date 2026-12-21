@@ -11,7 +11,7 @@ make dev              # API on http://127.0.0.1:8000, UI on http://127.0.0.1:517
 Container (one process, loopback only):
 
 ```bash
-make up               # docker compose --profile local up --build recommender
+make up               # docker compose up --build
 ```
 
 Check health: `curl -fsS http://127.0.0.1:8000/health` returns `{"status":"ok"}`.
@@ -48,7 +48,7 @@ Pilot start: not yet recorded.
 ## Stop
 
 - Testers press Stop: their session data is deleted.
-- Stop the server (Ctrl-C, or `docker compose --profile local down`): all session data is
+- Stop the server (Ctrl-C, or `docker compose down`): all session data is
   deleted at shutdown, and again at the next start.
 - The evaluation log is never deleted by the app.
 

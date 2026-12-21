@@ -12,7 +12,9 @@ _ENV_FILE = os.getenv("APP_ENV_FILE", ".env") or None
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_ENV_FILE, extra="ignore")
 
-    hf_token: str = Field(min_length=1, alias="HF_TOKEN")
+    # Read by size extraction alone, through require_hf_token(), so every other command
+    # and the recommender start without it.
+    hf_token: str = Field(default="", alias="HF_TOKEN")
     dataset_repo_id: str = Field(default="orguss/cc_data", alias="DATASET_REPO_ID")
     dataset_filename: str = Field(
         default="cc_sample_data.json", alias="DATASET_FILENAME"
@@ -32,8 +34,14 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
-HF_TOKEN = settings.hf_token
 DEFAULT_REPO_ID = settings.dataset_repo_id
 DEFAULT_DATASET_FILENAME = settings.dataset_filename
 DEFAULT_OUTPUT_PATH = settings.pipeline_output_path
 DEFAULT_SIZE_MODEL = settings.size_parser_model
+
+
+def require_hf_token() -> str:
+    """Return HF_TOKEN, which size extraction needs to download its dataset."""
+    if not settings.hf_token:
+        raise RuntimeError("HF_TOKEN is not set; size extraction needs it.")
+    return settings.hf_token

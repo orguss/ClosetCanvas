@@ -1,4 +1,4 @@
-"""Expose the batch size-extraction pipeline through a Typer command-line interface."""
+"""The size-extraction command of the Closet Canvas command line (closet_canvas.cli)."""
 
 import logging
 from typing import Annotated
@@ -13,23 +13,17 @@ from closet_canvas.sizing.application.settings import (
     DEFAULT_OUTPUT_PATH,
     DEFAULT_REPO_ID,
     DEFAULT_SIZE_MODEL,
-    HF_TOKEN,
+    require_hf_token,
 )
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
 )
 
-app = typer.Typer(
-    add_completion=False,
-    help="OCR + standardize size charts for N dataset items, in batches.",
-)
-
 _defaults = SizeExtractionParams()
 
 
-@app.command()
-def main(
+def size_extraction(
     total: Annotated[
         int,
         typer.Option(help=SizeExtractionParams.model_fields["total"].description),
@@ -60,6 +54,8 @@ def main(
         ),
     ] = False,
 ):
+    """OCR + standardize size charts for N dataset items, in batches."""
+    token = require_hf_token()
     params = SizeExtractionParams(total=total, batch_size=batch_size)
 
     bar = tqdm(total=None, desc="Batches", unit="batch")
@@ -76,18 +72,10 @@ def main(
             repo_id=repo_id,
             filename=filename,
             output=output,
-            token=HF_TOKEN,
+            token=token,
             parser_model=parser_model,
             overwrite=overwrite,
             progress_callback=on_progress,
         )
     finally:
         bar.close()
-
-
-def cli():
-    app()
-
-
-if __name__ == "__main__":
-    cli()

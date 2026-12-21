@@ -2,54 +2,38 @@
 
 Closet Canvas is a personalized garment recommender. It learns a user's preferences from their rankings of five-product slates and updates the next slate after each round.
 
-This repo includes a **size-chart extraction pipeline** (`app/`) and an **RL garment recommender** (`src/closet_canvas/rl_recommender/`). The size-chart pipeline downloads product listings from a Hugging Face dataset, OCRs the size-chart image for each item with PaddleOCR, and uses an LLM (via [litellm](https://docs.litellm.ai/), so any provider works — Ollama, Gemini, OpenAI, etc.) to turn the raw OCR text into a clean, standardized JSON size chart.
+Everything is one Python package, `closet_canvas` (under `src/`), split by feature area. The
+**recommender** learns taste from ranked slates. The **size-chart pipeline** downloads product
+listings from a Hugging Face dataset, OCRs each item's size-chart image with PaddleOCR, and uses an
+LLM (via [litellm](https://docs.litellm.ai/), so any provider works — Ollama, Gemini, OpenAI, etc.)
+to turn the raw OCR text into a standardized JSON size chart. One web app serves the recommender
+API, the simulator, the sizing jobs and the built UI; one command line runs the sizing pipeline.
 
 ## Project structure
 
+Each feature area has `domain/` (model and pure logic), `application/` (use cases) and
+`adapters/` (HTTP, storage, files, external services).
+
 ```
-app/
-  config.py              # pydantic-settings Settings (dataset repo/file, default model, HF token)
-  schemas.py              # SizeExtractionParams, shared by the API and the CLI
-  jobs.py                  # JobManager: single-worker background job registry/runner
-  main.py                # FastAPI app
-  cli.py                 # Typer CLI entrypoint for running the pipeline from the terminal
-  api/
-    routes.py            # GET /health, POST /jobs/size-extraction, GET /jobs, GET /jobs/{id}[/results]
-  services/
-    ocr.py                # PaddleOCR wrapper: extract_text_from_image()
-    dataset.py            # HF dataset download/load, last-image-url lookup, per-item OCR
-    size_standardizer.py  # LLM prompt + parsing that standardizes OCR text into a size chart
-    pipeline.py            # batches items, overlaps OCR with LLM calls, appends output
-src/
-  closet_canvas/
-    rl_recommender/      # catalog, preference estimation, feedback, policies, slate, storage, eval
-    sim/                 # synthetic users, harness, benchmark runner, statistics, off-policy checks
-app/                     # recommender API (FastAPI) and the size-chart API (see below)
-  recommender_main.py    # FastAPI entrypoint for the recommender (serves the built UI)
-  recommender_settings.py # CC_-prefixed settings (catalog, storage, policy)
-  recommender_schemas.py  # request/response models
-  api/                   # recommender_routes.py, sim_routes.py
-  services/              # recommender_service.py, sim_runs.py
-frontend/               # Vite + React UI: Play (rank slates) and Simulator pages
-docs/
-  rl_recommender_design.md
-  adr/                  # architecture decision records
-  benchmark-protocol.md # pre-registered benchmark hypotheses and design
-scripts/
-  source_data/           # raw data conversion and inventory scripts
-  raw_data/              # raw metadata and review filtering/inspection scripts
-  processed_data/        # processed metadata and review creation scripts
-  extract_size_chart_images.py
-tests/
-  test_size_extractor.py
-  test_size_standardizer.py
-  test_pipeline.py
-  test_jobs_api.py
-  test_extract_size_chart_images.py
-  rl_recommender/        # unit tests for rl_recommender
-main.py                  # root shim: ASGI app for `fastapi run main.py`, CLI when run directly
-.env.example             # every documented env var, ready to copy to .env
-Dockerfile
+src/closet_canvas/
+  kernel/          # validators shared by every area
+  catalog/         # Product, ProductCatalog, catalog directory loading, image cache, attributes
+  recommendation/  # preference learning, feedback, slates, policies, sessions; storage,
+                   # evaluation log, HTTP routes, web settings (CC_ prefix)
+  evaluation/      # simulated users, harness, benchmark, metrics, off-policy checks;
+                   # simulator runs and routes
+  sizing/          # OCR, dataset download, LLM standardizer, pipeline, jobs; HTTP routes,
+                   # the size-extraction command, sizing settings (HF_TOKEN)
+  platform/        # structured logging
+  web.py           # the web app: wires every area's routes and serves the built UI
+  cli.py           # the command line (python -m closet_canvas)
+frontend/          # Vite + React UI: Play (rank slates) and Simulator pages
+docs/              # design doc, ADRs, benchmark and pilot protocols, results
+scripts/           # data preparation, benchmark and sweep runners, pilot tools,
+                   # extract_size_chart_images.py
+tests/             # unit and API tests
+.env.example       # every documented env var, ready to copy to .env
+Dockerfile         # the web app and built UI in one image
 docker-compose.yml
 ```
 
@@ -57,9 +41,9 @@ docker-compose.yml
 
 For each dataset item, in batches:
 
-1. **OCR** (`app/services/dataset.py` + `app/services/ocr.py`) — grabs the item's last/highest-res image and runs PaddleOCR on it to get raw text.
-2. **Standardize** (`app/services/size_standardizer.py`) — sends the raw OCR text to an LLM, which returns a fixed-shape JSON size chart (`size`, `bust`, `waist`, `hip`, `shoulder`, `sleeve_length`, `length`, all measurements normalized to centimeters). The size label itself is re-derived from the bust measurement against a project-defined table (loosely inspired by EN 13402-3's bust girth grouping, not a cited standard), so a mislabeled or missing size in the source image gets corrected. Items with no extractable size data are dropped.
-3. **Batch + append** (`app/services/pipeline.py`) — processes items in configurable batch sizes; while one batch is being standardized by the LLM (slow), the next batch's OCR (also slow) runs concurrently. Each batch's results are appended to the output file as JSON-lines as soon as they're ready, rather than overwriting it, unless you explicitly ask for a clean start.
+1. **OCR** (`sizing/adapters/dataset.py` + `sizing/adapters/ocr.py`) — grabs the item's last/highest-res image and runs PaddleOCR on it to get raw text.
+2. **Standardize** (`sizing/adapters/size_standardizer.py`) — sends the raw OCR text to an LLM, which returns a fixed-shape JSON size chart (`size`, `bust`, `waist`, `hip`, `shoulder`, `sleeve_length`, `length`, all measurements normalized to centimeters). The size label itself is re-derived from the bust measurement against a project-defined table (loosely inspired by EN 13402-3's bust girth grouping, not a cited standard), so a mislabeled or missing size in the source image gets corrected. Items with no extractable size data are dropped.
+3. **Batch + append** (`sizing/application/pipeline.py`) — processes items in configurable batch sizes; while one batch is being standardized by the LLM (slow), the next batch's OCR (also slow) runs concurrently. Each batch's results are appended to the output file as JSON-lines as soon as they're ready, rather than overwriting it, unless you explicitly ask for a clean start.
 
 ## Prerequisites
 
@@ -148,7 +132,7 @@ skips a crashing image on the next run, so wrap long runs in a retry loop.
 ### Via the CLI
 
 ```bash
-uv run main.py --total 20 --batch-size 10
+uv run python -m closet_canvas size-extraction --total 20 --batch-size 10
 ```
 
 This downloads the dataset, processes items in batches of 10, and appends the result to `results/processed_sizes.jsonl` (one JSON object per line) — written incrementally as each batch finishes, not just at the end, so progress isn't lost. Common flags:
@@ -165,11 +149,15 @@ This downloads the dataset, processes items in batches of 10, and appends the re
 
 Re-running the command appends new results onto the existing output file (no dedup by `parent_asin`), so you can build up the dataset incrementally across runs. Pass `--overwrite` to start clean.
 
-### Via the FastAPI server
+### Via the web app
 
 ```bash
-uv run fastapi dev main.py
+CC_SIZING_ENABLED=true make api
 ```
+
+The size-extraction routes are part of the one web app and load only with
+`CC_SIZING_ENABLED=true`. The web app loads the recommender catalog at startup, so the
+catalog must be in place (see "Recommender: run locally", step 2).
 
 The pipeline runs as a background job, not inline in the request - a run can take minutes to hours, so the HTTP layer only queues it and lets you poll for status/results:
 
@@ -201,17 +189,18 @@ The dataset and the model come from the server's settings (`DATASET_REPO_ID`, `D
 
 Jobs run one at a time (a single background worker), which is also what makes sharing one PaddleOCR instance across requests safe. Job state is in-memory only and does not survive a server restart. The server keeps the last `MAX_FINISHED_JOBS` finished jobs; an older one returns 404.
 
-Other routes: `GET /` (health message), `GET /health`.
+`GET /health` returns `{"status": "ok"}`. The web app's other routes are listed at `/docs`.
 
 ## Running with Docker
 
 ```bash
-docker compose up --build
+CC_SIZING_ENABLED=true make up
 ```
 
-This builds the image and starts the API on `http://localhost:8000`, reading secrets/config from `.env`.
+This builds the web app image and starts it on `http://127.0.0.1:8000` (loopback only), reading
+the sizing settings from `.env` when that file exists.
 
-Recommended model for Docker/Ollama: **Qwen2.5** (`ollama/qwen2.5:7b`) — it's free/open-weight and noticeably more reliable at this structured-JSON size-chart task than smaller 3B models (which tend to hallucinate size charts for non-clothing items). `docker-compose.yml` defaults `SIZE_PARSER_MODEL` to it; pull it on the host first:
+Recommended model for Docker/Ollama: **Qwen2.5** (`ollama/qwen2.5:7b`) — it's free/open-weight and noticeably more reliable at this structured-JSON size-chart task than smaller 3B models (which tend to hallucinate size charts for non-clothing items). The sizing settings default `SIZE_PARSER_MODEL` to it; pull it on the host first:
 
 ```bash
 ollama pull qwen2.5:7b
@@ -219,17 +208,17 @@ ollama pull qwen2.5:7b
 
 Notes:
 - **Ollama on the host**: `docker-compose.yml` sets `OLLAMA_API_BASE=http://host.docker.internal:11434` and adds the `host-gateway` mapping so a containerized app can reach an Ollama instance running on your machine. If you're using a hosted model instead (Gemini/OpenAI), just set the matching API key in `.env` and point `SIZE_PARSER_MODEL` at it — you can ignore the Ollama settings.
-- **Model weights**: PaddleOCR downloads its model weights on first use into `~/.paddlex`. The compose file mounts a named volume (`paddlex-models`) at that path so weights persist across container restarts instead of re-downloading every time.
-- **Dataset cache**: the downloaded HF dataset file is similarly persisted via the `hf-cache` volume (`~/.cache/huggingface`), so it isn't re-fetched on every container recreate. `HF_TOKEN` is still required at startup regardless — the app validates it's set before it does anything, whether or not the dataset needs fetching.
+- **Model weights**: PaddleOCR downloads its model weights on first use into `~/.paddlex` (`/app/.paddlex` in the container). The compose file mounts a named volume (`paddlex-models`) at that path so weights persist across container restarts instead of re-downloading every time.
+- **Dataset cache**: the downloaded HF dataset file is similarly persisted via the `hf-cache` volume (`/app/.cache/huggingface`), so it isn't re-fetched on every container recreate. With sizing enabled, `HF_TOKEN` is required at startup — the app validates it's set before it does anything, whether or not the dataset needs fetching.
 - **Podman**: Podman builds OCI-format images by default and silently ignores the Dockerfile's `HEALTHCHECK`. `docker-compose.yml` also declares an equivalent `healthcheck:` block so the health check still runs under Podman, not just Docker Buildx.
 
 ## Configuration reference
 
-All of these can be set as environment variables (e.g. in `.env`) and are read by `app/config.py`:
+All of these can be set as environment variables (e.g. in `.env`) and are read by `closet_canvas.sizing.application.settings`: always by the `size-extraction` command, and by the web app when `CC_SIZING_ENABLED` is true.
 
 | Variable | Default | Description |
 |---|---|---|
-| `HF_TOKEN` | _(required)_ | Hugging Face token; app fails to start if missing or empty |
+| `HF_TOKEN` | _(required)_ | Hugging Face token; the command, or the web app with sizing enabled, fails to start if it is missing or empty |
 | `DATASET_REPO_ID` | `orguss/cc_data` | Hugging Face dataset repo id |
 | `DATASET_FILENAME` | `cc_sample_data.json` | Dataset file within the repo |
 | `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.jsonl` | Default output path (CLI only) |
@@ -318,7 +307,7 @@ make up                                        # build the image (takes a few mi
 ```
 
 - Open **http://127.0.0.1:8000**.
-- Stop with Ctrl+C, or run `docker compose --profile local down`.
+- Stop with Ctrl+C, or run `docker compose down`.
 - If the evaluation log cannot be written, check the ownership of `data/local/evaluation`.
 
 ### 6. Use it
@@ -357,6 +346,7 @@ Set these as environment variables before `make dev` or `make api`. All have def
 | `CC_ARM_MODE` | `learned` | `learned` for every session, or `ab` for a 50/50 learned vs random split |
 | `CC_DISPLAY_ORDER` | `model` | `model` shows the rank order, `random` a seeded shuffle, `ab` a 50/50 split per session |
 | `CC_SIM_ENABLED` | `true` | Enable the Simulator page and its API. Set `false` to disable |
+| `CC_SIZING_ENABLED` | `false` | Enable the size-extraction job routes. They need `HF_TOKEN` (see the configuration reference) |
 | `CC_REPEAT_PENALTY` | `0.5` | Score penalty per earlier showing of a product |
 | `CC_MAX_SHOWINGS` | `2` | Hard cap on showings of one product per session |
 | `CC_TEMPERATURE` | `2.0` | Softmax temperature for every slate after the first (the first is argmax); set by the S0 sweep |
@@ -366,7 +356,7 @@ Set these as environment variables before `make dev` or `make api`. All have def
 | `CC_SESSION_DIR` | `data/local/sessions` | Session data (deleted on Stop and at start/stop) |
 | `CC_EVALUATION_DIR` | `data/local/evaluation` | Evaluation log (kept) |
 
-The size-chart pipeline below uses its own settings (`.env`) and does not need these.
+The size-chart pipeline uses its own settings (`.env`, see the configuration reference).
 
 ### 10. Troubleshooting
 
@@ -376,7 +366,7 @@ The size-chart pipeline below uses its own settings (`.env`) and does not need t
 - **Port 8000 or 5173 already in use:** stop the other process, or change the port in `Makefile`.
 - **The UI cannot reach the API:** check http://127.0.0.1:8000/health. The Vite dev server proxies
   `/api` to port 8000.
-- **Container exits on start:** run `docker compose --profile local logs recommender`.
+- **Container exits on start:** run `docker compose logs closetcanvas`.
 
 ## Testing
 
@@ -406,7 +396,7 @@ squash-merged, so the title becomes the commit subject on `main`.
 
 ## CI
 
-Every push and PR runs ruff (check + format) and pytest, then builds the Docker image.
+Every push and PR runs ruff (check + format) and pytest, then builds the Docker image of the web app.
 Pushes to `main` publish it to `ghcr.io/orguss/closetcanvas` as `latest` and
 `sha-<commit>`, so any run can be traced to the exact image that produced it.
 

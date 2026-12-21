@@ -4,8 +4,10 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from closet_canvas.recommendation import RecommenderSettings
 from closet_canvas.sizing.application.jobs import JobManager, job_manager
 from closet_canvas.sizing.application.settings import settings
+from closet_canvas.web import create_app
 
 
 def _client(monkeypatch):
@@ -19,9 +21,26 @@ def _client(monkeypatch):
 
     fresh_manager.register("size-extraction", _run_size_extraction)
 
-    from app.main import app
+    app = create_app(RecommenderSettings(sizing_enabled=True))
 
     return TestClient(app)
+
+
+def test_size_extraction_needs_hf_token_at_startup(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "hf_token", "")
+
+    with pytest.raises(RuntimeError, match="HF_TOKEN"):
+        create_app(
+            RecommenderSettings(sizing_enabled=True, ui_dist_dir=tmp_path / "no-ui")
+        )
+
+
+def test_size_extraction_routes_are_absent_unless_enabled(tmp_path):
+    app = create_app(RecommenderSettings(ui_dist_dir=tmp_path / "no-ui"))
+
+    response = TestClient(app).post("/jobs/size-extraction", json={})
+
+    assert response.status_code == 404
 
 
 def _wait_until_done(client, job_id, timeout=5):
@@ -71,7 +90,7 @@ def test_results_before_done_returns_409(monkeypatch):
 
     fresh_manager.register("size-extraction", _slow_runner)
 
-    from app.main import app
+    app = create_app(RecommenderSettings(sizing_enabled=True))
 
     client = TestClient(app)
     job_id = client.post("/jobs/size-extraction", json={}).json()["job_id"]
@@ -130,7 +149,7 @@ def test_api_job_never_writes_to_disk(monkeypatch):
         "closet_canvas.sizing.adapters.http.run_pipeline", _fake_run_pipeline
     )
 
-    from app.main import app
+    app = create_app(RecommenderSettings(sizing_enabled=True))
 
     client = TestClient(app)
     job_id = client.post("/jobs/size-extraction", json={}).json()["job_id"]
@@ -184,7 +203,7 @@ def test_oldest_finished_job_is_dropped_and_returns_404(monkeypatch):
     monkeypatch.setattr("closet_canvas.sizing.adapters.http.job_manager", fresh_manager)
     fresh_manager.register("size-extraction", lambda job: [])
 
-    from app.main import app
+    app = create_app(RecommenderSettings(sizing_enabled=True))
 
     client = TestClient(app)
     first = client.post("/jobs/size-extraction", json={}).json()["job_id"]
@@ -250,7 +269,7 @@ def test_job_runs_on_the_dataset_and_model_from_settings(monkeypatch):
         "closet_canvas.sizing.adapters.http.run_pipeline", _fake_run_pipeline
     )
 
-    from app.main import app
+    app = create_app(RecommenderSettings(sizing_enabled=True))
 
     client = TestClient(app)
     job_id = client.post("/jobs/size-extraction", json={}).json()["job_id"]
