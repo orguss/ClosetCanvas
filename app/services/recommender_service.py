@@ -503,7 +503,7 @@ class RecommenderService:
                 stop_reason=progress.stop_reason,
                 timestamp=_now(),
                 display_order=self._meta(session_dir).get("display_order", "model"),
-                temperature=self.settings.temperature,
+                temperature=slate.temperature,
             )
 
         _log.info(

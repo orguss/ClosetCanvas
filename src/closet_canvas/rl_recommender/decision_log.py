@@ -70,7 +70,8 @@ class EvaluationLog:
         """Append one ranked round. Returns the record written.
 
         ``display_order`` is how the slate was shown (model or random). ``temperature``
-        is the serving temperature in force when the slate was built.
+        is the softmax temperature the slate was drawn at: 0 for an argmax slate (the
+        first of a session), None for the random arm's uniform draw.
         """
         record = {
             "record_type": "round",

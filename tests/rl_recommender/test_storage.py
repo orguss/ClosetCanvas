@@ -222,6 +222,19 @@ class TestRecommendationStorage:
 
         assert loaded == recommendation_slate
 
+    def test_round_trips_slate_temperature(
+        self,
+        storage,
+        recommendation_slate,
+    ):
+        storage.save_recommendation_slate(
+            replace(recommendation_slate, temperature=0.5)
+        )
+
+        loaded = storage.load_recommendation_slate("recommendation-1")
+
+        assert loaded.temperature == 0.5
+
     def test_preserves_item_order(
         self,
         storage,

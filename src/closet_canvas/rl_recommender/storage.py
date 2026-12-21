@@ -410,6 +410,7 @@ class RecommenderStorage:
             ),
             "candidate_product_ids": list(slate.candidate_product_ids),
             "propensity": slate.propensity,
+            "temperature": slate.temperature,
         }
 
         self.write_record(path, "recommendation_slate", data)
@@ -488,6 +489,7 @@ class RecommenderStorage:
             decision_state=decision_state,
             candidate_product_ids=tuple(data.get("candidate_product_ids", [])),
             propensity=data.get("propensity"),
+            temperature=data.get("temperature"),
         )
 
     def save_interaction(

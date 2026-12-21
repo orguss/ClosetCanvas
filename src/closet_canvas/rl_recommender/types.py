@@ -221,6 +221,8 @@ class RecommendationSlate:
     decision_state: UserPreferenceState | None = None
     candidate_product_ids: tuple[str, ...] = ()
     propensity: float | None = None
+    # Softmax temperature the slate was drawn at: 0 for argmax, None for a uniform draw.
+    temperature: float | None = None
 
     def __post_init__(self) -> None:
         validate_id(self.recommendation_id, "recommendation_id")
@@ -228,6 +230,13 @@ class RecommendationSlate:
         validate_id(self.policy_name, "policy_name")
         validate_id(self.policy_version, "policy_version")
         validate_timestamp(self.created_at, "created_at")
+
+        if self.temperature is not None:
+            object.__setattr__(
+                self,
+                "temperature",
+                validate_finite_number(self.temperature, "temperature", minimum=0.0),
+            )
 
         if self.propensity is not None:
             object.__setattr__(

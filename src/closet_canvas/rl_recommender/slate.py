@@ -152,6 +152,13 @@ class SlateBuilder:
             else None
         )
 
+        if policy.name == "random":
+            temperature = None
+        elif dpp_order is not None or deterministic:
+            temperature = 0.0
+        else:
+            temperature = self.config.temperature
+
         return RecommendationSlate(
             recommendation_id=uuid4().hex,
             user_id=context.user_state.user_id,
@@ -160,6 +167,7 @@ class SlateBuilder:
             policy_version=policy.version,
             decisions=tuple(decisions),
             propensity=slate_propensity,
+            temperature=temperature,
         )
 
     @staticmethod

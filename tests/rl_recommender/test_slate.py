@@ -652,3 +652,40 @@ class TestFirstSlateAndSamplerRegression:
         assert [item.product_id for item in flagged.items] == [
             item.product_id for item in argmax.items
         ]
+
+
+class TestSlateTemperature:
+    """The slate records the softmax temperature it was actually drawn at."""
+
+    def test_argmax_slate_records_zero_whatever_the_configured_temperature(
+        self, context: PolicyContext
+    ) -> None:
+        builder = SlateBuilder(
+            SlateConfig(size=2, candidate_pool_size=4, temperature=0.5), seed=1
+        )
+
+        slate = builder.build(GreedyPolicy(), context, deterministic=True)
+
+        assert slate.temperature == 0.0
+
+    def test_sampled_slate_records_the_configured_temperature(
+        self, context: PolicyContext
+    ) -> None:
+        builder = SlateBuilder(
+            SlateConfig(size=2, candidate_pool_size=4, temperature=0.5), seed=1
+        )
+
+        slate = builder.build(GreedyPolicy(), context)
+
+        assert slate.temperature == 0.5
+
+    def test_uniform_random_slate_records_no_temperature(
+        self, context: PolicyContext
+    ) -> None:
+        builder = SlateBuilder(
+            SlateConfig(size=2, candidate_pool_size=4, temperature=0.5), seed=1
+        )
+
+        slate = builder.build(RandomPolicy(seed=10), context)
+
+        assert slate.temperature is None
