@@ -49,7 +49,7 @@ from closet_canvas.rl_recommender.settling import (
     is_no_change,
 )
 from closet_canvas.rl_recommender.storage import RecommenderStorage
-from closet_canvas.rl_recommender.types import RankingFeedback
+from closet_canvas.rl_recommender.types import Interaction, RankingFeedback
 from closet_canvas.sim.experiment import load_catalog
 from closet_canvas.sim.harness import build_recommender_from_configs
 
@@ -245,6 +245,94 @@ class RecommenderService:
     def _hash(self, session_id: str) -> str:
         return self.evaluation.session_hash(session_id)
 
+    def _recorded(self, session_dir: Path) -> frozenset[str]:
+        """Recommendation IDs whose ranking is counted in the progress and logged."""
+        return frozenset(self._meta(session_dir).get("recorded", ()))
+
+    def _record_ranked_rounds(
+        self,
+        session_id: str,
+        session_dir: Path,
+        arm: str,
+        progress: SessionProgress,
+    ) -> SessionProgress:
+        """Count and log every ranked slate not yet recorded, oldest first.
+
+        Feedback is saved before its round is counted and logged, so a failed log
+        write (for example an unwritable evaluation directory) leaves a ranked
+        slate unrecorded. The next ranking, slate or stop records it.
+        """
+        storage = self._storage(session_dir)
+        recorded = self._recorded(session_dir)
+        shown_before: set[str] = set()
+        for interaction in storage.list_interactions(user_id=session_id):
+            recommendation_id = interaction.recommendation_id
+            feedback = storage.load_feedback(recommendation_id)
+            if feedback is not None and recommendation_id not in recorded:
+                progress = self._record_round(
+                    session_id,
+                    session_dir,
+                    arm,
+                    progress,
+                    interaction=interaction,
+                    ranked_product_ids=feedback.ranked_product_ids,
+                    shown_before=shown_before,
+                )
+            shown_before.update(interaction.displayed_product_ids)
+        return progress
+
+    def _record_round(
+        self,
+        session_id: str,
+        session_dir: Path,
+        arm: str,
+        progress: SessionProgress,
+        *,
+        interaction: Interaction,
+        ranked_product_ids: tuple[str, ...],
+        shown_before: set[str],
+    ) -> SessionProgress:
+        """Count one ranked slate, log it, then mark it recorded in the session meta.
+
+        The log is written first: if the meta write then fails, the round is
+        logged again on the next attempt, which ``analyze_pilot.py`` deduplicates.
+        """
+        storage = self._storage(session_dir)
+        meta = self._meta(session_dir)
+        slate = storage.load_recommendation_slate(interaction.recommendation_id)
+        if slate is None:
+            raise RecommenderServiceError("ranked slate is missing its stored record")
+        displayed = interaction.displayed_product_ids
+        no_change = is_no_change(displayed, ranked_product_ids)
+        progress = progress.record_ranking(no_change)
+        predicted = {d.product_id: d.expected_reward for d in slate.decisions}
+        self.evaluation.append_round(
+            session_id=session_id,
+            arm=arm,
+            policy_name=slate.policy_name,
+            policy_version=slate.policy_version,
+            round_number=progress.rounds,
+            displayed_product_ids=displayed,
+            ranked_product_ids=ranked_product_ids,
+            predicted_scores=[predicted.get(pid, 0.0) for pid in displayed],
+            no_change=no_change,
+            pool_size=len(slate.candidate_product_ids),
+            repeat_count=sum(1 for pid in displayed if pid in shown_before),
+            preference=slate.decision_state.preference,
+            stop_reason=progress.stop_reason,
+            timestamp=_now(),
+            display_order=meta.get("display_order", "model"),
+            temperature=slate.temperature,
+        )
+        self._save(
+            session_dir,
+            arm,
+            progress,
+            meta["created_at"],
+            recorded=[*meta.get("recorded", ()), interaction.recommendation_id],
+        )
+        return progress
+
     # Public operations ---------------------------------------------------
 
     def _check_department(self, department: str | None) -> None:
@@ -346,6 +434,9 @@ class RecommenderService:
         self._check_department(department)
         with self._lock:
             session_dir, arm, progress = self._load(session_id)
+            progress = self._record_ranked_rounds(
+                session_id, session_dir, arm, progress
+            )
             meta = self._meta(session_dir)
             if department is not None and department != meta.get("department"):
                 raise ConflictError("the department is fixed when the session starts")
@@ -437,26 +528,32 @@ class RecommenderService:
             if interaction is None or interaction.user_id != session_id:
                 raise NotFoundError("unknown slate")
 
+            displayed = interaction.displayed_product_ids
+            no_change = is_no_change(displayed, ranked_product_ids)
             existing = storage.load_feedback(recommendation_id)
             if existing is not None:
                 if tuple(existing.ranked_product_ids) != ranked_product_ids:
                     raise ConflictError(
                         "feedback already submitted with another ranking"
                     )
+                already_recorded = recommendation_id in self._recorded(session_dir)
+                progress = self._record_ranked_rounds(
+                    session_id, session_dir, arm, progress
+                )
                 return RankingResult(
                     state=progress.state,
-                    no_change=is_no_change(
-                        interaction.displayed_product_ids, ranked_product_ids
-                    ),
+                    no_change=no_change,
                     round_count=progress.rounds,
                     stop_reason=progress.stop_reason,
-                    duplicate=True,
+                    duplicate=already_recorded,
                 )
 
+            progress = self._record_ranked_rounds(
+                session_id, session_dir, arm, progress
+            )
             if progress.stop_reason is not None:
                 raise ConflictError("session has stopped")
 
-            displayed = interaction.displayed_product_ids
             if len(ranked_product_ids) != len(displayed) or set(
                 ranked_product_ids
             ) != set(displayed):
@@ -465,9 +562,6 @@ class RecommenderService:
                 )
 
             recommender = self._recommender(session_dir, arm)
-            slate = storage.load_recommendation_slate(recommendation_id)
-            shown = recommender.shown_counts(session_id)
-            repeat_count = sum(1 for product_id in displayed if shown[product_id] > 1)
             try:
                 recommender.process_feedback(
                     RankingFeedback(
@@ -482,28 +576,8 @@ class RecommenderService:
                     raise ConflictError(message) from exc
                 raise
 
-            no_change = is_no_change(displayed, ranked_product_ids)
-            progress = progress.record_ranking(no_change)
-            self._save(session_dir, arm, progress, _meta_created_at(storage))
-
-            predicted = {d.product_id: d.expected_reward for d in slate.decisions}
-            self.evaluation.append_round(
-                session_id=session_id,
-                arm=arm,
-                policy_name=slate.policy_name,
-                policy_version=slate.policy_version,
-                round_number=progress.rounds,
-                displayed_product_ids=displayed,
-                ranked_product_ids=ranked_product_ids,
-                predicted_scores=[predicted.get(pid, 0.0) for pid in displayed],
-                no_change=no_change,
-                pool_size=len(slate.candidate_product_ids),
-                repeat_count=repeat_count,
-                preference=slate.decision_state.preference,
-                stop_reason=progress.stop_reason,
-                timestamp=_now(),
-                display_order=self._meta(session_dir).get("display_order", "model"),
-                temperature=slate.temperature,
+            progress = self._record_ranked_rounds(
+                session_id, session_dir, arm, progress
             )
 
         _log.info(
@@ -542,6 +616,9 @@ class RecommenderService:
         """End the session: log the stop and survey, then delete its data."""
         with self._lock:
             session_dir, arm, progress = self._load(session_id)
+            progress = self._record_ranked_rounds(
+                session_id, session_dir, arm, progress
+            )
             reason = progress.stop_reason or USER_STOP
             self.evaluation.append_stop(
                 session_id=session_id,
