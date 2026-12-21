@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from closet_canvas.catalog.domain.product import Product
-from closet_canvas.rl_recommender.types import (
+from closet_canvas.recommendation.domain.types import (
     Interaction,
     PolicyDecision,
     RankingFeedback,

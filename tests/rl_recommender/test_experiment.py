@@ -10,8 +10,10 @@ import pytest
 from typer.testing import CliRunner
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import StorageConfig
-from closet_canvas.rl_recommender.storage import RecommenderStorage
+from closet_canvas.recommendation.adapters.storage import (
+    RecommenderStorage,
+    StorageConfig,
+)
 from closet_canvas.sim import (
     PROFILES,
     PersonaProfile,

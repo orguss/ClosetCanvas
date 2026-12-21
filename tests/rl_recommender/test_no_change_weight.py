@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.config import PreferenceConfig
-from closet_canvas.rl_recommender.preference import PreferenceEstimator
-from closet_canvas.rl_recommender.types import UserPreferenceState
+from closet_canvas.recommendation.domain.config import PreferenceConfig
+from closet_canvas.recommendation.domain.preference import PreferenceEstimator
+from closet_canvas.recommendation.domain.types import UserPreferenceState
 from tests.rl_recommender.test_preference import MockCatalog, make_feedback
 from tests.rl_recommender.test_recommender import (  # noqa: F401 (fixtures)
     components,
@@ -91,13 +91,15 @@ class TestRecommenderWiring:
 
     @pytest.fixture
     def parts(self, components):  # noqa: F811 (pytest fixture injection)
-        from closet_canvas.rl_recommender.config import PreferenceConfig as Config
+        from closet_canvas.recommendation.domain.config import (
+            PreferenceConfig as Config,
+        )
 
         components["preference_estimator"].config = Config(no_change_weight=0.0)
         return components
 
     def _submit(self, parts, ranked: tuple[str, str]):
-        from closet_canvas.rl_recommender.types import RankingFeedback
+        from closet_canvas.recommendation.domain.types import RankingFeedback
 
         recommender = parts["recommender"]
         return recommender.process_feedback(

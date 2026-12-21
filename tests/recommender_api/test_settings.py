@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.recommender_settings import RecommenderSettings
+from closet_canvas.recommendation.application.settings import RecommenderSettings
 
 
 def test_serving_defaults_sample_after_first_slate() -> None:

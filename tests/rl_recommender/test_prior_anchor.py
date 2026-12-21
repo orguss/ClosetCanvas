@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.config import PreferenceConfig
-from closet_canvas.rl_recommender.preference import PreferenceEstimator
-from closet_canvas.rl_recommender.types import UserPreferenceState
+from closet_canvas.recommendation.domain.config import PreferenceConfig
+from closet_canvas.recommendation.domain.preference import PreferenceEstimator
+from closet_canvas.recommendation.domain.types import UserPreferenceState
 from tests.rl_recommender.test_preference import MockCatalog, make_feedback
 
 
@@ -95,7 +95,10 @@ def test_state_rejects_empty_prior() -> None:
 
 
 def test_prior_round_trips_through_storage(tmp_path) -> None:
-    from closet_canvas.rl_recommender.storage import RecommenderStorage, StorageConfig
+    from closet_canvas.recommendation.adapters.storage import (
+        RecommenderStorage,
+        StorageConfig,
+    )
 
     storage = RecommenderStorage(StorageConfig(directory=tmp_path))
     state = _state_with_prior((0.0, 1.0))
@@ -110,7 +113,10 @@ def test_prior_round_trips_through_storage(tmp_path) -> None:
 def test_version_one_record_loads_without_prior(tmp_path) -> None:
     import json
 
-    from closet_canvas.rl_recommender.storage import RecommenderStorage, StorageConfig
+    from closet_canvas.recommendation.adapters.storage import (
+        RecommenderStorage,
+        StorageConfig,
+    )
 
     storage = RecommenderStorage(StorageConfig(directory=tmp_path))
     storage.save_preference_state(_state_with_prior(None))

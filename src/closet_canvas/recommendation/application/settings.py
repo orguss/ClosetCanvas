@@ -5,8 +5,8 @@ from pathlib import Path
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from closet_canvas.rl_recommender.arms import ARM_MODES, DISPLAY_ORDER_MODES
-from closet_canvas.rl_recommender.config import PREFERENCE_VARIANTS, PolicyConfig
+from closet_canvas.recommendation.domain.arms import ARM_MODES, DISPLAY_ORDER_MODES
+from closet_canvas.recommendation.domain.config import PREFERENCE_VARIANTS, PolicyConfig
 
 
 class RecommenderSettings(BaseSettings):

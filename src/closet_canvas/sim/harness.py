@@ -15,12 +15,17 @@ from closet_canvas.kernel import (
     validate_path,
     validate_positive_integer,
 )
-from closet_canvas.rl_recommender.config import (
+from closet_canvas.recommendation import (
+    PICK_COUNT,
+    TEMPLATE_SIZE,
     FeedbackConfig,
     PolicyConfig,
     PreferenceConfig,
+    RankingFeedback,
+    Recommender,
     SlateConfig,
-    StorageConfig,
+    build_recommender_from_configs,
+    select_template,
 )
 from closet_canvas.rl_recommender.evaluation import (
     anchor_retention,
@@ -29,23 +34,6 @@ from closet_canvas.rl_recommender.evaluation import (
     calculate_regret,
     mean_cosine_to,
 )
-from closet_canvas.rl_recommender.feedback import FeedbackProcessor
-from closet_canvas.rl_recommender.onboarding import (
-    PICK_COUNT,
-    TEMPLATE_SIZE,
-    select_template,
-)
-from closet_canvas.rl_recommender.policies import (
-    BTUCBPolicy,
-    GreedyPolicy,
-    LinUCBPolicy,
-    RandomPolicy,
-)
-from closet_canvas.rl_recommender.preference import PreferenceEstimator
-from closet_canvas.rl_recommender.recommender import Recommender
-from closet_canvas.rl_recommender.slate import SlateBuilder
-from closet_canvas.rl_recommender.storage import RecommenderStorage
-from closet_canvas.rl_recommender.types import RankingFeedback
 from closet_canvas.sim.personas import SyntheticUser
 
 DEFAULT_POLICY = PolicyConfig().name
@@ -121,35 +109,6 @@ def validate_recommender_configs(
         slate_method=slate_method,
     )
     return policy_config, slate_config
-
-
-def build_recommender_from_configs(
-    catalog: ProductCatalog,
-    storage_dir: Path,
-    *,
-    policy_config: PolicyConfig,
-    slate_config: SlateConfig,
-    seed: int,
-    preference_config: PreferenceConfig | None = None,
-) -> Recommender:
-    if policy_config.name == "linucb":
-        policy_instance = LinUCBPolicy(policy_config)
-    elif policy_config.name == "btucb":
-        policy_instance = BTUCBPolicy(policy_config)
-    elif policy_config.name == "greedy":
-        policy_instance = GreedyPolicy()
-    else:
-        policy_instance = RandomPolicy(seed=seed)
-
-    return Recommender(
-        catalog=catalog,
-        preference_estimator=PreferenceEstimator(preference_config),
-        feedback_processor=FeedbackProcessor(),
-        policy=policy_instance,
-        slate_builder=SlateBuilder(slate_config, seed=seed),
-        storage=RecommenderStorage(StorageConfig(directory=storage_dir)),
-        seed=seed,
-    )
 
 
 def build_recommender(

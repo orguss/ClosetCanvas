@@ -6,12 +6,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from closet_canvas.rl_recommender.arms import (
+from closet_canvas.recommendation.application.recommender import Recommender
+from closet_canvas.recommendation.domain.arms import (
     MODEL_ORDER,
     RANDOM_ORDER,
     assign_display_order,
 )
-from closet_canvas.rl_recommender.recommender import Recommender
 
 IDS = tuple(f"product-{index}" for index in range(5))
 

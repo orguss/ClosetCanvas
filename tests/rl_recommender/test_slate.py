@@ -5,15 +5,15 @@ from datetime import UTC, datetime
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.config import SlateConfig
-from closet_canvas.rl_recommender.policies import (
+from closet_canvas.recommendation.domain.config import SlateConfig
+from closet_canvas.recommendation.domain.policies import (
     GreedyPolicy,
     PolicyContext,
     PolicyScore,
     RandomPolicy,
 )
-from closet_canvas.rl_recommender.slate import SlateBuilder
-from closet_canvas.rl_recommender.types import UserPreferenceState
+from closet_canvas.recommendation.domain.slate import SlateBuilder
+from closet_canvas.recommendation.domain.types import UserPreferenceState
 
 
 @pytest.fixture
@@ -212,7 +212,7 @@ class TestSlateBuilder:
         self,
         context: PolicyContext,
     ) -> None:
-        from closet_canvas.rl_recommender.policies.base import PolicyScore
+        from closet_canvas.recommendation.domain.policies.base import PolicyScore
 
         builder = SlateBuilder()
 
@@ -246,7 +246,7 @@ class TestSlateBuilder:
     ) -> None:
         builder = SlateBuilder()
 
-        from closet_canvas.rl_recommender.policies.base import PolicyScore
+        from closet_canvas.recommendation.domain.policies.base import PolicyScore
 
         with pytest.raises(ValueError, match="match the candidate set"):
             builder.validate_scores(
@@ -263,7 +263,7 @@ class TestSlateBuilder:
 
 class TestRelevanceNormalization:
     def test_normalizes_expected_rewards(self) -> None:
-        from closet_canvas.rl_recommender.policies.base import PolicyScore
+        from closet_canvas.recommendation.domain.policies.base import PolicyScore
 
         scores = {
             "A": PolicyScore("A", 10.0, 0.0),
@@ -280,7 +280,7 @@ class TestRelevanceNormalization:
         }
 
     def test_normalizes_negative_rewards(self) -> None:
-        from closet_canvas.rl_recommender.policies.base import PolicyScore
+        from closet_canvas.recommendation.domain.policies.base import PolicyScore
 
         scores = {
             "A": PolicyScore("A", -10.0, 0.0),
@@ -297,7 +297,7 @@ class TestRelevanceNormalization:
         }
 
     def test_handles_identical_rewards(self) -> None:
-        from closet_canvas.rl_recommender.policies.base import PolicyScore
+        from closet_canvas.recommendation.domain.policies.base import PolicyScore
 
         scores = {
             "A": PolicyScore("A", 2.0, 0.0),
@@ -312,7 +312,7 @@ class TestRelevanceNormalization:
         }
 
     def test_handles_extreme_finite_rewards(self) -> None:
-        from closet_canvas.rl_recommender.policies.base import PolicyScore
+        from closet_canvas.recommendation.domain.policies.base import PolicyScore
 
         scores = {
             "A": PolicyScore("A", -1e308, 0.0),
@@ -584,7 +584,7 @@ class TestRandomPolicySlate:
     def test_random_slots_are_uniform_not_diversity_ordered(self, context) -> None:
         from collections import Counter
 
-        from closet_canvas.rl_recommender.policies import RandomPolicy
+        from closet_canvas.recommendation.domain.policies import RandomPolicy
 
         config = SlateConfig(size=2, candidate_pool_size=4)
         policy = RandomPolicy(seed=0)
@@ -601,7 +601,7 @@ class TestRandomPolicySlate:
             assert 0.20 <= second_slot[product_id] / 2000 <= 0.30
 
     def test_random_slate_propensity_is_exact(self, context) -> None:
-        from closet_canvas.rl_recommender.policies import RandomPolicy
+        from closet_canvas.recommendation.domain.policies import RandomPolicy
 
         config = SlateConfig(size=2, candidate_pool_size=4)
         slate = SlateBuilder(config=config, seed=1).build(RandomPolicy(seed=0), context)

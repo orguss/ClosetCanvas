@@ -7,10 +7,13 @@ from datetime import UTC, datetime
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.config import PolicyConfig
-from closet_canvas.rl_recommender.feedback import ProcessedFeedback
-from closet_canvas.rl_recommender.policies import BTUCBPolicy, PolicyContext
-from closet_canvas.rl_recommender.types import RankingFeedback, UserPreferenceState
+from closet_canvas.recommendation.domain.config import PolicyConfig
+from closet_canvas.recommendation.domain.feedback import ProcessedFeedback
+from closet_canvas.recommendation.domain.policies import BTUCBPolicy, PolicyContext
+from closet_canvas.recommendation.domain.types import (
+    RankingFeedback,
+    UserPreferenceState,
+)
 
 
 def _context(preference=(0.0, 0.0)) -> PolicyContext:
@@ -88,7 +91,7 @@ def test_pair_update_reduces_uncertainty_along_the_comparison() -> None:
 
 
 def test_select_action_is_greedy_on_mean_when_bonus_is_zero() -> None:
-    from closet_canvas.rl_recommender.types import PolicyDecision
+    from closet_canvas.recommendation.domain.types import PolicyDecision
 
     policy = _policy(alpha=0.0)
     decision = policy.select_action(_context(preference=(1.0, 0.0)), position=0)

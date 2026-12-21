@@ -17,13 +17,16 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.recommender_routes import register_error_handlers, router
 from app.api.sim_routes import register_sim_error_handlers
 from app.api.sim_routes import router as sim_router
-from app.logging_config import configure_logging, get_logger
-from app.recommender_settings import RecommenderSettings
-from app.services.recommender_service import RecommenderService
 from app.services.sim_runs import SimRunManager
+from closet_canvas.platform import configure_logging, get_logger
+from closet_canvas.recommendation import (
+    RecommenderService,
+    RecommenderSettings,
+    register_error_handlers,
+    router,
+)
 
 _access = get_logger()
 

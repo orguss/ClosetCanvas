@@ -1,12 +1,10 @@
 """Configuration models for the Closet Canvas recommender."""
 
 from dataclasses import dataclass
-from pathlib import Path
 
 from closet_canvas.kernel import (
     validate_boolean,
     validate_finite_number,
-    validate_path,
     validate_positive_integer,
 )
 
@@ -325,17 +323,3 @@ class SlateConfig:
             raise ValueError(
                 "pool_strata above 1 cannot be combined with exploration_rate."
             )
-
-
-@dataclass(frozen=True, slots=True)
-class StorageConfig:
-    """Configure persistent recommender storage."""
-
-    directory: Path = Path("data/rl_recommender")
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "directory",
-            validate_path(self.directory, "directory"),
-        )

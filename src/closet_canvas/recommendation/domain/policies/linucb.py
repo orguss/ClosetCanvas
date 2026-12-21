@@ -7,14 +7,14 @@ from typing import Any
 
 import numpy as np
 
-from closet_canvas.rl_recommender.config import PolicyConfig
-from closet_canvas.rl_recommender.feedback import ProcessedFeedback
-from closet_canvas.rl_recommender.policies.base import (
+from closet_canvas.recommendation.domain.config import PolicyConfig
+from closet_canvas.recommendation.domain.feedback import ProcessedFeedback
+from closet_canvas.recommendation.domain.policies.base import (
     BasePolicy,
     PolicyContext,
     PolicyScore,
 )
-from closet_canvas.rl_recommender.types import PolicyDecision
+from closet_canvas.recommendation.domain.types import PolicyDecision
 
 
 class LinUCBPolicy(BasePolicy):

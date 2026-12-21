@@ -7,8 +7,8 @@ from itertools import combinations
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.config import SlateConfig
-from closet_canvas.rl_recommender.slate import SlateBuilder
+from closet_canvas.recommendation.domain.config import SlateConfig
+from closet_canvas.recommendation.domain.slate import SlateBuilder
 from tests.rl_recommender.test_slate import (  # noqa: F401 (fixtures)
     candidate_embeddings,
     context,
@@ -77,7 +77,7 @@ def test_unknown_method_rejected() -> None:
 
 
 def test_build_with_dpp_logs_deterministic_slots(context) -> None:  # noqa: F811
-    from closet_canvas.rl_recommender.policies import GreedyPolicy
+    from closet_canvas.recommendation.domain.policies import GreedyPolicy
 
     builder = SlateBuilder(
         config=SlateConfig(

@@ -24,7 +24,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from closet_canvas.catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import PreferenceConfig, SlateConfig
+from closet_canvas.recommendation import PreferenceConfig, SlateConfig
 from closet_canvas.rl_recommender.evaluation import (
     calculate_coverage,
     calculate_intra_list_diversity,

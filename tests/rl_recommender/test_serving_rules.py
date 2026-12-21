@@ -7,15 +7,15 @@ import numpy as np
 import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.rl_recommender.arms import LEARNED, RANDOM, assign_arm
-from closet_canvas.rl_recommender.seeding import derive_rng
-from closet_canvas.rl_recommender.settling import (
+from closet_canvas.recommendation.domain.arms import LEARNED, RANDOM, assign_arm
+from closet_canvas.recommendation.domain.seeding import derive_rng
+from closet_canvas.recommendation.domain.settling import (
     NO_CHANGE_TO_SETTLE,
     ROUND_CAP,
     SessionProgress,
     is_no_change,
 )
-from closet_canvas.rl_recommender.types import RankingFeedback
+from closet_canvas.recommendation.domain.types import RankingFeedback
 from closet_canvas.sim import build_recommender
 
 

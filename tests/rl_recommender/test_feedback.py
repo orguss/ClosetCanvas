@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from closet_canvas.rl_recommender.config import FeedbackConfig
-from closet_canvas.rl_recommender.feedback import (
+from closet_canvas.recommendation.domain.config import FeedbackConfig
+from closet_canvas.recommendation.domain.feedback import (
     FeedbackProcessor,
     ProcessedFeedback,
 )
-from closet_canvas.rl_recommender.types import Interaction, RankingFeedback
+from closet_canvas.recommendation.domain.types import Interaction, RankingFeedback
 
 
 @pytest.fixture

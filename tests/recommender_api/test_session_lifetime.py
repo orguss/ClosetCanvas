@@ -6,9 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from app.logging_config import LOGGER_NAME
 from app.recommender_main import _assert_single_worker
-from closet_canvas.rl_recommender.decision_log import ROUNDS_FILE, SURVEYS_FILE
+from closet_canvas.platform.adapters.structured_logging import LOGGER_NAME
+from closet_canvas.recommendation.adapters.evaluation_log import (
+    ROUNDS_FILE,
+    SURVEYS_FILE,
+)
 
 
 def _session_dirs(settings):
@@ -148,7 +151,7 @@ class _ListHandler(logging.Handler):
 
 
 def test_logs_never_contain_a_raw_session_id(client) -> None:
-    from app.logging_config import JsonFormatter
+    from closet_canvas.platform.adapters.structured_logging import JsonFormatter
 
     handler = _ListHandler()
     handler.setFormatter(JsonFormatter())

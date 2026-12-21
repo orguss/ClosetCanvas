@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from closet_canvas.rl_recommender.decision_log import EvaluationLog
+from closet_canvas.recommendation.adapters.evaluation_log import EvaluationLog
 
 SALT_A = b"a" * 32
 SALT_B = b"b" * 32

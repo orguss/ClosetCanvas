@@ -8,10 +8,10 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from closet_canvas.rl_recommender.config import PreferenceConfig
-from closet_canvas.rl_recommender.feedback import ProcessedFeedback
-from closet_canvas.rl_recommender.preference import PreferenceEstimator
-from closet_canvas.rl_recommender.types import (
+from closet_canvas.recommendation.domain.config import PreferenceConfig
+from closet_canvas.recommendation.domain.feedback import ProcessedFeedback
+from closet_canvas.recommendation.domain.preference import PreferenceEstimator
+from closet_canvas.recommendation.domain.types import (
     RankingFeedback,
     UserPreferenceState,
 )

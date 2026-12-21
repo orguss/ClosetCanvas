@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from closet_canvas.rl_recommender.arms import RANDOM_ORDER
+from closet_canvas.recommendation.domain.arms import RANDOM_ORDER
 
 SESSION_PATH = "/api/v1/sessions"
 

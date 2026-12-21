@@ -11,8 +11,8 @@ from types import MappingProxyType
 import numpy as np
 from numpy.typing import NDArray
 
-from closet_canvas.rl_recommender.feedback import ProcessedFeedback
-from closet_canvas.rl_recommender.types import (
+from closet_canvas.recommendation.domain.feedback import ProcessedFeedback
+from closet_canvas.recommendation.domain.types import (
     PolicyDecision,
     UserPreferenceState,
 )

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.rl_recommender.onboarding import (
+from closet_canvas.recommendation.domain.onboarding import (
     PICK_COUNT,
     TEMPLATE_SIZE,
     onboarding_feedback,
@@ -103,12 +103,14 @@ def test_invalid_picks_are_rejected(picked, message) -> None:
 
 
 def test_onboarding_seeds_preference_toward_picks(tmp_path) -> None:
-    from closet_canvas.rl_recommender.config import (
+    from closet_canvas.recommendation.adapters.factory import (
+        build_recommender_from_configs,
+    )
+    from closet_canvas.recommendation.domain.config import (
         PolicyConfig,
         PreferenceConfig,
         SlateConfig,
     )
-    from closet_canvas.sim.harness import build_recommender_from_configs
 
     embeddings = _random_embeddings(60, seed=3)
     catalog = ProductCatalog(

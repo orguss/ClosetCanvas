@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import PolicyConfig, SlateConfig
-from closet_canvas.rl_recommender.strata import assign_strata
-from closet_canvas.sim.harness import build_recommender_from_configs
+from closet_canvas.recommendation.adapters.factory import build_recommender_from_configs
+from closet_canvas.recommendation.domain.config import PolicyConfig, SlateConfig
+from closet_canvas.recommendation.domain.strata import assign_strata
 
 # Two clear directions: items 0-3 near x-axis, items 4-7 near y-axis.
 TWO_GROUPS = np.array(

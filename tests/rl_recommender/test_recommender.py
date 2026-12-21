@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import SlateConfig
-from closet_canvas.rl_recommender.policies.base import BasePolicy, PolicyContext
-from closet_canvas.rl_recommender.recommender import Recommender
-from closet_canvas.rl_recommender.types import (
+from closet_canvas.recommendation.application.recommender import Recommender
+from closet_canvas.recommendation.domain.config import SlateConfig
+from closet_canvas.recommendation.domain.policies.base import BasePolicy, PolicyContext
+from closet_canvas.recommendation.domain.types import (
     Interaction,
     RankingFeedback,
     RecommendationItem,
@@ -851,7 +851,7 @@ class TestMapRefitHistory:
     """map_refit receives every stored feedback of the user, not the current one."""
 
     def test_passes_stored_history_to_estimator(self, components, interaction):
-        from closet_canvas.rl_recommender.config import PreferenceConfig
+        from closet_canvas.recommendation.domain.config import PreferenceConfig
 
         older = Interaction(
             recommendation_id="recommendation-0",

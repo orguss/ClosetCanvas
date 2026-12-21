@@ -4,18 +4,21 @@ import numpy as np
 import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import SlateConfig, StorageConfig
-from closet_canvas.rl_recommender.feedback import FeedbackProcessor
-from closet_canvas.rl_recommender.policies import (
+from closet_canvas.recommendation.adapters.storage import (
+    RecommenderStorage,
+    StorageConfig,
+)
+from closet_canvas.recommendation.application.recommender import Recommender
+from closet_canvas.recommendation.domain.config import SlateConfig
+from closet_canvas.recommendation.domain.feedback import FeedbackProcessor
+from closet_canvas.recommendation.domain.policies import (
     GreedyPolicy,
     LinUCBPolicy,
     RandomPolicy,
 )
-from closet_canvas.rl_recommender.preference import PreferenceEstimator
-from closet_canvas.rl_recommender.recommender import Recommender
-from closet_canvas.rl_recommender.slate import SlateBuilder
-from closet_canvas.rl_recommender.storage import RecommenderStorage
-from closet_canvas.rl_recommender.types import UserPreferenceState
+from closet_canvas.recommendation.domain.preference import PreferenceEstimator
+from closet_canvas.recommendation.domain.slate import SlateBuilder
+from closet_canvas.recommendation.domain.types import UserPreferenceState
 from closet_canvas.sim import (
     PROFILES,
     PersonaProfile,

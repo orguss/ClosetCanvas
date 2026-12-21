@@ -4,12 +4,14 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.recommender_routes import get_service
 from app.recommender_main import create_app
-from app.recommender_settings import RecommenderSettings
-from app.services.recommender_service import RecommenderService
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.rl_recommender.decision_log import EvaluationLog
+from closet_canvas.recommendation.adapters.evaluation_log import EvaluationLog
+from closet_canvas.recommendation.adapters.http import get_service
+from closet_canvas.recommendation.application.recommender_service import (
+    RecommenderService,
+)
+from closet_canvas.recommendation.application.settings import RecommenderSettings
 
 SIZE = 120
 SALT = b"t" * 32

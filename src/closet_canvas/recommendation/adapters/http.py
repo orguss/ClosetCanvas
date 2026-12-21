@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.recommender_schemas import (
+from closet_canvas.recommendation.adapters.schemas import (
     ConfigResponse,
     OnboardingRequest,
     OnboardingResponse,
@@ -24,7 +24,7 @@ from app.recommender_schemas import (
     SlateResponse,
     StopRequest,
 )
-from app.services.recommender_service import (
+from closet_canvas.recommendation.application.recommender_service import (
     ConflictError,
     InvalidRankingError,
     InvalidRequestError,
@@ -32,7 +32,7 @@ from app.services.recommender_service import (
     RecommenderService,
     SlateView,
 )
-from closet_canvas.rl_recommender.settling import NO_CHANGE_TO_SETTLE, ROUND_CAP
+from closet_canvas.recommendation.domain.settling import NO_CHANGE_TO_SETTLE, ROUND_CAP
 
 router = APIRouter(prefix="/api/v1")
 

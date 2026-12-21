@@ -7,13 +7,13 @@ from datetime import UTC, datetime
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.config import PolicyConfig
-from closet_canvas.rl_recommender.feedback import ProcessedFeedback
-from closet_canvas.rl_recommender.policies import (
+from closet_canvas.recommendation.domain.config import PolicyConfig
+from closet_canvas.recommendation.domain.feedback import ProcessedFeedback
+from closet_canvas.recommendation.domain.policies import (
     LinUCBPolicy,
     PolicyContext,
 )
-from closet_canvas.rl_recommender.types import (
+from closet_canvas.recommendation.domain.types import (
     RankingFeedback,
     UserPreferenceState,
 )

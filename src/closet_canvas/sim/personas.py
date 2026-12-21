@@ -15,7 +15,7 @@ from closet_canvas.kernel import (
     validate_nonnegative_integer,
     validate_positive_integer,
 )
-from closet_canvas.rl_recommender.slate import SlateBuilder
+from closet_canvas.recommendation import SlateBuilder
 
 
 def normalize_rows(matrix: np.ndarray) -> np.ndarray:

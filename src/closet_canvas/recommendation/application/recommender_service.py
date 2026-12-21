@@ -19,38 +19,40 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.logging_config import get_logger
-from app.recommender_settings import RecommenderSettings
 from closet_canvas.catalog import ProductCatalog, load_catalog
-from closet_canvas.rl_recommender.arms import (
+from closet_canvas.platform import get_logger
+from closet_canvas.recommendation.adapters.evaluation_log import EvaluationLog
+from closet_canvas.recommendation.adapters.factory import build_recommender_from_configs
+from closet_canvas.recommendation.adapters.storage import (
+    RecommenderStorage,
+    StorageConfig,
+)
+from closet_canvas.recommendation.application.recommender import (
+    EligibleCatalogExhaustedError,
+    Recommender,
+)
+from closet_canvas.recommendation.application.settings import RecommenderSettings
+from closet_canvas.recommendation.domain.arms import (
     LEARNED,
     assign_arm,
     assign_display_order,
 )
-from closet_canvas.rl_recommender.config import (
+from closet_canvas.recommendation.domain.config import (
     PolicyConfig,
     PreferenceConfig,
     SlateConfig,
-    StorageConfig,
 )
-from closet_canvas.rl_recommender.decision_log import EvaluationLog
-from closet_canvas.rl_recommender.onboarding import (
+from closet_canvas.recommendation.domain.onboarding import (
     PICK_COUNT,
     TEMPLATE_SIZE,
     select_template,
 )
-from closet_canvas.rl_recommender.recommender import (
-    EligibleCatalogExhaustedError,
-    Recommender,
-)
-from closet_canvas.rl_recommender.settling import (
+from closet_canvas.recommendation.domain.settling import (
     USER_STOP,
     SessionProgress,
     is_no_change,
 )
-from closet_canvas.rl_recommender.storage import RecommenderStorage
-from closet_canvas.rl_recommender.types import Interaction, RankingFeedback
-from closet_canvas.sim.harness import build_recommender_from_configs
+from closet_canvas.recommendation.domain.types import Interaction, RankingFeedback
 
 IMAGE_URL_PREFIX = "/static/images"
 SESSION_META_FILE = "session.json"

@@ -6,12 +6,12 @@ from pathlib import Path
 import pytest
 
 from closet_canvas.catalog.adapters.config import CatalogConfig
-from closet_canvas.rl_recommender.config import (
+from closet_canvas.recommendation.adapters.storage import StorageConfig
+from closet_canvas.recommendation.domain.config import (
     FeedbackConfig,
     PolicyConfig,
     PreferenceConfig,
     SlateConfig,
-    StorageConfig,
 )
 
 

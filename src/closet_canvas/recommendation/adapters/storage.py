@@ -9,14 +9,15 @@ import os
 import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from closet_canvas.rl_recommender.config import StorageConfig
-from closet_canvas.rl_recommender.types import (
+from closet_canvas.kernel import validate_path
+from closet_canvas.recommendation.domain.types import (
     Interaction,
     PolicyDecision,
     RankingFeedback,
@@ -42,6 +43,20 @@ VALID_RECORD_TYPES = frozenset(
         FEEDBACKS_RECORD_TYPE,
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class StorageConfig:
+    """Configure persistent recommender storage."""
+
+    directory: Path = Path("data/rl_recommender")
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "directory",
+            validate_path(self.directory, "directory"),
+        )
 
 
 def _policy_identifier(policy_name: str, policy_version: str) -> str:

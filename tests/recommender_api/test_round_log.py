@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from closet_canvas.rl_recommender.decision_log import ROUNDS_FILE
+from closet_canvas.recommendation.adapters.evaluation_log import ROUNDS_FILE
 
 SESSION_PATH = "/api/v1/sessions"
 

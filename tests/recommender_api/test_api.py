@@ -201,8 +201,8 @@ def test_config_reports_the_stop_rule(client) -> None:
 
 def test_random_arm_session_runs_the_full_flow(client, monkeypatch) -> None:
     """Every session forced onto the random arm still settles, picks and stops."""
-    from app.services import recommender_service
-    from closet_canvas.rl_recommender.arms import RANDOM
+    from closet_canvas.recommendation.application import recommender_service
+    from closet_canvas.recommendation.domain.arms import RANDOM
 
     monkeypatch.setattr(recommender_service, "assign_arm", lambda *_args: RANDOM)
     session_id = _start(client)

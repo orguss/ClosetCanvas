@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.policies import (
+from closet_canvas.recommendation.domain.policies import (
     GreedyPolicy,
     PolicyContext,
     RandomPolicy,
 )
-from closet_canvas.rl_recommender.types import UserPreferenceState
+from closet_canvas.recommendation.domain.types import UserPreferenceState
 
 
 @pytest.fixture

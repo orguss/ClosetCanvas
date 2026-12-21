@@ -11,15 +11,18 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from closet_canvas.catalog import ProductCatalog
-from closet_canvas.rl_recommender.feedback import FeedbackProcessor, ProcessedFeedback
-from closet_canvas.rl_recommender.onboarding import onboarding_feedback
-from closet_canvas.rl_recommender.policies.base import BasePolicy, PolicyContext
-from closet_canvas.rl_recommender.preference import PreferenceEstimator
-from closet_canvas.rl_recommender.seeding import derive_rng
-from closet_canvas.rl_recommender.slate import SlateBuilder
-from closet_canvas.rl_recommender.storage import RecommenderStorage
-from closet_canvas.rl_recommender.strata import assign_strata
-from closet_canvas.rl_recommender.types import (
+from closet_canvas.recommendation.adapters.storage import RecommenderStorage
+from closet_canvas.recommendation.domain.feedback import (
+    FeedbackProcessor,
+    ProcessedFeedback,
+)
+from closet_canvas.recommendation.domain.onboarding import onboarding_feedback
+from closet_canvas.recommendation.domain.policies.base import BasePolicy, PolicyContext
+from closet_canvas.recommendation.domain.preference import PreferenceEstimator
+from closet_canvas.recommendation.domain.seeding import derive_rng
+from closet_canvas.recommendation.domain.slate import SlateBuilder
+from closet_canvas.recommendation.domain.strata import assign_strata
+from closet_canvas.recommendation.domain.types import (
     Interaction,
     RankingFeedback,
     RecommendationSlate,

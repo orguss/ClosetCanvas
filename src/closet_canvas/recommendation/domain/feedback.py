@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from closet_canvas.rl_recommender.config import FeedbackConfig
-from closet_canvas.rl_recommender.types import Interaction, RankingFeedback
+from closet_canvas.recommendation.domain.config import FeedbackConfig
+from closet_canvas.recommendation.domain.types import Interaction, RankingFeedback
 
 type ProductPair = tuple[str, str]
 type ProductReward = tuple[str, float]

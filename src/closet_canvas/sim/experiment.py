@@ -16,7 +16,11 @@ from closet_canvas.kernel import (
     validate_path,
     validate_positive_integer,
 )
-from closet_canvas.rl_recommender.config import PolicyConfig, SlateConfig
+from closet_canvas.recommendation import (
+    PolicyConfig,
+    SlateConfig,
+    build_recommender_from_configs,
+)
 from closet_canvas.sim.ground_truth import (
     GroundTruthConfig,
     build_item_bias,
@@ -29,7 +33,6 @@ from closet_canvas.sim.harness import (
     DEFAULT_SEED,
     DEFAULT_SLATE_SIZE,
     MIN_SLATE_SIZE,
-    build_recommender_from_configs,
     execute_rounds,
     validate_recommender_configs,
 )

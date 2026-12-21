@@ -10,12 +10,16 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from app.recommender_schemas import SimRunCreated, SimRunRequest, SimRunStatus
 from app.services.sim_runs import (
     RunNotReadyError,
     SimRun,
     SimRunManager,
     UnknownRunError,
+)
+from closet_canvas.recommendation.adapters.schemas import (
+    SimRunCreated,
+    SimRunRequest,
+    SimRunStatus,
 )
 from closet_canvas.sim.benchmark import BenchmarkConfig
 
