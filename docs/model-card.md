@@ -18,13 +18,13 @@ Intended for portfolio and research use on the 1,000-item catalog. Not a product
 
 ## Evaluation
 
-- Simulated users only (`src/closet_canvas/sim/`). Ground truth is a fixed function of the
+- Simulated users only (`src/closet_canvas/evaluation/`). Ground truth is a fixed function of the
   embeddings, metadata terms and noise, so the model is evaluated on the same family of functions
   that the simulator uses.
 - Full benchmark: `docs/benchmark-results.md`. BT-UCB has the lowest cumulative regret in every
   persona. Greedy beats LinUCB (not significant).
 - Off-policy estimators (IPS, SNIPS, doubly robust) are validated against simulator truth
-  (`sim/ope_validation.py`). They are not validated on real logs.
+  (`evaluation/application/ope_validation.py`). They are not validated on real logs.
 
 ## Limitations
 

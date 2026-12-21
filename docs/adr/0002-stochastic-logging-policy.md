@@ -19,7 +19,7 @@ propensity 1.0 for the chosen slate, so the logs say nothing about alternatives.
 ## Consequences
 
 - Full-slate IPS is valid only with overlap. The simulator check
-  (`sim/ope_validation.py`) shows effective sample size of about 3 of 150 when the target
+  (`evaluation/application/ope_validation.py`) shows effective sample size of about 3 of 150 when the target
   is sharper than the logger (τ 0.1 vs 0.5), and about 77 of 150 when it is softer (τ 0.3).
 - SNIPS was the most accurate estimator in both regimes. Doubly robust estimation
   depends on the reward model, which here is linear in the mean slate embedding.

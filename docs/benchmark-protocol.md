@@ -6,7 +6,7 @@ silent edits. Config: `configs/benchmark.yaml`. Runner: `scripts/run_benchmark.p
 ## Design
 
 - Catalog: `data/embeddings/embeddinggemma2_1k_v1/` (1,000 items, 768-d).
-- Personas: stable, evolving, narrow, diverse, noisy (`sim/personas.py`).
+- Personas: stable, evolving, narrow, diverse, noisy (`evaluation/domain/personas.py`).
 - Policies: Random (baseline), Greedy, LinUCB. Deterministic slates (temperature 0,
   exploration slice rate 0). BT-UCB is not included.
 - Units: 200 simulated users per persona for each of 5 seeds, so 1,000 paired units
@@ -15,7 +15,7 @@ silent edits. Config: `configs/benchmark.yaml`. Runner: `scripts/run_benchmark.p
 - Rounds: 30 per unit.
 - Ground truth: embedding cosine to latent anchors, plus metadata effects for
   `department` and `clothing_type`, plus fixed per-item nuisance, plus Gumbel choice
-  noise (`sim/ground_truth.py`).
+  noise (`evaluation/domain/ground_truth.py`).
 
 ## Primary metric
 
@@ -68,10 +68,10 @@ The valid run (`results/benchmark-4eeee161184e`, git `3a2a5fb` plus Amendment 1 
 
 Plan row 13 says to add BT-UCB when LinUCB does not beat Greedy. This amendment does that and records the following, before the rerun:
 
-- The policy set becomes Random, Greedy, LinUCB and BT-UCB. BT-UCB uses the diagonal approximation (`rl_recommender/policies/btucb.py`), with alpha = 1.0 and the same regularization as LinUCB.
+- The policy set becomes Random, Greedy, LinUCB and BT-UCB. BT-UCB uses the diagonal approximation (`recommendation/domain/policies/btucb.py`), with alpha = 1.0 and the same regularization as LinUCB.
 - H1 and H2 (15 tests) are unchanged in definition.
 - BT-UCB comparisons (BT-UCB minus Random, Greedy and LinUCB, plus BT-UCB minus Greedy and LinUCB, in each persona) are reported as an extension, not as part of H1 or H2.
-- Holm correction is applied across all 30 comparisons together (`sim/benchmark.py`). This is more conservative than separate families. Every conclusion in the report holds under it.
+- Holm correction is applied across all 30 comparisons together (`evaluation/application/benchmark.py`). This is more conservative than separate families. Every conclusion in the report holds under it.
 - Sensitivity sweeps (`configs/ablation/`, one parameter changed from the default, 100 users, seed 1, personas stable, diverse and noisy) are selection aids. Their winners are not confirmed on the full protocol unless the report says so.
 - The runner records a `-dirty` suffix on the git SHA when `src`, `scripts`, `configs` or `app` have uncommitted changes.
 - Round-level median time-to-threshold uses a threshold of 0.5 mean utility, which almost every policy reaches in round 1. It is reported but not interpretable, and is not used for any decision.
@@ -100,7 +100,7 @@ Adds a retention metric, a learner-drift scenario and gates for the learner's dr
 the stated preference. Nothing in this amendment has been run when it is written. The protocol
 rules below are fixed before any result exists.
 
-**Metrics** (defined in `closet_canvas.rl_recommender.evaluation`, unit-tested on known values):
+**Metrics** (defined in `closet_canvas.evaluation.domain.metrics`, unit-tested on known values):
 
 - `anchor_retention`: anchor = centroid of the user's onboarding picks, fixed after onboarding.
   Threshold tau_u = 10th percentile of catalog cosine to the anchor. Per round, the share of

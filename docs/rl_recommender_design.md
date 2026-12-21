@@ -544,7 +544,7 @@ The recommender follows these principles:
 
 ## 13. Simulated Users
 
-`src/closet_canvas/sim/` drives the recommender with a simulated user for development and integration testing.
+`src/closet_canvas/evaluation/` drives the recommender with a simulated user for development and integration testing.
 
 A `SyntheticUser` holds one or more latent anchors in the catalog's embedding space and ranks a displayed slate by cosine utility, with temperature and adjacent-swap noise. Drift moves an anchor between rounds. Profiles are parameter presets over anchors, drift, temperature and noise:
 
@@ -571,7 +571,7 @@ The simulator validates the loop, the feedback budget and the metrics. Its utili
 - Session flow and stop rule: `docs/adr/0007-stop-rule-and-repeat-control.md`.
 - Serving, arms and the evaluation log: `docs/adr/0008-logging-and-serving.md`.
 - Session data lifetime, loopback binding, no login: `docs/adr/0009-session-scoped-local-data.md`.
-- Seeded per-request randomness (`rl_recommender/seeding.py`): the pool and slate draws for
+- Seeded per-request randomness (`recommendation/domain/seeding.py`): the pool and slate draws for
   a request depend only on the seed, session, interaction count and purpose, so they replay
   after a restart.
 - Regret in the simulator is measured against the best item in the whole catalog, so it is

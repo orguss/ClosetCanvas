@@ -12,7 +12,7 @@ beat Greedy, which is the trigger in plan row 13.
 
 ## Decision
 
-- Implement BT-UCB with a diagonal approximation of A (`rl_recommender/policies/btucb.py`).
+- Implement BT-UCB with a diagonal approximation of A (`recommendation/domain/policies/btucb.py`).
   The state is O(d) per user, like LinUCB, and persists through the same policy-state record.
 - Score = p . e + alpha * sqrt(sum_i e_i^2 / A_ii), with alpha = 1.0 and the LinUCB regularization.
 - The full-matrix version (256-d) is deferred. It needs a d x d state per user, about 65k floats

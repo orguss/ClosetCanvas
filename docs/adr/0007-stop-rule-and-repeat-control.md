@@ -15,7 +15,7 @@ offer the same top items every round.
 - The session settles after 2 consecutive "no change" slates. Settling shows a banner; the
   user can keep ranking or press Stop. A change resets the count.
 - The session stops on Stop or after 30 rankings (round cap). Both thresholds are server
-  side (`settling.py`). The client never sends the flag.
+  side (`recommendation/domain/settling.py`). The client never sends the flag.
 - Hard cap: a product is not offered again after 2 showings in a session. Eligibility is
   computed before retrieval, and it honours the department filter.
 - Soft penalty: each earlier showing lowers a candidate's relevance by `repeat_penalty`
