@@ -26,6 +26,8 @@ class Settings(BaseSettings):
 
     default_total_items: int = Field(default=20, ge=1)
     default_batch_size: int = Field(default=10, ge=1)
+    # Finished API jobs kept in memory; older finished jobs are dropped.
+    max_finished_jobs: int = Field(default=50, ge=1, alias="MAX_FINISHED_JOBS")
 
 
 settings = Settings()

@@ -200,7 +200,7 @@ Body/param fields for `POST /jobs/size-extraction` (all optional):
 | `filename` | `cc_sample_data.json` | Dataset file within the repo |
 | `model` | `ollama/qwen2.5:7b` | litellm model string |
 
-Jobs run one at a time (a single background worker), which is also what makes sharing one PaddleOCR instance across requests safe. Job state is in-memory only and does not survive a server restart.
+Jobs run one at a time (a single background worker), which is also what makes sharing one PaddleOCR instance across requests safe. Job state is in-memory only and does not survive a server restart. The server keeps the last `MAX_FINISHED_JOBS` finished jobs; an older one returns 404.
 
 Other routes: `GET /` (health message), `GET /health`.
 
@@ -235,6 +235,7 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 | `DATASET_FILENAME` | `cc_sample_data.json` | Dataset file within the repo |
 | `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.jsonl` | Default output path (CLI only) |
 | `SIZE_PARSER_MODEL` | `ollama/qwen2.5:7b` | litellm model string used for size-chart standardization |
+| `MAX_FINISHED_JOBS` | `50` | Finished API jobs kept in memory; an older finished job is dropped and returns 404 |
 
 ## Recommender: run locally
 
