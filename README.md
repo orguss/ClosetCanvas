@@ -355,9 +355,11 @@ Set these as environment variables before `make dev` or `make api`. All have def
 |---|---|---|
 | `CC_POLICY` | `btucb` | Serving policy: `btucb`, `linucb`, `greedy`, `random` |
 | `CC_ARM_MODE` | `learned` | `learned` for every session, or `ab` for a 50/50 learned vs random split |
+| `CC_DISPLAY_ORDER` | `model` | `model` shows the rank order, `random` a seeded shuffle, `ab` a 50/50 split per session |
 | `CC_SIM_ENABLED` | `true` | Enable the Simulator page and its API. Set `false` to disable |
 | `CC_REPEAT_PENALTY` | `0.5` | Score penalty per earlier showing of a product |
 | `CC_MAX_SHOWINGS` | `2` | Hard cap on showings of one product per session |
+| `CC_TEMPERATURE` | `2.0` | Softmax temperature for every slate after the first (the first is argmax); set by the S0 sweep |
 | `CC_SEED` | `0` | Seed for the per-request random generator |
 | `CC_CATALOG_DIR` | `data/embeddings/embeddinggemma2_1k_v1` | Catalog directory |
 | `CC_IMAGE_DIR` | `data/images` | Image directory |
