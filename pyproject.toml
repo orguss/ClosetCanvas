@@ -11,6 +11,8 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]>=0.139.0",
     "huggingface-hub>=1.28.0",
+    "numpy>=2.3.5",
+    "pillow>=11.0",
     "paddleocr>=3.0",
     # <3.3: the oneDNN PIR path raises NotImplementedError on every inference in 3.3.x.
     # Lift the cap once https://github.com/PaddlePaddle/Paddle/issues/77340 is fixed.
@@ -19,7 +21,6 @@ dependencies = [
     "pydantic-settings>=2.0",
     "tqdm>=4.66",
     "typer>=0.15",
-    "numpy>=2.3.5",
     "polars>=2.0.0",
 ]
 
