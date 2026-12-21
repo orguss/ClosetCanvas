@@ -97,6 +97,9 @@ def validate_recommender_configs(
     diversity_weight: float = 0.15,
     repeat_penalty: float = DEFAULT_REPEAT_PENALTY,
     max_showings: int = 2,
+    pool_strata: int = 1,
+    exposure_penalty: float = 0.0,
+    slate_method: str = "mmr",
 ) -> tuple[PolicyConfig, SlateConfig]:
     validated_slate_size = validate_positive_integer(slate_size, "slate_size")
     if validated_slate_size < MIN_SLATE_SIZE:
@@ -113,6 +116,9 @@ def validate_recommender_configs(
         diversity_weight=diversity_weight,
         repeat_penalty=repeat_penalty,
         max_showings=max_showings,
+        pool_strata=pool_strata,
+        exposure_penalty=exposure_penalty,
+        slate_method=slate_method,
     )
     return policy_config, slate_config
 
@@ -161,6 +167,9 @@ def build_recommender(
     diversity_weight: float = 0.15,
     repeat_penalty: float = DEFAULT_REPEAT_PENALTY,
     max_showings: int = 2,
+    pool_strata: int = 1,
+    exposure_penalty: float = 0.0,
+    slate_method: str = "mmr",
 ) -> Recommender:
     validated_storage = validate_path(storage_dir, "storage_dir")
     validated_seed = validate_nonnegative_integer(seed, "seed")
@@ -174,6 +183,9 @@ def build_recommender(
         diversity_weight=diversity_weight,
         repeat_penalty=repeat_penalty,
         max_showings=max_showings,
+        pool_strata=pool_strata,
+        exposure_penalty=exposure_penalty,
+        slate_method=slate_method,
     )
     return build_recommender_from_configs(
         catalog,
