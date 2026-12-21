@@ -6,7 +6,13 @@ from typing import Annotated
 import typer
 from tqdm import tqdm
 
-from app.config import DEFAULT_OUTPUT_PATH, HF_TOKEN
+from app.config import (
+    DEFAULT_DATASET_FILENAME,
+    DEFAULT_OUTPUT_PATH,
+    DEFAULT_REPO_ID,
+    DEFAULT_SIZE_MODEL,
+    HF_TOKEN,
+)
 from app.schemas import SizeExtractionParams
 from app.services.pipeline import run_pipeline
 
@@ -33,15 +39,14 @@ def main(
         typer.Option(help=SizeExtractionParams.model_fields["batch_size"].description),
     ] = _defaults.batch_size,
     repo_id: Annotated[
-        str, typer.Option(help=SizeExtractionParams.model_fields["repo_id"].description)
-    ] = _defaults.repo_id,
+        str, typer.Option(help="Hugging Face dataset repo id")
+    ] = DEFAULT_REPO_ID,
     filename: Annotated[
-        str,
-        typer.Option(help=SizeExtractionParams.model_fields["filename"].description),
-    ] = _defaults.filename,
+        str, typer.Option(help="Dataset file within the repo")
+    ] = DEFAULT_DATASET_FILENAME,
     parser_model: Annotated[
-        str, typer.Option(help=SizeExtractionParams.model_fields["model"].description)
-    ] = _defaults.model,
+        str, typer.Option(help="litellm model string for size standardization")
+    ] = DEFAULT_SIZE_MODEL,
     output: Annotated[
         str,
         typer.Option(
@@ -55,13 +60,7 @@ def main(
         ),
     ] = False,
 ):
-    params = SizeExtractionParams(
-        total=total,
-        batch_size=batch_size,
-        repo_id=repo_id,
-        filename=filename,
-        model=parser_model,
-    )
+    params = SizeExtractionParams(total=total, batch_size=batch_size)
 
     bar = tqdm(total=None, desc="Batches", unit="batch")
 
@@ -74,11 +73,11 @@ def main(
         run_pipeline(
             total_items=params.total,
             batch_size=params.batch_size,
-            repo_id=params.repo_id,
-            filename=params.filename,
+            repo_id=repo_id,
+            filename=filename,
             output=output,
             token=HF_TOKEN,
-            parser_model=params.model,
+            parser_model=parser_model,
             overwrite=overwrite,
             progress_callback=on_progress,
         )

@@ -177,7 +177,7 @@ The pipeline runs as a background job, not inline in the request - a run can tak
 # Queue a run - returns immediately with a job id
 curl -X POST "http://localhost:8000/jobs/size-extraction" \
   -H "Content-Type: application/json" \
-  -d '{"total": 20, "batch_size": 10, "model": "ollama/qwen2.5:7b"}'
+  -d '{"total": 20, "batch_size": 10}'
 # => {"job_id": "...", "type": "size-extraction", "status": "queued", "progress": {"batch": 0, "total": 0}, "error": null}
 
 # Poll status/progress
@@ -196,11 +196,10 @@ Body/param fields for `POST /jobs/size-extraction` (all optional):
 |---|---|---|
 | `total` | `20` | Total items to process |
 | `batch_size` | `10` | Items per batch |
-| `repo_id` | `orguss/cc_data` | Hugging Face dataset repo id |
-| `filename` | `cc_sample_data.json` | Dataset file within the repo |
-| `model` | `ollama/qwen2.5:7b` | litellm model string |
 
-Jobs run one at a time (a single background worker), which is also what makes sharing one PaddleOCR instance across requests safe. Job state is in-memory only and does not survive a server restart.
+The dataset and the model come from the server's settings (`DATASET_REPO_ID`, `DATASET_FILENAME`, `SIZE_PARSER_MODEL`), so a caller cannot point the server's tokens at another repo or provider. A request with any other field is rejected with 422.
+
+Jobs run one at a time (a single background worker), which is also what makes sharing one PaddleOCR instance across requests safe. Job state is in-memory only and does not survive a server restart. The server keeps the last `MAX_FINISHED_JOBS` finished jobs; an older one returns 404.
 
 Other routes: `GET /` (health message), `GET /health`.
 
@@ -235,6 +234,7 @@ All of these can be set as environment variables (e.g. in `.env`) and are read b
 | `DATASET_FILENAME` | `cc_sample_data.json` | Dataset file within the repo |
 | `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.jsonl` | Default output path (CLI only) |
 | `SIZE_PARSER_MODEL` | `ollama/qwen2.5:7b` | litellm model string used for size-chart standardization |
+| `MAX_FINISHED_JOBS` | `50` | Finished API jobs kept in memory; an older finished job is dropped and returns 404 |
 
 ## Recommender: run locally
 
@@ -284,8 +284,8 @@ data/
 - **Licence:** the products come from Amazon Reviews 2023. Read `docs/pilot-data-notice.md` before
   sharing the images.
 
-Without the embeddings the API stops at startup. Without the images the app runs, but product
-pictures are missing.
+Without the embeddings the API stops at startup. Without the images the app runs, and the browser
+loads each product picture from the image host (Amazon's CDN), which then sees the user's IP address.
 
 ### 3. Install
 
@@ -355,9 +355,11 @@ Set these as environment variables before `make dev` or `make api`. All have def
 |---|---|---|
 | `CC_POLICY` | `btucb` | Serving policy: `btucb`, `linucb`, `greedy`, `random` |
 | `CC_ARM_MODE` | `learned` | `learned` for every session, or `ab` for a 50/50 learned vs random split |
+| `CC_DISPLAY_ORDER` | `model` | `model` shows the rank order, `random` a seeded shuffle, `ab` a 50/50 split per session |
 | `CC_SIM_ENABLED` | `true` | Enable the Simulator page and its API. Set `false` to disable |
 | `CC_REPEAT_PENALTY` | `0.5` | Score penalty per earlier showing of a product |
 | `CC_MAX_SHOWINGS` | `2` | Hard cap on showings of one product per session |
+| `CC_TEMPERATURE` | `2.0` | Softmax temperature for every slate after the first (the first is argmax); set by the S0 sweep |
 | `CC_SEED` | `0` | Seed for the per-request random generator |
 | `CC_CATALOG_DIR` | `data/embeddings/embeddinggemma2_1k_v1` | Catalog directory |
 | `CC_IMAGE_DIR` | `data/images` | Image directory |

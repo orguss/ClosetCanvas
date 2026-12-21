@@ -1,6 +1,9 @@
 # ADR 0008: Deterministic serving, pilot arms and the evaluation log
 
-Status: accepted. Supersedes the serving default in ADR 0002 and the display shuffle in ADR 0005.
+Status: accepted. Supersedes the serving default in ADR 0002's first revision and the display
+shuffle in ADR 0005. Its own serving decision below (deterministic serving, no off-policy
+evaluation for the learned arm) is superseded by ADR 0002 Revision 2 (2026-12-17): every slate
+after the first is sampled at `CC_TEMPERATURE`. The arm, logging and survey decisions stand.
 
 ## Context
 

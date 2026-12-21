@@ -1,11 +1,19 @@
 """Define validated request parameters shared by the API and CLI pipeline entry points."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
 
 
 class SizeExtractionParams(BaseModel):
+    """Caller-controlled parameters of a size-extraction run.
+
+    The dataset and the model come from server settings, so an API caller cannot spend
+    the server's tokens on another repo or provider. Any other field is rejected.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
     total: int = Field(
         default=settings.default_total_items,
         ge=1,
@@ -17,14 +25,4 @@ class SizeExtractionParams(BaseModel):
         ge=1,
         le=100,
         description="Items per OCR/LLM batch",
-    )
-    repo_id: str = Field(
-        default=settings.dataset_repo_id, description="Hugging Face dataset repo id"
-    )
-    filename: str = Field(
-        default=settings.dataset_filename, description="Dataset file within the repo"
-    )
-    model: str = Field(
-        default=settings.size_parser_model,
-        description="litellm model string for size standardization",
     )

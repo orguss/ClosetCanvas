@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException
 
-from app.config import HF_TOKEN
+from app.config import HF_TOKEN, settings
 from app.jobs import Job, job_manager
 from app.schemas import SizeExtractionParams
 from app.services.pipeline import run_pipeline
@@ -21,11 +21,11 @@ def _run_size_extraction(job: Job) -> list:
     return run_pipeline(
         total_items=params.total,
         batch_size=params.batch_size,
-        repo_id=params.repo_id,
-        filename=params.filename,
+        repo_id=settings.dataset_repo_id,
+        filename=settings.dataset_filename,
         output=None,
         token=HF_TOKEN,
-        parser_model=params.model,
+        parser_model=settings.size_parser_model,
         progress_callback=on_progress,
     )
 

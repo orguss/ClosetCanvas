@@ -31,8 +31,10 @@ It does not hold names, contact details, free text, the section you chose, or yo
 
 ## Catalog data
 
-Product titles, categories and images come from the Amazon Reviews 2023 dataset (product
-metadata and image references), cached on the host. The dataset terms are not reproduced in this
+Product titles and categories come from the Amazon Reviews 2023 dataset (product metadata),
+cached on the host. Product images are served from the host when the operator has downloaded
+them (`scripts/cache_images.py`); otherwise your browser loads them from the image host
+(Amazon's CDN), which then sees your IP address. The dataset terms are not reproduced in this
 repository. Before the pilot, confirm that the terms allow this use; the project owner has
 stated that the data is open-source and may be used for this project.
 

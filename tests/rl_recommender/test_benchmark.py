@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.sim import benchmark
 from closet_canvas.sim.benchmark import (
     BenchmarkConfig,
     comparisons_for,
@@ -236,3 +237,36 @@ def test_summary_reports_retention_only_with_onboarding(catalog) -> None:
     for row in with_onboarding["policies"]:
         assert 0.0 <= row["anchor_retention_primary_mean"] <= 1.0
         assert row["drift_mean"] is not None
+
+
+def test_config_rejects_dpp_with_a_sampling_temperature() -> None:
+    with pytest.raises(ValueError, match="dpp"):
+        _config(slate_method="dpp", temperature=0.5)
+
+
+def test_benchmark_builds_slates_with_the_configured_options(
+    catalog, monkeypatch
+) -> None:
+    built = []
+    real_build = benchmark.build_recommender
+
+    def recording_build(*args, **kwargs):
+        recommender = real_build(*args, **kwargs)
+        built.append(recommender.slate_builder.config)
+        return recommender
+
+    monkeypatch.setattr(benchmark, "build_recommender", recording_build)
+
+    run_benchmark(
+        catalog,
+        _config(
+            policies=("greedy",),
+            pool_strata=2,
+            exposure_penalty=0.5,
+            slate_method="dpp",
+        ),
+    )
+
+    assert {(c.pool_strata, c.exposure_penalty, c.slate_method) for c in built} == {
+        (2, 0.5, "dpp")
+    }

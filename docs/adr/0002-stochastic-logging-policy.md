@@ -1,6 +1,6 @@
 # ADR 0002: Stochastic slate sampling with exact propensities
 
-Status: accepted, revised after the ablation (see the Revision section). The open serving question is settled by ADR 0008.
+Status: accepted, revised after the ablation (see the Revision sections). ADR 0008 settled the open serving question; Revision 2 below supersedes its serving decision.
 
 ## Context
 
@@ -31,9 +31,10 @@ Supersedes the serving default in the earlier revision and plan A6.
 
 - The first slate of each session is the argmax (no propensity noise before the first ranking).
 - Later slates sample slot by slot from the softmax over the candidate scores at
-  `temperature` (`CC_TEMPERATURE`). Each slot's probability and the slate propensity are logged.
-- The default temperature is provisional (1.0). The pre-registered sweep (benchmark protocol,
-  gate S0) sets the final value.
+  `temperature` (`CC_TEMPERATURE`). Each slot's probability and the slate propensity are stored
+  with the slate in the session data, which Stop deletes. The evaluation log does not carry them.
+- The default temperature was provisional (1.0) until the pre-registered sweep (benchmark
+  protocol, gate S0) set it to 2.0 (`docs/results/temperature-sweep/summary.json`).
 - The random arm is unchanged.
 
 Bug fixed with this revision: `SlateBuilder.sample_candidate` used policy-supplied
@@ -47,5 +48,6 @@ Consequence for earlier evidence: the serving-temperature rows in `docs/benchmar
 pool, not softmax sampling. They do not support "no regret cost". They are to be re-run under the
 fixed sampler (gate S0).
 
-Off-policy evaluation still needs logged propensities. With this revision, rounds 2 onward log
-them. The first slate logs propensity 1.0 by design.
+Off-policy evaluation still needs logged propensities. Rounds 2 onward store them with the slate,
+and the first slate stores 1.0 by design, but none of them reach the evaluation log. Pilot data
+therefore cannot support off-policy evaluation as it stands.

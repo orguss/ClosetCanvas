@@ -24,7 +24,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from closet_canvas.rl_recommender.catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import PreferenceConfig
+from closet_canvas.rl_recommender.config import PreferenceConfig, SlateConfig
 from closet_canvas.rl_recommender.evaluation import (
     calculate_coverage,
     calculate_intra_list_diversity,
@@ -79,6 +79,9 @@ class BenchmarkConfig:
     exploration_rate: float = 0.0  # rho: share of the candidate pool drawn at random
     temperature: float = 0.0  # tau: softmax slate sampling; 0 means argmax
     diversity_weight: float = 0.15  # MMR weight on similarity to chosen items
+    pool_strata: int = 1  # candidate pool from this many catalog clusters
+    exposure_penalty: float = 0.0  # penalty per unit of a cluster's shown share
+    slate_method: str = "mmr"  # "mmr" or "dpp" (greedy MAP; needs temperature 0)
     preference_variant: str = "gradient"
     preference_decay: float = 0.0
     preference_learning_rate: float = 0.1
@@ -118,6 +121,17 @@ class BenchmarkConfig:
             raise ValueError("exploration_rate must be between 0 and 1.")
         if self.temperature < 0.0:
             raise ValueError("temperature must be non-negative.")
+        # Checked together here, so a bad combination fails before any unit runs.
+        SlateConfig(
+            size=self.slate_size,
+            candidate_pool_size=self.candidate_pool,
+            temperature=self.temperature,
+            exploration_rate=self.exploration_rate,
+            diversity_weight=self.diversity_weight,
+            pool_strata=self.pool_strata,
+            exposure_penalty=self.exposure_penalty,
+            slate_method=self.slate_method,
+        )
         if self.embedding_dimension not in (256, 768):
             raise ValueError("embedding_dimension must be 256 or 768.")
         if self.primary_round is None:
@@ -248,6 +262,9 @@ def run_unit(
             exploration_rate=config.exploration_rate,
             temperature=config.temperature,
             diversity_weight=config.diversity_weight,
+            pool_strata=config.pool_strata,
+            exposure_penalty=config.exposure_penalty,
+            slate_method=config.slate_method,
             preference_config=PreferenceConfig(
                 variant=config.preference_variant,
                 decay=config.preference_decay,

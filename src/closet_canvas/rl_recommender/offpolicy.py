@@ -133,7 +133,8 @@ def sequential_softmax_log_probability(
 
     Plackett-Luce: each slot draws from the softmax over the remaining candidates,
     so the slate probability is the product of the slot conditionals. This matches
-    ``SlateBuilder.sample_candidate`` for a score-based policy.
+    ``SlateBuilder.sample_candidate`` only while the slot scores stay fixed, which needs
+    ``diversity_weight`` 0: MMR rescores the remaining candidates after each pick.
     """
     if temperature <= 0.0 or not np.isfinite(temperature):
         raise ValueError("temperature must be finite and positive.")

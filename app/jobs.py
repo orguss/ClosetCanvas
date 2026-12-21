@@ -8,9 +8,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.config import settings
+
 logger = logging.getLogger(__name__)
 
 JobRunner = Callable[["Job"], list]
+FINISHED_STATUSES = frozenset({"done", "failed"})
 
 
 @dataclass
@@ -30,10 +33,14 @@ class JobManager:
     A single-worker executor is what makes sharing one PaddleOCR instance across
     requests safe by construction - PaddleOCR isn't thread-safe, and a second
     concurrent job would otherwise race on it. Job state lives in memory only: it does
-    not survive a process restart.
+    not survive a process restart. When a job is submitted, finished jobs beyond the most
+    recent ``max_finished_jobs`` are dropped; queued and running jobs are always kept.
     """
 
-    def __init__(self, max_workers: int = 1):
+    def __init__(self, max_finished_jobs: int, max_workers: int = 1):
+        if max_finished_jobs < 1:
+            raise ValueError("max_finished_jobs must be at least 1")
+        self._max_finished_jobs = max_finished_jobs
         self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
@@ -48,6 +55,14 @@ class JobManager:
 
         job = Job(id=uuid.uuid4().hex, type=job_type, params=params)
         with self._lock:
+            finished = [
+                job_id
+                for job_id, kept in self._jobs.items()
+                if kept.status in FINISHED_STATUSES
+            ]
+            # Dicts keep insertion order, so the oldest finished jobs come first.
+            for job_id in finished[: max(0, len(finished) - self._max_finished_jobs)]:
+                del self._jobs[job_id]
             self._jobs[job.id] = job
 
         self._executor.submit(self._run, job)
@@ -73,4 +88,4 @@ class JobManager:
         return [j for j in jobs if job_type is None or j.type == job_type]
 
 
-job_manager = JobManager()
+job_manager = JobManager(max_finished_jobs=settings.max_finished_jobs)
