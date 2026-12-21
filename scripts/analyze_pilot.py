@@ -12,10 +12,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import typer
+
+from closet_canvas.sim.statistics import holm_adjust
 
 app = typer.Typer(add_completion=False)
 ARMS = ("learned", "random")
@@ -46,11 +49,20 @@ def read_jsonl(path: Path) -> list[dict]:
 
 
 def session_outcomes(rounds: list[dict]) -> dict[str, dict]:
-    """Collapse round records into one outcome row per session hash."""
+    """Collapse round records into one outcome row per session hash.
+
+    A round can be logged twice when the server fails between writing the log
+    and recording the round; only the first record of each round is kept.
+    """
     sessions: dict[str, dict] = {}
+    seen: set[tuple[str, int]] = set()
     for record in rounds:
         if record.get("record_type") != "round":
             continue
+        key = (record["session_hash"], record["round"])
+        if key in seen:
+            continue
+        seen.add(key)
         row = sessions.setdefault(
             record["session_hash"],
             {"arm": record["arm"], "rounds": [], "settled_at": None},
@@ -91,18 +103,6 @@ def bootstrap_difference(
     low, high = np.percentile(draws, [2.5, 97.5])
     p = 2 * min((draws <= 0).mean(), (draws >= 0).mean())
     return observed, float(low), float(high), float(min(1.0, p))
-
-
-def holm(p_values: list[float]) -> list[float]:
-    """Holm step-down adjustment, returned in the input order."""
-    order = np.argsort(p_values)
-    adjusted = np.empty(len(p_values))
-    running = 0.0
-    m = len(p_values)
-    for rank, index in enumerate(order):
-        running = max(running, (m - rank) * p_values[index])
-        adjusted[index] = min(1.0, running)
-    return adjusted.tolist()
 
 
 def compare(
@@ -147,25 +147,41 @@ def carryover_share(rows: list[dict]) -> float | None:
     return sum(hits) / len(hits) if hits else None
 
 
-def before_cutoff(record: dict, since: str | None) -> bool:
-    """True when the record predates the pilot-start cutoff and must be excluded."""
-    return since is not None and record.get("timestamp", "") < since
+def parse_timestamp(value: str) -> datetime:
+    """Parse an ISO 8601 timestamp that carries a UTC offset (``Z`` or ``+00:00``)."""
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError(f"timestamp needs a UTC offset: {value!r}")
+    return parsed
+
+
+def before_cutoff(record: dict, since: datetime | None) -> bool:
+    """True when the record predates the pilot-start cutoff and must be excluded.
+
+    A record without a timestamp cannot be placed after the cutoff, so it is excluded.
+    """
+    if since is None:
+        return False
+    timestamp = record.get("timestamp")
+    return timestamp is None or parse_timestamp(timestamp) < since
 
 
 def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> dict:
     """Summarise the pilot. Rows with a timestamp before ``since`` are excluded.
 
-    ``since`` is the pilot-start cutoff (D2). Dev rows predate it and are dropped.
+    ``since`` is the pilot-start cutoff (D2), an ISO timestamp with a UTC offset.
+    Dev rows predate it and are dropped.
     """
+    cutoff = None if since is None else parse_timestamp(since)
     rounds = [
         r
         for r in read_jsonl(evaluation_dir / "rounds.jsonl")
-        if not before_cutoff(r, since)
+        if not before_cutoff(r, cutoff)
     ]
     surveys = [
         s
         for s in read_jsonl(evaluation_dir / "surveys.jsonl")
-        if not before_cutoff(s, since)
+        if not before_cutoff(s, cutoff)
     ]
     sessions = session_outcomes(rounds)
 
@@ -193,7 +209,9 @@ def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> di
         share = carryover_share(row["rounds"])
         if share is not None:
             carryover[row["arm"]].append(share)
-        if not row["rounds"]:
+        # The random arm's "model order" is already a uniform draw, so shuffling it
+        # changes nothing: the display-order contrast exists in the learned arm only.
+        if not row["rounds"] or row["arm"] != "learned":
             continue
         order = row["rounds"][0].get("display_order", "model")
         if order not in display:
@@ -224,7 +242,7 @@ def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> di
     ]
     present = [c for c in comparisons if c is not None]
     present += [c for c in display_comparisons if c is not None]
-    adjusted = holm([c.p_value for c in present])
+    adjusted = holm_adjust([c.p_value for c in present]).tolist() if present else []
     return {
         "since": since,
         "sessions": len(sessions),

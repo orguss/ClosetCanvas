@@ -1,4 +1,4 @@
-"""Pilot analysis: settle detection, repeat share, Holm, and the dry-run effect check."""
+"""Pilot analysis: settle detection, repeat share, cutoff, display order and the dry-run check."""
 
 import json
 
@@ -52,11 +52,68 @@ def test_repeat_share_skips_the_first_round():
     assert analysis.repeat_share(rows) == pytest.approx(1 / 5)
 
 
-def test_holm_is_monotone_and_capped():
-    adjusted = analysis.holm([0.01, 0.04, 0.03])
+def test_a_round_logged_twice_counts_once():
+    rounds = [
+        _round("s1", "learned", 1, True),
+        _round("s1", "learned", 1, True),
+        _round("s1", "learned", 2, False),
+    ]
 
-    assert adjusted == pytest.approx([0.03, 0.06, 0.06])
-    assert max(adjusted) <= 1.0
+    row = analysis.session_outcomes(rounds)["s1"]
+
+    assert [record["round"] for record in row["rounds"]] == [1, 2]
+    assert row["settled_at"] is None
+
+
+def _write_log(directory, rounds):
+    directory.mkdir()
+    (directory / "rounds.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rounds) + "\n", encoding="utf-8"
+    )
+
+
+def test_display_order_comparison_uses_learned_sessions_only(tmp_path):
+    rounds = [
+        {**_round(session, arm, 1, False), "display_order": order}
+        for session, arm, order in [
+            ("l-model-1", "learned", "model"),
+            ("l-model-2", "learned", "model"),
+            ("l-shuffled-1", "learned", "random"),
+            ("l-shuffled-2", "learned", "random"),
+            ("r-shuffled-1", "random", "random"),
+            ("r-shuffled-2", "random", "random"),
+        ]
+    ]
+    _write_log(tmp_path / "evaluation", rounds)
+
+    result = analysis.analyse(tmp_path / "evaluation")
+    display = next(
+        c for c in result["comparisons"] if c["outcome"] == "display_no_change_rate"
+    )
+
+    # First group is the shuffled display, second the model order.
+    assert (display["n_learned"], display["n_random"]) == (2, 2)
+
+
+def test_cutoff_compares_instants_not_strings(tmp_path):
+    rows = [
+        {
+            **_round("pilot", "learned", 1, False),
+            "timestamp": "2026-12-17T00:00:00.5+00:00",
+        }
+    ]
+    _write_log(tmp_path / "evaluation", rows)
+
+    result = analysis.analyse(tmp_path / "evaluation", since="2026-12-17T00:00:00Z")
+
+    assert result["sessions"] == 1
+
+
+def test_cutoff_without_utc_offset_is_rejected(tmp_path):
+    _write_log(tmp_path / "evaluation", [])
+
+    with pytest.raises(ValueError, match="UTC offset"):
+        analysis.analyse(tmp_path / "evaluation", since="2026-12-17T00:00:00")
 
 
 def test_analyse_reads_the_log_files(tmp_path):
