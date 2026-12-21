@@ -15,10 +15,14 @@ from typing import Any
 import numpy as np
 
 from closet_canvas.catalog import ProductCatalog
-from closet_canvas.sim.benchmark import BenchmarkConfig, run_unit, unit_setup
-from closet_canvas.sim.ground_truth import item_nuisance
-from closet_canvas.sim.harness import RoundResult
-from closet_canvas.sim.statistics import (
+from closet_canvas.evaluation.application.benchmark import (
+    BenchmarkConfig,
+    run_unit,
+    unit_setup,
+)
+from closet_canvas.evaluation.application.harness import RoundResult
+from closet_canvas.evaluation.domain.ground_truth import item_nuisance
+from closet_canvas.evaluation.domain.statistics import (
     holm_adjust,
     paired_bootstrap_ci,
     paired_bootstrap_pvalue,

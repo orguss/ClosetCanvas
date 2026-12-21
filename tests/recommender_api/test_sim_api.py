@@ -5,10 +5,14 @@ import time
 
 import pytest
 
-from app.api.sim_routes import get_sim_manager
-from app.services import sim_runs
-from app.services.sim_runs import RunNotReadyError, SimRun, SimRunManager
-from closet_canvas.sim.benchmark import BenchmarkConfig
+from closet_canvas.evaluation.adapters.http import get_sim_manager
+from closet_canvas.evaluation.application import sim_runs
+from closet_canvas.evaluation.application.benchmark import BenchmarkConfig
+from closet_canvas.evaluation.application.sim_runs import (
+    RunNotReadyError,
+    SimRun,
+    SimRunManager,
+)
 
 
 @pytest.fixture

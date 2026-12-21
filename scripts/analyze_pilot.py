@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import typer
 
-from closet_canvas.sim.statistics import holm_adjust
+from closet_canvas.evaluation.domain.statistics import holm_adjust
 
 app = typer.Typer(add_completion=False)
 ARMS = ("learned", "random")

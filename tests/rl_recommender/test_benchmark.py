@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.sim import benchmark
-from closet_canvas.sim.benchmark import (
+from closet_canvas.evaluation.application import benchmark
+from closet_canvas.evaluation.application.benchmark import (
     BenchmarkConfig,
     comparisons_for,
     manifest,
@@ -15,7 +15,7 @@ from closet_canvas.sim.benchmark import (
     summarize,
     unit_setup,
 )
-from closet_canvas.sim.ground_truth import item_nuisance
+from closet_canvas.evaluation.domain.ground_truth import item_nuisance
 
 EMBEDDINGS = np.array(
     [
@@ -214,7 +214,7 @@ def test_manifest_records_seeds_and_config_hash(tmp_path) -> None:
     ],
 )
 def test_benchmark_config_rejects_invalid_sweep_values(override) -> None:
-    from closet_canvas.sim.benchmark import BenchmarkConfig
+    from closet_canvas.evaluation.application.benchmark import BenchmarkConfig
 
     base = {
         "personas": ("stable",),

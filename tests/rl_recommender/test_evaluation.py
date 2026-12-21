@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.evaluation import (
+from closet_canvas.evaluation.domain.metrics import (
     QueryEvaluation,
     calculate_coverage,
     calculate_hit_rate_at_k,
@@ -414,7 +414,7 @@ class TestAnchorMetrics:
     CATALOG = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.6, 0.8]])
 
     def test_threshold_is_quantile_of_catalog_cosine(self) -> None:
-        from closet_canvas.rl_recommender.evaluation import anchor_threshold
+        from closet_canvas.evaluation.domain.metrics import anchor_threshold
 
         # Cosines to [1, 0] are [1, 0, -1, 0.6]; sorted [-1, 0, 0.6, 1].
         # Median is between 0 and 0.6 at 0.3 (linear interpolation).
@@ -423,13 +423,13 @@ class TestAnchorMetrics:
         ) == pytest.approx(0.3)
 
     def test_threshold_rejects_bad_quantile(self) -> None:
-        from closet_canvas.rl_recommender.evaluation import anchor_threshold
+        from closet_canvas.evaluation.domain.metrics import anchor_threshold
 
         with pytest.raises(ValueError, match="quantile"):
             anchor_threshold(self.CATALOG, [1.0, 0.0], quantile=1.0)
 
     def test_retention_is_share_at_or_above_threshold(self) -> None:
-        from closet_canvas.rl_recommender.evaluation import anchor_retention
+        from closet_canvas.evaluation.domain.metrics import anchor_retention
 
         shown = np.array([[1.0, 0.0], [0.0, 1.0]])
         assert anchor_retention(shown, [1.0, 0.0], threshold=0.5) == pytest.approx(0.5)
@@ -438,13 +438,13 @@ class TestAnchorMetrics:
         assert anchor_retention(shown, [1.0, 0.0], threshold=0.0) == pytest.approx(1.0)
 
     def test_mean_cosine_to_reference(self) -> None:
-        from closet_canvas.rl_recommender.evaluation import mean_cosine_to
+        from closet_canvas.evaluation.domain.metrics import mean_cosine_to
 
         shown = np.array([[1.0, 0.0], [0.0, 1.0]])
         assert mean_cosine_to(shown, [1.0, 0.0]) == pytest.approx(0.5)
 
     def test_zero_vectors_are_rejected(self) -> None:
-        from closet_canvas.rl_recommender.evaluation import mean_cosine_to
+        from closet_canvas.evaluation.domain.metrics import mean_cosine_to
 
         with pytest.raises(ValueError, match="non-zero"):
             mean_cosine_to([[0.0, 0.0]], [1.0, 0.0])

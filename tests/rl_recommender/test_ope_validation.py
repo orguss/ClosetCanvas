@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from closet_canvas.sim.ope_validation import run_validation
+from closet_canvas.evaluation.application.ope_validation import run_validation
 
 
 @pytest.fixture(scope="module")

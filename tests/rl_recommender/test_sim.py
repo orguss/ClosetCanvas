@@ -4,6 +4,13 @@ import numpy as np
 import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
+from closet_canvas.evaluation import (
+    PROFILES,
+    PersonaProfile,
+    SyntheticUser,
+    build_recommender,
+    run_rounds,
+)
 from closet_canvas.recommendation.adapters.storage import (
     RecommenderStorage,
     StorageConfig,
@@ -19,13 +26,6 @@ from closet_canvas.recommendation.domain.policies import (
 from closet_canvas.recommendation.domain.preference import PreferenceEstimator
 from closet_canvas.recommendation.domain.slate import SlateBuilder
 from closet_canvas.recommendation.domain.types import UserPreferenceState
-from closet_canvas.sim import (
-    PROFILES,
-    PersonaProfile,
-    SyntheticUser,
-    build_recommender,
-    run_rounds,
-)
 
 EMBEDDINGS = np.array(
     [

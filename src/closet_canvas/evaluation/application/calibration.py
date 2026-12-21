@@ -8,12 +8,12 @@ import numpy as np
 import polars as pl
 
 from closet_canvas.catalog import ProductCatalog
+from closet_canvas.evaluation.domain.personas import normalize_rows
 from closet_canvas.kernel import (
     validate_boolean,
     validate_finite_number,
     validate_positive_integer,
 )
-from closet_canvas.sim.personas import normalize_rows
 
 DEFAULT_MIN_ITEMS = 3
 DEFAULT_MIN_RATING = 4.0

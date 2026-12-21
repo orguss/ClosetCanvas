@@ -21,7 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from closet_canvas.rl_recommender.offpolicy import (
+from closet_canvas.evaluation.domain.offpolicy import (
     OffPolicyLog,
     doubly_robust_value,
     effective_sample_size,

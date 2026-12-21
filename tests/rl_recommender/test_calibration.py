@@ -9,7 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.sim import PROFILES, SyntheticUser, fit_calibration, summarize
+from closet_canvas.evaluation import PROFILES, SyntheticUser, fit_calibration, summarize
 
 EMBEDDINGS = np.array(
     [

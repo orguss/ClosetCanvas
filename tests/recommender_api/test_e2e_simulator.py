@@ -4,7 +4,7 @@ Checks the wiring: slates, rankings, settling and Stop. It is not evidence of
 learning; the benchmark (docs/benchmark-protocol.md) is.
 """
 
-from closet_canvas.sim.personas import PROFILES, SyntheticUser
+from closet_canvas.evaluation.domain.personas import PROFILES, SyntheticUser
 
 ROUNDS = 6
 

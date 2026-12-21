@@ -4,12 +4,12 @@ import numpy as np
 import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.sim.ground_truth import (
+from closet_canvas.evaluation.domain.ground_truth import (
     GroundTruthConfig,
     build_item_bias,
     item_nuisance,
 )
-from closet_canvas.sim.personas import PROFILES, SyntheticUser
+from closet_canvas.evaluation.domain.personas import PROFILES, SyntheticUser
 
 EMBEDDINGS = np.array(
     [

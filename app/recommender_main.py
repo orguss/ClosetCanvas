@@ -17,9 +17,8 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.sim_routes import register_sim_error_handlers
-from app.api.sim_routes import router as sim_router
-from app.services.sim_runs import SimRunManager
+from closet_canvas.evaluation import SimRunManager, register_sim_error_handlers
+from closet_canvas.evaluation import router as sim_router
 from closet_canvas.platform import configure_logging, get_logger
 from closet_canvas.recommendation import (
     RecommenderService,

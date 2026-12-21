@@ -28,7 +28,12 @@ import numpy as np
 import typer
 
 from closet_canvas.catalog import load_catalog
-from closet_canvas.sim import PROFILES, SyntheticUser, build_recommender, run_rounds
+from closet_canvas.evaluation import (
+    PROFILES,
+    SyntheticUser,
+    build_recommender,
+    run_rounds,
+)
 
 app = typer.Typer(add_completion=False)
 PENALTIES = (0.0, 0.05, 0.1, 0.2, 0.5, 1.0)

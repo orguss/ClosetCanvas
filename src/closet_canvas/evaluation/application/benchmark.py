@@ -24,29 +24,29 @@ import numpy as np
 from numpy.typing import NDArray
 
 from closet_canvas.catalog import ProductCatalog
-from closet_canvas.recommendation import PreferenceConfig, SlateConfig
-from closet_canvas.rl_recommender.evaluation import (
-    calculate_coverage,
-    calculate_intra_list_diversity,
-    rounds_to_threshold,
-)
-from closet_canvas.sim.ground_truth import (
-    GroundTruthConfig,
-    build_item_bias,
-    item_nuisance,
-)
-from closet_canvas.sim.harness import (
+from closet_canvas.evaluation.application.harness import (
     DEFAULT_EXPLORATION,
     RoundResult,
     build_recommender,
     run_rounds,
 )
-from closet_canvas.sim.personas import PROFILES, SyntheticUser
-from closet_canvas.sim.statistics import (
+from closet_canvas.evaluation.domain.ground_truth import (
+    GroundTruthConfig,
+    build_item_bias,
+    item_nuisance,
+)
+from closet_canvas.evaluation.domain.metrics import (
+    calculate_coverage,
+    calculate_intra_list_diversity,
+    rounds_to_threshold,
+)
+from closet_canvas.evaluation.domain.personas import PROFILES, SyntheticUser
+from closet_canvas.evaluation.domain.statistics import (
     holm_adjust,
     paired_bootstrap_ci,
     paired_bootstrap_pvalue,
 )
+from closet_canvas.recommendation import PreferenceConfig, SlateConfig
 
 SUPPORTED_POLICIES = ("random", "greedy", "linucb", "btucb")
 BASELINE_POLICY = "random"

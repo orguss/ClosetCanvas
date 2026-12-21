@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from closet_canvas.sim.statistics import (
+from closet_canvas.evaluation.domain.statistics import (
     holm_adjust,
     paired_bootstrap_ci,
     paired_bootstrap_pvalue,

@@ -5,7 +5,7 @@ import itertools
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.offpolicy import (
+from closet_canvas.evaluation.domain.offpolicy import (
     OffPolicyLog,
     doubly_robust_value,
     effective_sample_size,

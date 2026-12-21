@@ -11,6 +11,26 @@ from pathlib import Path
 import numpy as np
 
 from closet_canvas.catalog import ProductCatalog
+from closet_canvas.evaluation.application.harness import (
+    DEFAULT_CANDIDATE_POOL,
+    DEFAULT_EXPLORATION,
+    DEFAULT_POLICY,
+    DEFAULT_SEED,
+    DEFAULT_SLATE_SIZE,
+    MIN_SLATE_SIZE,
+    execute_rounds,
+    validate_recommender_configs,
+)
+from closet_canvas.evaluation.domain.ground_truth import (
+    GroundTruthConfig,
+    build_item_bias,
+    item_nuisance,
+)
+from closet_canvas.evaluation.domain.personas import (
+    PROFILES,
+    PersonaProfile,
+    SyntheticUser,
+)
 from closet_canvas.kernel import (
     validate_nonnegative_integer,
     validate_path,
@@ -21,22 +41,6 @@ from closet_canvas.recommendation import (
     SlateConfig,
     build_recommender_from_configs,
 )
-from closet_canvas.sim.ground_truth import (
-    GroundTruthConfig,
-    build_item_bias,
-    item_nuisance,
-)
-from closet_canvas.sim.harness import (
-    DEFAULT_CANDIDATE_POOL,
-    DEFAULT_EXPLORATION,
-    DEFAULT_POLICY,
-    DEFAULT_SEED,
-    DEFAULT_SLATE_SIZE,
-    MIN_SLATE_SIZE,
-    execute_rounds,
-    validate_recommender_configs,
-)
-from closet_canvas.sim.personas import PROFILES, PersonaProfile, SyntheticUser
 
 DEFAULT_USERS = 10
 DEFAULT_ROUNDS = 20

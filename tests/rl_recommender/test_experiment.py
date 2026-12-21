@@ -9,17 +9,17 @@ import polars as pl
 import pytest
 from typer.testing import CliRunner
 
+from closet_canvas.catalog import load_catalog
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
+from closet_canvas.evaluation import (
+    PROFILES,
+    PersonaProfile,
+    run_experiment,
+    run_profile,
+)
 from closet_canvas.recommendation.adapters.storage import (
     RecommenderStorage,
     StorageConfig,
-)
-from closet_canvas.sim import (
-    PROFILES,
-    PersonaProfile,
-    load_catalog,
-    run_experiment,
-    run_profile,
 )
 
 EMBEDDINGS = np.array(

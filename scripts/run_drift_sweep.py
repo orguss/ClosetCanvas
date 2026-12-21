@@ -31,8 +31,11 @@ import typer
 import yaml
 
 from closet_canvas.catalog import load_catalog
-from closet_canvas.sim.benchmark import BenchmarkConfig, run_benchmark
-from closet_canvas.sim.statistics import (
+from closet_canvas.evaluation.application.benchmark import (
+    BenchmarkConfig,
+    run_benchmark,
+)
+from closet_canvas.evaluation.domain.statistics import (
     holm_adjust,
     paired_bootstrap_ci,
     paired_bootstrap_pvalue,

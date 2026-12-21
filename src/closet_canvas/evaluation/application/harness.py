@@ -10,6 +10,14 @@ from pathlib import Path
 import numpy as np
 
 from closet_canvas.catalog import ProductCatalog
+from closet_canvas.evaluation.domain.metrics import (
+    anchor_retention,
+    anchor_threshold,
+    calculate_pairwise_accuracy,
+    calculate_regret,
+    mean_cosine_to,
+)
+from closet_canvas.evaluation.domain.personas import SyntheticUser
 from closet_canvas.kernel import (
     validate_nonnegative_integer,
     validate_path,
@@ -27,14 +35,6 @@ from closet_canvas.recommendation import (
     build_recommender_from_configs,
     select_template,
 )
-from closet_canvas.rl_recommender.evaluation import (
-    anchor_retention,
-    anchor_threshold,
-    calculate_pairwise_accuracy,
-    calculate_regret,
-    mean_cosine_to,
-)
-from closet_canvas.sim.personas import SyntheticUser
 
 DEFAULT_POLICY = PolicyConfig().name
 DEFAULT_EXPLORATION = PolicyConfig().exploration_coefficient

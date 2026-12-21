@@ -21,7 +21,7 @@ import numpy as np
 import yaml
 
 from closet_canvas.catalog import ProductCatalog, load_catalog
-from closet_canvas.sim.benchmark import (
+from closet_canvas.evaluation.application.benchmark import (
     BenchmarkConfig,
     manifest,
     run_benchmark,
