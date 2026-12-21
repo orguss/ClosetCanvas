@@ -276,7 +276,7 @@ class Recommender:
             is_random=is_random,
         )
 
-        # The first slate of a session is the argmax (D1). Later slates sample at
+        # The first slate of a session is the argmax. Later slates sample at
         # the configured temperature, so every later slate logs its propensities.
         slate = self.slate_builder.build(
             policy=self.policy,

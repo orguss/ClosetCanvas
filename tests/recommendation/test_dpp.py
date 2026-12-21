@@ -1,4 +1,4 @@
-"""Tests for the greedy MAP DPP slate option (plan C23)."""
+"""Tests for the greedy MAP DPP slate option."""
 
 from __future__ import annotations
 

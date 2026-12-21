@@ -1,4 +1,4 @@
-"""Tests for the onboarding prior anchor (prior_strength, C9)."""
+"""Tests for the onboarding prior anchor (prior_strength)."""
 
 from __future__ import annotations
 

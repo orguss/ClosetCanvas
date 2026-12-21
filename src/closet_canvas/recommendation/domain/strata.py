@@ -1,4 +1,4 @@
-"""Catalog strata for a stratified candidate pool (plan C13).
+"""Catalog strata for a stratified candidate pool.
 
 Cosine k-means on the normalized catalog embeddings. Deterministic for a given seed:
 centroids start from a seeded permutation of the catalog and Lloyd iterations are

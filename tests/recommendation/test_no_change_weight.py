@@ -1,4 +1,4 @@
-"""Tests for down-weighting rankings that equal the displayed order (C11)."""
+"""Tests for down-weighting rankings that equal the displayed order."""
 
 from __future__ import annotations
 

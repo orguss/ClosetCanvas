@@ -29,8 +29,8 @@ class RecommenderSettings(BaseSettings):
     slate_size: int = 5
     candidate_pool_size: int = 100
     exploration: float = 1.0
-    # First slate of a session is argmax; later slates sample at this temperature (D1).
-    # Set by the pre-registered S0 sweep (docs/results/temperature-sweep/summary.json):
+    # First slate of a session is argmax; later slates sample at this temperature.
+    # Set by the temperature sweep (docs/results/temperature-sweep/summary.json):
     # largest grid value within tolerance with retention not lower. This is the grid edge (2.0 of 0..2).
     # No exploration slice: exploration_rate stays 0.
     temperature: float = Field(default=2.0, ge=0.0)

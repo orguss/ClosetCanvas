@@ -1,4 +1,4 @@
-"""HTTP load test: synthetic sessions against a running local server (A9).
+"""HTTP load test: synthetic sessions against a running local server.
 
 Each synthetic session creates a session, then loops: slate, ranking (unchanged
 order), and finally Stop. Latency is recorded per request type. The server must

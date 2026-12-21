@@ -156,7 +156,7 @@ class RecommenderService:
     # Session storage -----------------------------------------------------
 
     def clear_sessions(self) -> None:
-        """Delete all session data. Called at startup and shutdown (A1)."""
+        """Delete all session data. Called at startup and shutdown."""
         evaluation_dir = Path(self.settings.evaluation_dir).resolve()
         root = self.session_root.resolve()
         if root == evaluation_dir or root in evaluation_dir.parents:

@@ -9,10 +9,10 @@ from closet_canvas.recommendation.application.settings import RecommenderSetting
 def test_serving_defaults_sample_after_first_slate() -> None:
     settings = RecommenderSettings()
 
-    # D1: later slates sample (temperature > 0); the first slate is argmax in code.
+    # Later slates sample (temperature > 0); the first slate is argmax in code.
     assert (
         settings.temperature == 2.0
-    )  # S0 sweep result (temperature-sweep/summary.json)
+    )  # temperature sweep result (temperature-sweep/summary.json)
     assert settings.exploration_rate == 0.0
     assert settings.preference_variant == "gradient"
 

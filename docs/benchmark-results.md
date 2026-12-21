@@ -1,8 +1,19 @@
 # Benchmark results
 
-Pre-registered protocol: `docs/benchmark-protocol.md` (amendments 1 and 2).
+Method, metrics and statistics: `docs/evaluation.md`.
 Config: `configs/benchmark.yaml`. Full evidence: `docs/results/benchmark-07d400400321/`
 (`summary.json`, `manifest.json`). Raw per-round arrays are in the ignored `results/`.
+
+## Provenance of the primary run
+
+`docs/results/benchmark-07d400400321/` holds the rerun recorded by commit 261344a. That
+commit overwrote the earlier run in the same directory, recorded by 869ad66, because both
+runs had the same config digest; the earlier run exists only in git history. The rerun's
+manifest records `725e33d…-dirty`: a commit on no branch, plus uncommitted changes. Since
+then `BenchmarkConfig` has gained fields (`pool_strata`, `exposure_penalty`, `slate_method`,
+the three `preference_*` learner-fix fields, `onboard`, and the attractor fields of the
+ground truth), so `configs/benchmark.yaml` now has a different digest and a new run writes
+to a different directory. Whether the current code reproduces these numbers is untested.
 
 ## Setting
 
@@ -14,8 +25,9 @@ Config: `configs/benchmark.yaml`. Full evidence: `docs/results/benchmark-07d4004
 
 ## Primary metric: cumulative regret at round 30 (lower is better)
 
-Re-run after the regret-reference fix (whole-catalog oracle), uniform random arm, and repeat
-control (`docs/benchmark-protocol.md` amendment 3). Average over the 5 personas (per-persona values in `summary.json`):
+Regret is measured against the best item in the whole catalog, the random arm is uniform, and
+every policy applies the showing cap (`docs/evaluation.md`). Average over the
+5 personas (per-persona values in `summary.json`):
 
 | policy | mean cumulative regret | coverage | intra-list diversity |
 |---|---|---|---|
@@ -24,7 +36,7 @@ control (`docs/benchmark-protocol.md` amendment 3). Average over the 5 personas 
 | linucb | 15.39 | 0.097 | 0.248 |
 | btucb | 15.17 | 0.141 | 0.286 |
 
-## Pre-registered hypotheses
+## Learned policies against Random, and LinUCB against Greedy
 
 - **H1 (Greedy and LinUCB beat Random in every persona): supported.** Greedy minus Random is
   -2.8 to -5.9; LinUCB minus Random is -3.1 to -5.5. Holm p = 0.003 in all 10 tests.
@@ -48,12 +60,13 @@ Full comparison table: `docs/results/benchmark-07d400400321/summary.json` (`comp
 
 `configs/ablation/*.yaml`: one parameter changed from the baseline, 100 users per persona, seed 1,
 personas stable, diverse and noisy. Mean cumulative regret at round 30 over those personas, from the
-fixed harness (regret reference fix, uniform random arm, repeat control). Run by
-`scripts/run_ablations.sh`, summarized by `scripts/summarize_ablation.py`.
+same harness as the primary run. Run by `scripts/run_ablations.sh`, summarized by
+`scripts/summarize_ablation.py`; the table is `docs/results/ablation/summary.txt`. The
+summary script finds each run directory by its config digest, so it no longer finds these
+runs (see the provenance section).
 
 **These are sensitivity points, not confirmations.** Each point is one seed with no confidence
-intervals. Treat differences below about 0.3 as noise. Pool-size rows change the regret oracle, so they
-are not comparable to the baseline.
+intervals. Treat differences below about 0.3 as noise.
 
 | point | random | greedy | linucb | btucb |
 |---|---|---|---|---|
@@ -67,8 +80,8 @@ are not comparable to the baseline.
 | L2 0.1 | 20.463 | 17.828 | 17.142 | 17.675 |
 | lr 0.03 | 20.463 | 15.950 | 15.911 | 16.100 |
 | lr 0.3 | 20.463 | 15.408 | 16.414 | 15.360 |
-| pool 200 (regret oracle changes) | 20.457 | 15.715 | 16.303 | 15.714 |
-| pool 50 (regret oracle changes) | 20.431 | 15.750 | 14.940 | 15.503 |
+| pool 200 | 20.457 | 15.715 | 16.303 | 15.714 |
+| pool 50 | 20.431 | 15.750 | 14.940 | 15.503 |
 | steps 20 | 20.463 | 16.005 | 15.734 | 15.810 |
 | steps 300 | 20.463 | 15.384 | 16.418 | 15.321 |
 | temperature 0.5 | 20.463 | 15.484 | 15.278 | 15.497 |
@@ -78,10 +91,10 @@ are not comparable to the baseline.
 
 Caveat from the baseline run: the baseline row here is 100 users on 3 personas, not the full 5-persona run above.
 
-## Serving temperature sweep (S0, pre-registered rule)
+## Serving temperature sweep
 
-Source: `docs/results/temperature-sweep/summary.json`. BT-UCB, learner-drift and two-mode
-personas, onboarding on, 2000 paired units, primary round 30.
+Source: `docs/results/temperature-sweep/summary.json`, from `scripts/run_temperature_sweep.py`.
+BT-UCB, learner-drift and two-mode personas, onboarding on, 2000 paired units, round 30.
 
 | tau | regret diff vs tau 0 (95% CI) | retention diff | within 0.3 | retention not lower |
 |---|---|---|---|---|
@@ -92,16 +105,16 @@ personas, onboarding on, 2000 paired units, primary round 30.
 | 1.00 | -0.035 (-0.048, -0.021) | +0.020 | yes | yes |
 | 2.00 | -0.035 (-0.048, -0.022) | +0.018 | yes | yes |
 
-The pre-registered rule selects the largest qualifying value, tau = 2.0, which is the top of
-the grid. Sampling reduces regret against tau = 0 at tau >= 0.25 (Holm p = 0.0006). The
-rule does not test values above 2.0; a higher grid would need a new amendment. Set as
-`CC_TEMPERATURE` default (plan C8).
+The script's rule selects the largest qualifying value, tau = 2.0, which is the top of the
+grid. Sampling reduces regret against tau = 0 at tau >= 0.25 (Holm p = 0.0006). Values above
+2.0 are untested. 2.0 is the `CC_TEMPERATURE` default.
 
-## Drift sweep (S1, amendment 5)
+## Learner-fix sweep
 
-Source: `docs/results/drift-sweep/summary.json`. BT-UCB at the S0 temperature (tau = 2.0),
-learner-drift and two-mode personas, onboarding on, 1000 units per persona, round 30. Each
-variant is compared with the baseline on retention. Holm across all comparisons.
+Source: `docs/results/drift-sweep/summary.json`, from `scripts/run_drift_sweep.py`. BT-UCB at
+tau = 2.0, learner-drift and two-mode personas, onboarding on, 1000 units per persona,
+round 30. Each variant is compared with the baseline on retention. Holm across all
+comparisons.
 
 | variant | learner_drift retention diff (95% CI) | two_mode retention diff (95% CI) | regret within noise | passes both |
 |---|---|---|---|---|
@@ -113,22 +126,43 @@ variant is compared with the baseline on retention. Holm across all comparisons.
 | no_change_0.0 | -0.001 (-0.005, +0.004) | +0.001 (-0.004, +0.006) | yes | no |
 
 Four variants pass both scenarios. The two no-change variants do not reduce retention
-loss on their own. Defaults were not changed by this run: the sweep reports only, and
-the choice between passing variants is recorded in ADR 0011 (plan C25), pending owner
-review. Regret-within-noise uses the 0.3 tolerance from amendment 4; regret difference is
-variant minus baseline (positive means higher regret). All variants stay within the 0.3 tolerance.
+loss on their own. The script changes no default, and no choice between the passing
+variants has been made, so the defaults stay prior strength 0, step cap 0 (off) and
+no-change weight 1. Regret within noise means a round-30 regret difference (variant minus
+baseline, positive means higher regret) of at most 0.3. All variants stay within it.
+
+## Onboarding series and learner-drift scenarios
+
+Both ran from commit `3514546…-dirty` (on no branch, plus uncommitted changes), later code
+than the primary run, so neither is a controlled comparison with it. Both have onboarding on
+and temperature 0.
+
+- `docs/results/onboarding-series/` (`configs/benchmark-onboard.yaml`, the primary
+  configuration with onboarding on). Mean cumulative regret over the 5 personas: random
+  20.31, greedy 14.67, linucb 14.46, btucb 14.68. Every learned policy beats random in
+  every persona (-3.6 to -6.3, Holm p = 0.003). BT-UCB and Greedy do not differ in any
+  persona (Holm p = 1.0). LinUCB beats both in noisy (-0.95 against Greedy, -0.98 against
+  BT-UCB, Holm p = 0.003) and differs from neither elsewhere. Round-30 retention: random
+  0.89 to 0.90, greedy and btucb 0.88 to 0.92, linucb 0.998 to 0.999.
+- `docs/results/drift-baseline/` (`configs/benchmark-drift.yaml`: learner-drift and two-mode
+  personas, a 0.3 utility bonus on jackets). Mean cumulative regret, learner-drift and
+  two-mode: random 20.74 and 20.51, greedy 13.80 and 13.60, linucb 14.27 and 14.18, btucb
+  13.80 and 13.60. BT-UCB and Greedy do not differ (Holm p = 1.0); BT-UCB beats LinUCB by
+  0.47 and 0.58 (Holm p = 0.001). Round-30 retention: random 0.89 and 0.90, greedy 0.91 and
+  0.92, btucb 0.91 and 0.91, linucb 1.00 and 0.99. The summary holds round-30 retention
+  only, so it does not show whether retention falls across rounds; the per-round arrays are
+  not in the repository.
 
 ## Decisions
 
-- **Preference estimator (plan row 12): keep the gradient variant (A).** MAP refit and SGD with decay
+- **Preference estimator: keep the gradient variant.** MAP refit and SGD with decay
   are within noise of the baseline (btucb 15.77 and 15.58 vs 15.71; greedy 15.79 and 15.70 vs 15.87).
   No evidence to switch.
-- **Serving temperature: INVALID, re-run pending (plan C7).** The tau 0.5 and 1.0 rows were produced
-  with a sampler bug: learned policies reported selection probability 1.0, so slates were sampled
-  uniformly over the candidate pool and ignored scores. Those rows therefore show no effect of
-  temperature and do not support "no regret cost". Fixed in the serving revision of ADR 0002. The
-  pre-registered sweep (gate S0) replaces these rows.
-- **Regularisation: keep l2 = 0.**  l2 0.1 raises regret for every learned policy (about +2).
+- **Serving temperature: 2.0.** The ablation rows at tau 0.5 and 1.0 sample from the softmax over
+  the learned policies' scores, and their regret is below the tau 0 baseline for every learned
+  policy in that table. The temperature sweep above supersedes them and set the default.
+- **Regularisation: keep l2 = 0.01, the default.** l2 0.1 raises regret for every learned policy
+  (+1.2 for linucb, +2.0 for greedy and btucb).
 - **Serving policy: BT-UCB** (diagonal), kept as default. It is not significantly better than Greedy in any persona. It is significantly better than LinUCB in three personas. Choice is a judgment call, not a proven win over Greedy.
 - **Exploration slice (rho) and diversity weight: keep defaults.** Mixed or noisy effects.
 - **BT-UCB full-matrix variant: deferred.** The diagonal form is what was measured.
@@ -141,6 +175,8 @@ variant minus baseline (positive means higher regret). All variants stay within 
   reported but not informative.
 - Ablation runs use 100 users and one seed, and have no confidence intervals.
 - Dependence on the diagonal BT-UCB approximation: the result is for that approximation.
-- Reproduce: `uv run --locked python scripts/run_benchmark.py configs/benchmark.yaml --workers 16`,
-  then compare `summary.json` digests. The run is deterministic under fixed seeds
-  (verified by identical summary and per-round arrays on a repeated slice).
+- Rerun: `uv run --locked python scripts/run_benchmark.py configs/benchmark.yaml --workers 16`,
+  then compare its `summary.json` with the kept one. The run is deterministic under fixed seeds
+  (identical summary and per-round arrays on a repeated slice). It writes to a new directory
+  name, and the code that produced the kept run is not on any branch (see the provenance
+  section).

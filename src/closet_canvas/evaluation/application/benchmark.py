@@ -5,7 +5,7 @@ anchors, user noise seed, recommender seed and item bias. Every policy runs the
 same units, so policy differences are paired per unit.
 
 Primary metric: cumulative regret at ``primary_round`` (sum over rounds of the
-best pool utility minus the best shown utility). Lower is better.
+best utility in the whole catalog minus the best shown utility). Lower is better.
 """
 
 from __future__ import annotations
@@ -87,14 +87,14 @@ class BenchmarkConfig:
     preference_learning_rate: float = 0.1
     preference_steps: int = 100
     preference_regularization: float = 0.01
-    preference_prior_strength: float = 0.0  # R1: pull toward the onboarding prior
-    preference_max_step: float = 0.0  # R2: per-ranking step cap after onboarding
-    preference_no_change_weight: float = 1.0  # R3: weight of unchanged rankings
+    preference_prior_strength: float = 0.0  # pull toward the onboarding prior
+    preference_max_step: float = 0.0  # per-ranking step cap after onboarding
+    preference_no_change_weight: float = 1.0  # weight of unchanged rankings
     embedding_dimension: int = 768  # 768 or the 256-d Matryoshka truncation
     utility_threshold: float = 0.5
     ground_truth: GroundTruthConfig = GroundTruthConfig()
     nuisance_seed: int = 0
-    # Run onboarding before the first slate (S2). A separate series from onboard=false.
+    # Run onboarding before the first slate. A separate series from onboard=false.
     onboard: bool = False
     bootstrap_resamples: int = 10_000
     bootstrap_seed: int = 0

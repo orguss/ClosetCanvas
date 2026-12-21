@@ -1,14 +1,14 @@
-"""S1 sweep for the learner fixes R1 (prior), R2 (step cap), R3 (no-change weight).
+"""Drift sweep for three learner settings: prior strength, step cap, no-change weight.
 
-Pre-registered in benchmark protocol amendment 5. Each factor varies alone against the
-baseline on the same users and seeds. Serving temperature comes from the S0 result
+Each factor varies alone against the
+baseline on the same users and seeds. Serving temperature comes from the temperature sweep
 (docs/results/temperature-sweep/summary.json); it is not chosen here.
 
 Decision per variant and scenario (persona): primary = paired round-30 anchor retention
 difference versus baseline, Holm-adjusted across all variant-scenario comparisons. A
 variant passes a scenario if the primary difference is positive with p_holm < 0.05 and
 the secondary (round-30 regret) difference is at most 0.3. A default changes only if a
-variant passes in both scenarios (gate S1, step 4). This script reports; it changes nothing.
+variant passes in both scenarios. This script reports; it changes nothing.
 
 Run: uv run --locked python scripts/run_drift_sweep.py data/embeddings/embeddinggemma2_1k_v1
 """
@@ -69,13 +69,13 @@ def main(
 ) -> None:
     if not temperature_summary.exists():
         raise typer.BadParameter(
-            "run the S0 sweep first (scripts/run_temperature_sweep.py)"
+            "run the temperature sweep first (scripts/run_temperature_sweep.py)"
         )
     s0 = json.loads(temperature_summary.read_text(encoding="utf-8"))
     base = BenchmarkConfig.from_mapping(yaml.safe_load(config_path.read_text()))
     if not base.onboard:
         raise typer.BadParameter(
-            "S1 uses onboarding on; set onboard: true in the config."
+            "The drift sweep runs with onboarding on; set onboard: true in the config."
         )
     catalog = load_catalog(catalog_dir)
     base = replace(
@@ -136,7 +136,7 @@ def main(
         and all(row["passes_scenario"] for row in rows if row["variant"] == variant)
     ]
     summary = {
-        "rule": "see scripts/run_drift_sweep.py and benchmark protocol amendment 5",
+        "rule": "see scripts/run_drift_sweep.py",
         "temperature": base.temperature,
         "primary_round": primary,
         "units_per_persona": base.users_per_persona * len(base.seeds),

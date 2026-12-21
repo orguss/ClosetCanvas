@@ -1,7 +1,7 @@
 """Simulated user over HTTP: a SyntheticUser ranks slates through the session API.
 
 Checks the wiring: slates, rankings, settling and Stop. It is not evidence of
-learning; the benchmark (docs/benchmark-protocol.md) is.
+learning; the benchmark (docs/evaluation.md) is.
 """
 
 from closet_canvas.evaluation.domain.personas import PROFILES, SyntheticUser

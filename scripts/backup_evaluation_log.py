@@ -1,6 +1,6 @@
 """Copy the anonymized evaluation log to a timestamped backup directory.
 
-Only ``evaluation/`` is copied. Session data is deliberately excluded (A1).
+Only ``evaluation/`` is copied. Session data is deliberately excluded.
 Run: uv run --locked python scripts/backup_evaluation_log.py data/local/evaluation data/local/backups
 """
 

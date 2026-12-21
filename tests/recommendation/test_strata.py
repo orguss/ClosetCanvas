@@ -1,4 +1,4 @@
-"""Tests for the stratified candidate pool (plan C13)."""
+"""Tests for the stratified candidate pool."""
 
 from __future__ import annotations
 

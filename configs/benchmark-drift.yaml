@@ -1,5 +1,4 @@
-# Learner-drift and two-mode scenarios (plan C5, benchmark protocol amendment 4).
-# Run only after the owner accepts amendment 4 and the baseline is pre-registered.
+# Learner-drift and two-mode scenarios.
 # Run: uv run --locked python scripts/run_benchmark.py configs/benchmark-drift.yaml --workers 16
 personas: [learner_drift, two_mode]
 policies: [random, greedy, linucb, btucb]

@@ -1,4 +1,4 @@
-"""Evaluation-log backup and restore (plan 2.7): restore reproduces the same files."""
+"""Evaluation-log backup and restore: restore reproduces the same files."""
 
 import importlib.util
 from pathlib import Path

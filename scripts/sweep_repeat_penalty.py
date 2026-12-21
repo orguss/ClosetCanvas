@@ -1,6 +1,6 @@
-"""Sweep the soft repeat penalty on the simulator (plan step 1.5).
+"""Sweep the soft repeat penalty on the simulator.
 
-Pre-registered selection rule (fixed before the sweep runs): among penalties whose
+Selection rule: among penalties whose
 repeat share is at most ``--max-repeat-share`` (default 5%), choose the one with
 the lowest mean regret. If none qualifies, the script reports that and picks none.
 

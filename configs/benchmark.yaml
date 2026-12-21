@@ -1,4 +1,4 @@
-# Full benchmark. Hypotheses and protocol: docs/benchmark-protocol.md
+# Full benchmark. Method and analysis: docs/evaluation.md
 # Run: uv run --locked python scripts/run_benchmark.py configs/benchmark.yaml --workers 16
 personas: [stable, evolving, narrow, diverse, noisy]
 policies: [random, greedy, linucb, btucb]
@@ -9,5 +9,5 @@ primary_round: 30
 bootstrap_resamples: 10000
 bootstrap_seed: 0
 nuisance_seed: 20261209
-# Onboarding is off for the primary series; the onboarding series is reported separately (S2).
+# Onboarding is off for the primary series; the onboarding series is reported separately.
 onboard: false
