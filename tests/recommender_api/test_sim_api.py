@@ -81,9 +81,12 @@ def test_events_are_ordered_and_end_with_done(client, manager) -> None:
     kinds = [kind for kind, _ in events]
     assert kinds[-1] == "done"
     rounds = [data for kind, data in events if kind == "round"]
-    # 2 policies x 2 users x 3 rounds.
-    assert len(rounds) == 12
-    assert [data["round"] for data in rounds[:3]] == [1, 2, 3]
+    # 2 policies x the persona's first user x 3 rounds.
+    assert [(data["user"], data["round"]) for data in rounds] == [
+        ("stable-0000", 1),
+        ("stable-0000", 2),
+        ("stable-0000", 3),
+    ] * 2
 
 
 def test_same_seed_gives_identical_results(client, manager) -> None:
@@ -193,3 +196,17 @@ def test_results_expose_all_curve_metrics(client, manager) -> None:
     assert block["cumulative_regret"]["mean"] == sorted(
         block["cumulative_regret"]["mean"]
     )
+
+
+def test_submitting_a_run_drops_the_oldest_finished_runs(client, manager) -> None:
+    small = _body(policies=["greedy"], rounds=1)
+    finished = [
+        client.post("/api/v1/sim/runs", json=small).json()["run_id"] for _ in range(6)
+    ]
+    for run_id in finished:
+        _wait_done(client, run_id)
+
+    client.post("/api/v1/sim/runs", json=small)
+
+    assert client.get(f"/api/v1/sim/runs/{finished[0]}").status_code == 404
+    assert client.get(f"/api/v1/sim/runs/{finished[1]}").status_code == 200

@@ -43,6 +43,9 @@ CURVE_SOURCES = {
 }
 COMPARISON_RESAMPLES = 2000
 COMPARISON_SEED = 0
+# Finished runs kept when a run is submitted; older finished runs are dropped.
+FINISHED_RUNS_KEPT = 5
+FINISHED_STATUSES = frozenset({"done", "failed"})
 
 
 @dataclass(slots=True)
@@ -74,6 +77,7 @@ class SimRunManager:
     def __init__(self, catalog: ProductCatalog) -> None:
         self.catalog = catalog
         self._runs: dict[str, SimRun] = {}
+        self._runs_lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sim")
 
     def submit(self, config: BenchmarkConfig) -> SimRun:
@@ -83,12 +87,22 @@ class SimRunManager:
             config=config,
             total_units=units * len(config.policies),
         )
-        self._runs[run.run_id] = run
+        with self._runs_lock:
+            finished = [
+                run_id
+                for run_id, kept in self._runs.items()
+                if kept.status in FINISHED_STATUSES
+            ]
+            # Dicts keep insertion order, so the oldest finished runs come first.
+            for run_id in finished[: max(0, len(finished) - FINISHED_RUNS_KEPT)]:
+                del self._runs[run_id]
+            self._runs[run.run_id] = run
         self._executor.submit(self._execute, run)
         return run
 
     def get(self, run_id: str) -> SimRun:
-        run = self._runs.get(run_id)
+        with self._runs_lock:
+            run = self._runs.get(run_id)
         if run is None:
             raise UnknownRunError("unknown run")
         return run
@@ -162,6 +176,9 @@ class SimRunManager:
                                 },
                             )
 
+                        # Rounds are streamed for each persona's first user only: the
+                        # Simulator page shows that user, and every event is held in
+                        # memory for the life of the run.
                         rows.append(
                             list(
                                 run_unit(
@@ -171,7 +188,7 @@ class SimRunManager:
                                     setup,
                                     config,
                                     user_id=user_id,
-                                    on_round=on_round,
+                                    on_round=on_round if unit_index == 0 else None,
                                 )
                             )
                         )

@@ -116,11 +116,9 @@ export function SimulatorPage() {
       setRun((current) => (current ? { ...current, status: "running", completed_units: data.completed } : current));
     });
     stream.addEventListener("round", (event) => {
+      // The server streams rounds for each persona's first simulated user only.
       const data = JSON.parse((event as MessageEvent).data) as RoundEvent;
-      // Keep only the first simulated user of each persona for the watch panel.
-      if (data.user.endsWith("-0000")) {
-        setEvents((current) => [...current, data]);
-      }
+      setEvents((current) => [...current, data]);
     });
     stream.addEventListener("done", async () => {
       stream.close();
@@ -135,11 +133,16 @@ export function SimulatorPage() {
     stream.addEventListener("error", (event) => {
       stream.close();
       const raw = (event as MessageEvent).data as string | undefined;
-      // A named "error" event carries the server's message. A bare connection error has no data
-      // and does not mean the run failed, so say that instead of claiming failure.
-      const message = raw ? (JSON.parse(raw) as { message: string }).message : "connection to the simulator was lost";
-      setRun((current) => (current ? { ...current, status: "failed", error: message } : current));
-      setError(message);
+      // A named "error" event carries the server's message: the run failed. A bare connection
+      // error has no data; the run's state is then unknown, so it is not reported as failed.
+      if (raw) {
+        const message = (JSON.parse(raw) as { message: string }).message;
+        setRun((current) => (current ? { ...current, status: "failed", error: message } : current));
+        setError(message);
+        return;
+      }
+      setRun((current) => (current ? { ...current, status: "disconnected" } : current));
+      setError("connection to the simulator was lost; the run may still be going on the server");
     });
   }
 
