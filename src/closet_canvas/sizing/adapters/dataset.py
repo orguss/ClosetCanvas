@@ -6,7 +6,7 @@ from typing import Any
 
 from huggingface_hub import hf_hub_download
 
-from app.services.ocr import extract_text_from_image
+from closet_canvas.sizing.adapters.ocr import extract_text_from_image
 
 
 def download_dataset_file(repo_id: str, filename: str, token: str | None = None) -> str:

@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.config import settings
+from closet_canvas.sizing.application.settings import settings
 
 
 class SizeExtractionParams(BaseModel):

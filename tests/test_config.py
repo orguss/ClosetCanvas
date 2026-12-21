@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.config import Settings
+from closet_canvas.sizing.application.settings import Settings
 
 
 def test_settings_rejects_missing_hf_token(monkeypatch):

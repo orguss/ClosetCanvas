@@ -2,9 +2,13 @@ import json
 
 import pytest
 
-import app.services.ocr as ocr_module
-from app.services.dataset import get_last_image_url, load_dataset_items, process_items
-from app.services.ocr import extract_text_from_image
+import closet_canvas.sizing.adapters.ocr as ocr_module
+from closet_canvas.sizing.adapters.dataset import (
+    get_last_image_url,
+    load_dataset_items,
+    process_items,
+)
+from closet_canvas.sizing.adapters.ocr import extract_text_from_image
 
 
 def test_get_last_image_url_prefers_hi_res_then_large_then_thumb():
@@ -33,7 +37,9 @@ def test_process_items_uses_dataset_fields_and_ocr(monkeypatch):
         ocr_calls.append(image_url)
         return "SIZE M"
 
-    monkeypatch.setattr("app.services.dataset.extract_text_from_image", fake_ocr)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.dataset.extract_text_from_image", fake_ocr
+    )
     items = [
         {
             "parent_asin": "B000TEST",
@@ -76,7 +82,7 @@ def test_engine_construction_failure_propagates(monkeypatch, fresh_ocr_engine):
     def failing_engine(*args, **kwargs):
         raise ImportError("libgomp.so.1")
 
-    monkeypatch.setattr("app.services.ocr.PaddleOCR", failing_engine)
+    monkeypatch.setattr("closet_canvas.sizing.adapters.ocr.PaddleOCR", failing_engine)
 
     with pytest.raises(ImportError):
         extract_text_from_image("https://example.com/image.jpg")
@@ -89,7 +95,8 @@ class _FailingPredictEngine:
 
 def test_prediction_failure_returns_none_not_raises(monkeypatch, fresh_ocr_engine):
     monkeypatch.setattr(
-        "app.services.ocr.PaddleOCR", lambda *args, **kwargs: _FailingPredictEngine()
+        "closet_canvas.sizing.adapters.ocr.PaddleOCR",
+        lambda *args, **kwargs: _FailingPredictEngine(),
     )
 
     assert extract_text_from_image("https://example.com/image.jpg") is None

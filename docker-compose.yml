@@ -8,7 +8,7 @@ services:
     environment:
       # If SIZE_PARSER_MODEL is an ollama/* model, point it at Ollama running on the
       # Docker host (Ollama itself is not containerized here). The default itself lives
-      # in app/config.py (SIZE_PARSER_MODEL) - override it in .env, not here, so the CLI
+      # in src/closet_canvas/sizing/application/settings.py (SIZE_PARSER_MODEL) - override it in .env, not here, so the CLI
       # and this compose file always agree on what "default model" means.
       - OLLAMA_API_BASE=${OLLAMA_API_BASE:-http://host.docker.internal:11434}
     extra_hosts:

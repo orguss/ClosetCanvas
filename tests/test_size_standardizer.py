@@ -1,7 +1,7 @@
 import json
 from types import SimpleNamespace
 
-from app.services.size_standardizer import (
+from closet_canvas.sizing.adapters.size_standardizer import (
     _standard_label_for_bust,
     is_systemic_failure_outcome,
     parse_size_chart,
@@ -26,7 +26,9 @@ def test_no_digits_skips_llm_call(monkeypatch):
         called = True
         raise AssertionError("should not be called")
 
-    monkeypatch.setattr("app.services.size_standardizer.completion", _completion)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.size_standardizer.completion", _completion
+    )
 
     result, outcome = parse_size_chart(
         "Free size, one size fits all", item_name="Scarf"
@@ -39,7 +41,7 @@ def test_no_digits_skips_llm_call(monkeypatch):
 
 def test_label_is_standardized_from_bust_not_trusted_from_model(monkeypatch):
     monkeypatch.setattr(
-        "app.services.size_standardizer.completion",
+        "closet_canvas.sizing.adapters.size_standardizer.completion",
         _fake_completion(
             {
                 "is_clothing": True,
@@ -60,7 +62,7 @@ def test_label_is_standardized_from_bust_not_trusted_from_model(monkeypatch):
 
 def test_child_gender_keeps_original_label(monkeypatch):
     monkeypatch.setattr(
-        "app.services.size_standardizer.completion",
+        "closet_canvas.sizing.adapters.size_standardizer.completion",
         _fake_completion(
             {
                 "is_clothing": True,
@@ -80,7 +82,9 @@ def test_llm_failure_rejects_item_without_raising(monkeypatch):
     def _completion(**kwargs):
         raise RuntimeError("provider unavailable")
 
-    monkeypatch.setattr("app.services.size_standardizer.completion", _completion)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.size_standardizer.completion", _completion
+    )
 
     result, outcome = parse_size_chart("Bust 85 Waist 66", item_name="Dress")
 
@@ -93,7 +97,9 @@ def test_invalid_json_rejects_item_without_raising(monkeypatch):
         message = SimpleNamespace(content="not json")
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
-    monkeypatch.setattr("app.services.size_standardizer.completion", _completion)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.size_standardizer.completion", _completion
+    )
 
     result, outcome = parse_size_chart("Bust 85 Waist 66", item_name="Dress")
 
@@ -103,7 +109,7 @@ def test_invalid_json_rejects_item_without_raising(monkeypatch):
 
 def test_invalid_gender_rejects_item_without_raising(monkeypatch):
     monkeypatch.setattr(
-        "app.services.size_standardizer.completion",
+        "closet_canvas.sizing.adapters.size_standardizer.completion",
         _fake_completion(
             {
                 "is_clothing": True,
@@ -129,7 +135,9 @@ def test_process_size_charts_drops_non_clothing_and_empty_sizes(monkeypatch):
             "sizes": [{"size": "M"}],
         }, "ok"
 
-    monkeypatch.setattr("app.services.size_standardizer.parse_size_chart", _parse)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.size_standardizer.parse_size_chart", _parse
+    )
 
     items = [
         {
@@ -158,7 +166,9 @@ def test_ocr_failure_is_distinct_from_ocr_empty(monkeypatch):
         nonlocal called
         called = True
 
-    monkeypatch.setattr("app.services.size_standardizer.completion", _completion)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.size_standardizer.completion", _completion
+    )
 
     result, outcome = parse_size_chart(None, item_name="Dress")
 
@@ -175,7 +185,9 @@ def test_process_size_charts_reports_llm_error_outcomes_without_raising(monkeypa
     def _parse(raw_text, item_name="", model=None):
         return {"is_clothing": False, "gender": "", "sizes": []}, "llm_error"
 
-    monkeypatch.setattr("app.services.size_standardizer.parse_size_chart", _parse)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.size_standardizer.parse_size_chart", _parse
+    )
 
     items = [
         {
@@ -203,7 +215,9 @@ def test_process_size_charts_reports_ocr_failed_outcomes_without_raising(monkeyp
     def _parse(raw_text, item_name="", model=None):
         return {"is_clothing": False, "gender": "", "sizes": []}, "ocr_failed"
 
-    monkeypatch.setattr("app.services.size_standardizer.parse_size_chart", _parse)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.size_standardizer.parse_size_chart", _parse
+    )
 
     items = [
         {
@@ -248,7 +262,9 @@ def test_process_size_charts_mixed_outcomes(monkeypatch):
             return {"is_clothing": False, "gender": "", "sizes": []}, "llm_not_clothing"
         return {"is_clothing": False, "gender": "", "sizes": []}, "llm_error"
 
-    monkeypatch.setattr("app.services.size_standardizer.parse_size_chart", _parse)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.size_standardizer.parse_size_chart", _parse
+    )
 
     items = [
         {
@@ -281,18 +297,20 @@ def test_completion_uses_structured_response_format_not_json_object(monkeypatch)
         )
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
-    monkeypatch.setattr("app.services.size_standardizer.completion", _completion)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.size_standardizer.completion", _completion
+    )
 
     parse_size_chart("Bust 85 Size M", item_name="Dress")
 
-    from app.services.size_standardizer import SizeChart
+    from closet_canvas.sizing.adapters.size_standardizer import SizeChart
 
     assert captured["response_format"] is SizeChart
 
 
 def test_llm_not_clothing_is_dropped_even_when_sizes_are_present(monkeypatch):
     monkeypatch.setattr(
-        "app.services.size_standardizer.completion",
+        "closet_canvas.sizing.adapters.size_standardizer.completion",
         _fake_completion(
             {
                 "is_clothing": False,
@@ -309,7 +327,7 @@ def test_llm_not_clothing_is_dropped_even_when_sizes_are_present(monkeypatch):
 
 
 def test_not_clothing_returns_a_fresh_object_each_call():
-    from app.services.size_standardizer import _not_clothing
+    from closet_canvas.sizing.adapters.size_standardizer import _not_clothing
 
     first = _not_clothing()
     second = _not_clothing()

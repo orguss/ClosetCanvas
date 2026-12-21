@@ -2,10 +2,10 @@
 
 from fastapi import APIRouter, HTTPException
 
-from app.config import HF_TOKEN, settings
-from app.jobs import Job, job_manager
-from app.schemas import SizeExtractionParams
-from app.services.pipeline import run_pipeline
+from closet_canvas.sizing.adapters.schemas import SizeExtractionParams
+from closet_canvas.sizing.application.jobs import Job, job_manager
+from closet_canvas.sizing.application.pipeline import run_pipeline
+from closet_canvas.sizing.application.settings import HF_TOKEN, settings
 
 router = APIRouter()
 

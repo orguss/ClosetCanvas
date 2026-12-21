@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.config import settings
+from closet_canvas.sizing.application.settings import settings
 
 logger = logging.getLogger(__name__)
 

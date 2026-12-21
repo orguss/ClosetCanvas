@@ -6,15 +6,15 @@ from typing import Annotated
 import typer
 from tqdm import tqdm
 
-from app.config import (
+from closet_canvas.sizing.adapters.schemas import SizeExtractionParams
+from closet_canvas.sizing.application.pipeline import run_pipeline
+from closet_canvas.sizing.application.settings import (
     DEFAULT_DATASET_FILENAME,
     DEFAULT_OUTPUT_PATH,
     DEFAULT_REPO_ID,
     DEFAULT_SIZE_MODEL,
     HF_TOKEN,
 )
-from app.schemas import SizeExtractionParams
-from app.services.pipeline import run_pipeline
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"

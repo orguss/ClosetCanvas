@@ -4,14 +4,14 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import settings
-from app.jobs import JobManager, job_manager
+from closet_canvas.sizing.application.jobs import JobManager, job_manager
+from closet_canvas.sizing.application.settings import settings
 
 
 def _client(monkeypatch):
     # Isolate each test's jobs from the process-wide singleton and other tests.
     fresh_manager = JobManager(max_finished_jobs=10)
-    monkeypatch.setattr("app.api.routes.job_manager", fresh_manager)
+    monkeypatch.setattr("closet_canvas.sizing.adapters.http.job_manager", fresh_manager)
 
     def _run_size_extraction(job):
         job.progress = {"batch": 1, "total": 1}
@@ -59,7 +59,7 @@ def test_job_reaches_done_and_results_are_fetchable(monkeypatch):
 
 def test_results_before_done_returns_409(monkeypatch):
     fresh_manager = JobManager(max_finished_jobs=10)
-    monkeypatch.setattr("app.api.routes.job_manager", fresh_manager)
+    monkeypatch.setattr("closet_canvas.sizing.adapters.http.job_manager", fresh_manager)
 
     started = False
 
@@ -111,9 +111,12 @@ def test_invalid_params_rejected_with_422(monkeypatch):
 
 def test_api_job_never_writes_to_disk(monkeypatch):
     fresh_manager = JobManager(max_finished_jobs=10)
-    monkeypatch.setattr("app.api.routes.job_manager", fresh_manager)
+    monkeypatch.setattr("closet_canvas.sizing.adapters.http.job_manager", fresh_manager)
 
-    from app.api.routes import SIZE_EXTRACTION_JOB_TYPE, _run_size_extraction
+    from closet_canvas.sizing.adapters.http import (
+        SIZE_EXTRACTION_JOB_TYPE,
+        _run_size_extraction,
+    )
 
     fresh_manager.register(SIZE_EXTRACTION_JOB_TYPE, _run_size_extraction)
 
@@ -123,7 +126,9 @@ def test_api_job_never_writes_to_disk(monkeypatch):
         captured.update(kwargs)
         return []
 
-    monkeypatch.setattr("app.api.routes.run_pipeline", _fake_run_pipeline)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.http.run_pipeline", _fake_run_pipeline
+    )
 
     from app.main import app
 
@@ -176,7 +181,7 @@ def test_app_job_manager_runs_one_job_at_a_time():
 
 def test_oldest_finished_job_is_dropped_and_returns_404(monkeypatch):
     fresh_manager = JobManager(max_finished_jobs=2)
-    monkeypatch.setattr("app.api.routes.job_manager", fresh_manager)
+    monkeypatch.setattr("closet_canvas.sizing.adapters.http.job_manager", fresh_manager)
     fresh_manager.register("size-extraction", lambda job: [])
 
     from app.main import app
@@ -224,12 +229,15 @@ def test_request_naming_the_dataset_or_model_is_rejected_before_queueing(
 
 def test_job_runs_on_the_dataset_and_model_from_settings(monkeypatch):
     fresh_manager = JobManager(max_finished_jobs=10)
-    monkeypatch.setattr("app.api.routes.job_manager", fresh_manager)
+    monkeypatch.setattr("closet_canvas.sizing.adapters.http.job_manager", fresh_manager)
     monkeypatch.setattr(settings, "dataset_repo_id", "org/configured-data")
     monkeypatch.setattr(settings, "dataset_filename", "configured.json")
     monkeypatch.setattr(settings, "size_parser_model", "provider/configured-model")
 
-    from app.api.routes import SIZE_EXTRACTION_JOB_TYPE, _run_size_extraction
+    from closet_canvas.sizing.adapters.http import (
+        SIZE_EXTRACTION_JOB_TYPE,
+        _run_size_extraction,
+    )
 
     fresh_manager.register(SIZE_EXTRACTION_JOB_TYPE, _run_size_extraction)
     captured = {}
@@ -238,7 +246,9 @@ def test_job_runs_on_the_dataset_and_model_from_settings(monkeypatch):
         captured.update(kwargs)
         return []
 
-    monkeypatch.setattr("app.api.routes.run_pipeline", _fake_run_pipeline)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.adapters.http.run_pipeline", _fake_run_pipeline
+    )
 
     from app.main import app
 

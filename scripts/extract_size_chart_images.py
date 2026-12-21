@@ -26,9 +26,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from app.config import settings
-from app.services.dataset import download_dataset_file, load_dataset_items
-from app.services.ocr import extract_text_from_image
+from closet_canvas.sizing.adapters.dataset import (
+    download_dataset_file,
+    load_dataset_items,
+)
+from closet_canvas.sizing.adapters.ocr import extract_text_from_image
+from closet_canvas.sizing.application.settings import settings
 
 SIZE_TOKEN = re.compile(
     r"\b(?:xxs|xs|s|m|l|xl|xxl|xxxl|[2-6]xl|small|medium|large|one size)\b", re.I

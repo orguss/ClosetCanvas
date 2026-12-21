@@ -7,21 +7,21 @@ import math
 import os
 from collections.abc import Callable
 
-from app.config import (
-    DEFAULT_DATASET_FILENAME,
-    DEFAULT_OUTPUT_PATH,
-    DEFAULT_REPO_ID,
-    DEFAULT_SIZE_MODEL,
-)
-from app.services.dataset import (
+from closet_canvas.sizing.adapters.dataset import (
     download_dataset_file,
     load_dataset_items,
     process_items,
 )
-from app.services.size_standardizer import (
+from closet_canvas.sizing.adapters.size_standardizer import (
     is_excluded_from_failure_check,
     is_systemic_failure_outcome,
     process_size_charts,
+)
+from closet_canvas.sizing.application.settings import (
+    DEFAULT_DATASET_FILENAME,
+    DEFAULT_OUTPUT_PATH,
+    DEFAULT_REPO_ID,
+    DEFAULT_SIZE_MODEL,
 )
 
 logger = logging.getLogger(__name__)

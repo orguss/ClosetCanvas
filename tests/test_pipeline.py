@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.services.pipeline import run_pipeline
+from closet_canvas.sizing.application.pipeline import run_pipeline
 
 
 def _item(i):
@@ -16,7 +16,7 @@ def stub_dataset(monkeypatch, tmp_path):
     dataset_file.write_text(json.dumps(dataset_items), encoding="utf-8")
 
     monkeypatch.setattr(
-        "app.services.pipeline.download_dataset_file",
+        "closet_canvas.sizing.application.pipeline.download_dataset_file",
         lambda repo_id, filename, token: str(dataset_file),
     )
 
@@ -39,9 +39,12 @@ def stub_dataset(monkeypatch, tmp_path):
         ]
         return results, ["ok"] * len(ocr_results)
 
-    monkeypatch.setattr("app.services.pipeline.process_items", _process_items)
     monkeypatch.setattr(
-        "app.services.pipeline.process_size_charts", _process_size_charts
+        "closet_canvas.sizing.application.pipeline.process_items", _process_items
+    )
+    monkeypatch.setattr(
+        "closet_canvas.sizing.application.pipeline.process_size_charts",
+        _process_size_charts,
     )
     return dataset_items
 
@@ -98,7 +101,8 @@ def test_batch_error_propagates_out_of_run_pipeline(stub_dataset, monkeypatch):
         raise RuntimeError("Unexpected size-chart processing failure")
 
     monkeypatch.setattr(
-        "app.services.pipeline.process_size_charts", _process_size_charts
+        "closet_canvas.sizing.application.pipeline.process_size_charts",
+        _process_size_charts,
     )
 
     with pytest.raises(RuntimeError, match="Unexpected size-chart processing failure"):
@@ -112,7 +116,8 @@ def test_run_fails_when_every_item_fails_systemically_across_batches(
         return [], ["llm_error" for _ in ocr_results]
 
     monkeypatch.setattr(
-        "app.services.pipeline.process_size_charts", _process_size_charts
+        "closet_canvas.sizing.application.pipeline.process_size_charts",
+        _process_size_charts,
     )
 
     with pytest.raises(RuntimeError, match="llm_error"):
@@ -141,7 +146,8 @@ def test_run_does_not_fail_when_only_some_batches_fail_systemically(
         ], ["ok" for _ in ocr_results]
 
     monkeypatch.setattr(
-        "app.services.pipeline.process_size_charts", _process_size_charts
+        "closet_canvas.sizing.application.pipeline.process_size_charts",
+        _process_size_charts,
     )
 
     results = run_pipeline(total_items=5, batch_size=1, output=None)
@@ -166,7 +172,9 @@ def test_output_is_written_incrementally_not_only_at_the_end(
             for item in items
         ]
 
-    monkeypatch.setattr("app.services.pipeline.process_items", _process_items)
+    monkeypatch.setattr(
+        "closet_canvas.sizing.application.pipeline.process_items", _process_items
+    )
 
     run_pipeline(total_items=5, batch_size=2, output=str(output))
 

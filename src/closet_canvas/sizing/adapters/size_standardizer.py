@@ -6,7 +6,7 @@ from typing import Literal
 from litellm import completion
 from pydantic import BaseModel, ValidationError
 
-from app.config import DEFAULT_SIZE_MODEL
+from closet_canvas.sizing.application.settings import DEFAULT_SIZE_MODEL
 
 logger = logging.getLogger(__name__)
 
