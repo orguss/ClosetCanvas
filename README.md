@@ -284,8 +284,8 @@ data/
 - **Licence:** the products come from Amazon Reviews 2023. Read `docs/pilot-data-notice.md` before
   sharing the images.
 
-Without the embeddings the API stops at startup. Without the images the app runs, but product
-pictures are missing.
+Without the embeddings the API stops at startup. Without the images the app runs, and the browser
+loads each product picture from the image host (Amazon's CDN), which then sees the user's IP address.
 
 ### 3. Install
 

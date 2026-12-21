@@ -33,6 +33,18 @@ With the container, set the same three in the shell before `make up`:
 The browser tests (`make test`, `npm run e2e`) start their own servers on ports 8001 and 5174
 with a temporary evaluation log, so they never write to a running pilot's log.
 
+## Pilot start
+
+Before the first tester session:
+
+- Cache the product images: `uv run --locked python scripts/cache_images.py`. A product without
+  a cached image is loaded from the image host (Amazon's CDN), which then sees the tester's IP
+  address.
+- Record the pilot-start timestamp below, in UTC with its offset (for example
+  `2026-12-22T09:00:00+00:00`). The analysis excludes every row before it (amendment 3).
+
+Pilot start: not yet recorded.
+
 ## Stop
 
 - Testers press Stop: their session data is deleted.
@@ -70,10 +82,11 @@ record the move in the pilot notes.
 
 ## Analysis
 
-Only after the pre-registered completion count is reached (`docs/pilot-protocol.md`):
+Only after the pre-registered completion count is reached (`docs/pilot-protocol.md`), with the
+pilot-start timestamp recorded above. `--since` rejects a timestamp without a UTC offset.
 
 ```bash
-uv run --locked python scripts/analyze_pilot.py data/local/evaluation
+uv run --locked python scripts/analyze_pilot.py data/local/evaluation --since <pilot-start>
 ```
 
 Record the git commit of the code used for the run.
