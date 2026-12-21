@@ -40,7 +40,7 @@ Supersedes the serving default in the earlier revision and plan A6.
 Bug fixed with this revision: `SlateBuilder.sample_candidate` used policy-supplied
 `selection_probability` whenever present. Learned policies (BT-UCB, LinUCB, Greedy) report 1.0 as a
 marker, so their slates were sampled uniformly and ignored scores. Reproduced in a unit test
-(`tests/rl_recommender/test_slate.py`). Only the random policy's probabilities are a real
+(`tests/recommendation/test_slate.py`). Only the random policy's probabilities are a real
 distribution, and the random arm never reaches this path.
 
 Consequence for earlier evidence: the serving-temperature rows in `docs/benchmark-results.md`

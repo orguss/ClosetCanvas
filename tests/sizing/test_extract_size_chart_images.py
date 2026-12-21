@@ -9,7 +9,7 @@ from PIL import Image
 
 from scripts import extract_size_chart_images as extractor
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 CHART_TEXT = "Size S M L XL Bust 82 86 90 94 Waist 64 68 72 76 Hip 88 92 96 100 cm"
 CRASH_EXIT = 70
 # Dies the way a native Paddle crash does: no exception, no file flush on the way out.

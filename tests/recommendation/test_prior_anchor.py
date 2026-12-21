@@ -8,7 +8,7 @@ import pytest
 from closet_canvas.recommendation.domain.config import PreferenceConfig
 from closet_canvas.recommendation.domain.preference import PreferenceEstimator
 from closet_canvas.recommendation.domain.types import UserPreferenceState
-from tests.rl_recommender.test_preference import MockCatalog, make_feedback
+from tests.recommendation.test_preference import MockCatalog, make_feedback
 
 
 @pytest.fixture

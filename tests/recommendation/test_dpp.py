@@ -9,7 +9,7 @@ import pytest
 
 from closet_canvas.recommendation.domain.config import SlateConfig
 from closet_canvas.recommendation.domain.slate import SlateBuilder
-from tests.rl_recommender.test_slate import (  # noqa: F401 (fixtures)
+from tests.recommendation.test_slate import (  # noqa: F401 (fixtures)
     candidate_embeddings,
     context,
     user_state,
