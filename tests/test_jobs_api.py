@@ -1,8 +1,10 @@
 import threading
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.jobs import JobManager, job_manager
 
 
@@ -206,3 +208,46 @@ def test_unfinished_jobs_are_never_dropped():
         assert manager.get(queued.id) is queued
     finally:
         release.set()
+
+
+@pytest.mark.parametrize("field", ["repo_id", "filename", "model"])
+def test_request_naming_the_dataset_or_model_is_rejected_before_queueing(
+    monkeypatch, field
+):
+    client = _client(monkeypatch)
+
+    response = client.post("/jobs/size-extraction", json={field: "other/value"})
+
+    assert response.status_code == 422
+    assert client.get("/jobs").json() == []
+
+
+def test_job_runs_on_the_dataset_and_model_from_settings(monkeypatch):
+    fresh_manager = JobManager(max_finished_jobs=10)
+    monkeypatch.setattr("app.api.routes.job_manager", fresh_manager)
+    monkeypatch.setattr(settings, "dataset_repo_id", "org/configured-data")
+    monkeypatch.setattr(settings, "dataset_filename", "configured.json")
+    monkeypatch.setattr(settings, "size_parser_model", "provider/configured-model")
+
+    from app.api.routes import SIZE_EXTRACTION_JOB_TYPE, _run_size_extraction
+
+    fresh_manager.register(SIZE_EXTRACTION_JOB_TYPE, _run_size_extraction)
+    captured = {}
+
+    def _fake_run_pipeline(**kwargs):
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr("app.api.routes.run_pipeline", _fake_run_pipeline)
+
+    from app.main import app
+
+    client = TestClient(app)
+    job_id = client.post("/jobs/size-extraction", json={}).json()["job_id"]
+    _wait_until_done(client, job_id)
+
+    assert (captured["repo_id"], captured["filename"], captured["parser_model"]) == (
+        "org/configured-data",
+        "configured.json",
+        "provider/configured-model",
+    )

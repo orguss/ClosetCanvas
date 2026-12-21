@@ -177,7 +177,7 @@ The pipeline runs as a background job, not inline in the request - a run can tak
 # Queue a run - returns immediately with a job id
 curl -X POST "http://localhost:8000/jobs/size-extraction" \
   -H "Content-Type: application/json" \
-  -d '{"total": 20, "batch_size": 10, "model": "ollama/qwen2.5:7b"}'
+  -d '{"total": 20, "batch_size": 10}'
 # => {"job_id": "...", "type": "size-extraction", "status": "queued", "progress": {"batch": 0, "total": 0}, "error": null}
 
 # Poll status/progress
@@ -196,9 +196,8 @@ Body/param fields for `POST /jobs/size-extraction` (all optional):
 |---|---|---|
 | `total` | `20` | Total items to process |
 | `batch_size` | `10` | Items per batch |
-| `repo_id` | `orguss/cc_data` | Hugging Face dataset repo id |
-| `filename` | `cc_sample_data.json` | Dataset file within the repo |
-| `model` | `ollama/qwen2.5:7b` | litellm model string |
+
+The dataset and the model come from the server's settings (`DATASET_REPO_ID`, `DATASET_FILENAME`, `SIZE_PARSER_MODEL`), so a caller cannot point the server's tokens at another repo or provider. A request with any other field is rejected with 422.
 
 Jobs run one at a time (a single background worker), which is also what makes sharing one PaddleOCR instance across requests safe. Job state is in-memory only and does not survive a server restart. The server keeps the last `MAX_FINISHED_JOBS` finished jobs; an older one returns 404.
 
