@@ -2,8 +2,11 @@
 
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from closet_canvas.rl_recommender.arms import ARM_MODES, DISPLAY_ORDER_MODES
+from closet_canvas.rl_recommender.config import PREFERENCE_VARIANTS, PolicyConfig
 
 
 class RecommenderSettings(BaseSettings):
@@ -30,7 +33,7 @@ class RecommenderSettings(BaseSettings):
     # Set by the pre-registered S0 sweep (docs/results/temperature-sweep/summary.json):
     # largest grid value within tolerance with retention not lower. This is the grid edge (2.0 of 0..2).
     # No exploration slice: exploration_rate stays 0.
-    temperature: float = 2.0
+    temperature: float = Field(default=2.0, ge=0.0)
     exploration_rate: float = 0.0
     diversity_weight: float = 0.15
     # Chosen by scripts/sweep_repeat_penalty.py (docs/results/repeat-penalty-sweep).
@@ -40,3 +43,32 @@ class RecommenderSettings(BaseSettings):
     seed: int = 0
     sim_enabled: bool = True
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
+
+    # Checked at startup against the values the recommender accepts, so a typo
+    # stops the server instead of failing the first session.
+    @field_validator("policy")
+    @classmethod
+    def _known_policy(cls, value: str) -> str:
+        PolicyConfig(name=value)
+        return value
+
+    @field_validator("arm_mode")
+    @classmethod
+    def _known_arm_mode(cls, value: str) -> str:
+        return _one_of(value, ARM_MODES, "arm_mode")
+
+    @field_validator("display_order")
+    @classmethod
+    def _known_display_order(cls, value: str) -> str:
+        return _one_of(value, DISPLAY_ORDER_MODES, "display_order")
+
+    @field_validator("preference_variant")
+    @classmethod
+    def _known_preference_variant(cls, value: str) -> str:
+        return _one_of(value, PREFERENCE_VARIANTS, "preference_variant")
+
+
+def _one_of(value: str, allowed: frozenset[str], name: str) -> str:
+    if value not in allowed:
+        raise ValueError(f"{name} must be one of {sorted(allowed)}; got {value!r}.")
+    return value

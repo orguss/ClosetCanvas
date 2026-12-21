@@ -1,5 +1,8 @@
 """Recommender settings: defaults match the benchmark-validated serving configuration."""
 
+import pytest
+from pydantic import ValidationError
+
 from app.recommender_settings import RecommenderSettings
 
 
@@ -26,3 +29,20 @@ def test_temperature_reads_from_prefixed_environment(monkeypatch) -> None:
     monkeypatch.setenv("CC_TEMPERATURE", "0.5")
 
     assert RecommenderSettings().temperature == 0.5
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("CC_POLICY", "btucbb"),
+        ("CC_ARM_MODE", "a/b"),
+        ("CC_DISPLAY_ORDER", "shuffled"),
+        ("CC_PREFERENCE_VARIANT", "map"),
+        ("CC_TEMPERATURE", "-1"),
+    ],
+)
+def test_unknown_setting_values_fail_at_startup(monkeypatch, variable, value) -> None:
+    monkeypatch.setenv(variable, value)
+
+    with pytest.raises(ValidationError):
+        RecommenderSettings()
