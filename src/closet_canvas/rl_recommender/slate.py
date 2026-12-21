@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import numpy as np
 
+from closet_canvas.kernel import validate_finite_number
 from closet_canvas.rl_recommender.config import SlateConfig
 from closet_canvas.rl_recommender.policies.base import (
     BasePolicy,
@@ -17,7 +18,6 @@ from closet_canvas.rl_recommender.types import (
     PolicyDecision,
     RecommendationItem,
     RecommendationSlate,
-    validate_finite_number,
 )
 
 

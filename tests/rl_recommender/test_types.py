@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 
 import pytest
 
+from closet_canvas.catalog.domain.product import Product
 from closet_canvas.rl_recommender.types import (
     Interaction,
     PolicyDecision,
-    Product,
     RankingFeedback,
     RecommendationItem,
     RecommendationSlate,

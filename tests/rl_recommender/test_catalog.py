@@ -7,9 +7,9 @@ import numpy as np
 import polars as pl
 import pytest
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import CatalogConfig
-from closet_canvas.rl_recommender.types import Product
+from closet_canvas.catalog.adapters.config import CatalogConfig
+from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
+from closet_canvas.catalog.domain.product import Product
 
 
 def test_catalog_initializes_successfully(catalog: ProductCatalog) -> None:

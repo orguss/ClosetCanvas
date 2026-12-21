@@ -1,93 +1,16 @@
 """Shared data structures for the Closet Canvas RL recommender."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from math import isfinite
-from numbers import Real
 from typing import Any
 
-
-def validate_id(value: str, field_name: str) -> None:
-    """Ensure an identifier is a non-empty string."""
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{field_name} must be a non-empty string.")
-
-
-def validate_timestamp(value: datetime, field_name: str) -> None:
-    """Ensure a timestamp is timezone-aware."""
-    if (
-        not isinstance(value, datetime)
-        or value.tzinfo is None
-        or value.utcoffset() is None
-    ):
-        raise ValueError(f"{field_name} must be a timezone-aware datetime.")
-
-
-def validate_nonnegative_integer(value: Any, field_name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"{field_name} must be a non-negative integer.")
-
-    return value
-
-
-def validate_finite_number(
-    value: Any,
-    field_name: str,
-    minimum: float | None = None,
-    maximum: float | None = None,
-) -> float:
-    if isinstance(value, bool) or not isinstance(value, Real):
-        raise ValueError(f"{field_name} must be a finite number.")
-
-    number = float(value)
-    if not isfinite(number):
-        raise ValueError(f"{field_name} must be a finite number.")
-
-    if minimum is not None and number < minimum:
-        raise ValueError(f"{field_name} must be at least {minimum}.")
-
-    if maximum is not None and number > maximum:
-        raise ValueError(f"{field_name} must be at most {maximum}.")
-
-    return number
-
-
-def normalize_ids(values: tuple[str, ...], field_name: str) -> tuple[str, ...]:
-    """Convert identifiers to a tuple and reject empty or duplicate IDs."""
-    if isinstance(values, (str, bytes)):
-        raise ValueError(f"{field_name} must be a collection of identifiers.")
-
-    try:
-        identifiers = tuple(values)
-    except TypeError as exc:
-        raise ValueError(f"{field_name} must be a collection of identifiers.") from exc
-
-    for identifier in identifiers:
-        validate_id(identifier, field_name)
-
-    if len(identifiers) != len(set(identifiers)):
-        raise ValueError(f"{field_name} must contain unique identifiers.")
-
-    return identifiers
-
-
-@dataclass(frozen=True, slots=True)
-class Product:
-    """Represent a catalog product and its embedding matrix index."""
-
-    product_id: str
-    embedding_index: int
-    metadata: Mapping[str, Any] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        validate_id(self.product_id, "product_id")
-        validate_nonnegative_integer(self.embedding_index, "embedding_index")
-
-        if not isinstance(self.metadata, Mapping):
-            raise ValueError("metadata must be a mapping.")
-
-        object.__setattr__(self, "metadata", dict(self.metadata))
+from closet_canvas.kernel import (
+    normalize_ids,
+    validate_finite_number,
+    validate_id,
+    validate_nonnegative_integer,
+    validate_timestamp,
+)
 
 
 @dataclass(frozen=True, slots=True)

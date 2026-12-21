@@ -19,8 +19,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
-from closet_canvas.rl_recommender.types import validate_finite_number
+from closet_canvas.catalog import ProductCatalog
+from closet_canvas.kernel import validate_finite_number
 
 ATTRIBUTE_FIELDS = ("department", "clothing_type")
 UNKNOWN_LEVEL = "unknown"

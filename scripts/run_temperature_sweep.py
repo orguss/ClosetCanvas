@@ -28,8 +28,8 @@ import numpy as np
 import typer
 import yaml
 
+from closet_canvas.catalog import load_catalog
 from closet_canvas.sim.benchmark import BenchmarkConfig, run_benchmark
-from closet_canvas.sim.experiment import load_catalog
 from closet_canvas.sim.statistics import (
     holm_adjust,
     paired_bootstrap_ci,

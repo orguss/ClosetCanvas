@@ -7,12 +7,12 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import (
+from closet_canvas.catalog import ProductCatalog
+from closet_canvas.kernel import (
     validate_boolean,
+    validate_finite_number,
     validate_positive_integer,
 )
-from closet_canvas.rl_recommender.types import validate_finite_number
 from closet_canvas.sim.personas import normalize_rows
 
 DEFAULT_MIN_ITEMS = 3

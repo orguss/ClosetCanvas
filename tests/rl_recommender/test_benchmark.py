@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
 from closet_canvas.sim import benchmark
 from closet_canvas.sim.benchmark import (
     BenchmarkConfig,

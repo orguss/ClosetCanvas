@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from closet_canvas.catalog.adapters.config import CatalogConfig
 from closet_canvas.rl_recommender.config import (
-    CatalogConfig,
     FeedbackConfig,
     PolicyConfig,
     PreferenceConfig,

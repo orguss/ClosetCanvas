@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from closet_canvas.rl_recommender.types import validate_id
+from closet_canvas.kernel import validate_id
 
 USER_AGENT = "ClosetCanvasImageCache/0.1"
 FETCH_TIMEOUT_SECONDS = 20.0

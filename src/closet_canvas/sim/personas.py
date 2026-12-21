@@ -7,15 +7,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import validate_positive_integer
-from closet_canvas.rl_recommender.slate import SlateBuilder
-from closet_canvas.rl_recommender.types import (
+from closet_canvas.catalog import ProductCatalog
+from closet_canvas.kernel import (
     normalize_ids,
     validate_finite_number,
     validate_id,
     validate_nonnegative_integer,
+    validate_positive_integer,
 )
+from closet_canvas.rl_recommender.slate import SlateBuilder
 
 
 def normalize_rows(matrix: np.ndarray) -> np.ndarray:

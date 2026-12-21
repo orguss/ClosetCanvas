@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from closet_canvas.rl_recommender.attributes import (
+from closet_canvas.catalog.domain.attributes import (
     UNKNOWN,
     accuracy,
     colour_from_text,

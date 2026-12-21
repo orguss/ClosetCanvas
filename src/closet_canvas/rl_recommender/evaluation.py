@@ -10,7 +10,7 @@ from types import MappingProxyType
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from closet_canvas.rl_recommender.types import validate_id
+from closet_canvas.kernel import validate_id
 
 
 @dataclass(frozen=True, slots=True)

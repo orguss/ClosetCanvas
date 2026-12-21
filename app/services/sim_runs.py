@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy as np
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.catalog import ProductCatalog
 from closet_canvas.sim.benchmark import BenchmarkConfig, run_unit, unit_setup
 from closet_canvas.sim.ground_truth import item_nuisance
 from closet_canvas.sim.harness import RoundResult

@@ -8,7 +8,7 @@ from unittest.mock import ANY, Mock
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
 from closet_canvas.rl_recommender.config import SlateConfig
 from closet_canvas.rl_recommender.policies.base import BasePolicy, PolicyContext
 from closet_canvas.rl_recommender.recommender import Recommender

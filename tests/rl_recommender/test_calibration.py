@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 from typer.testing import CliRunner
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
 from closet_canvas.sim import PROFILES, SyntheticUser, fit_calibration, summarize
 
 EMBEDDINGS = np.array(

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
 from closet_canvas.rl_recommender.config import SlateConfig, StorageConfig
 from closet_canvas.rl_recommender.feedback import FeedbackProcessor
 from closet_canvas.rl_recommender.policies import (

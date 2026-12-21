@@ -12,8 +12,8 @@ import numpy as np
 import polars as pl
 from numpy.typing import NDArray
 
-from closet_canvas.rl_recommender.config import CatalogConfig
-from closet_canvas.rl_recommender.types import Product
+from closet_canvas.catalog.adapters.config import CatalogConfig
+from closet_canvas.catalog.domain.product import Product
 
 
 class ProductCatalog:

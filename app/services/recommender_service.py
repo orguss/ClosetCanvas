@@ -21,12 +21,12 @@ from typing import Any
 
 from app.logging_config import get_logger
 from app.recommender_settings import RecommenderSettings
+from closet_canvas.catalog import ProductCatalog, load_catalog
 from closet_canvas.rl_recommender.arms import (
     LEARNED,
     assign_arm,
     assign_display_order,
 )
-from closet_canvas.rl_recommender.catalog import ProductCatalog
 from closet_canvas.rl_recommender.config import (
     PolicyConfig,
     PreferenceConfig,
@@ -50,7 +50,6 @@ from closet_canvas.rl_recommender.settling import (
 )
 from closet_canvas.rl_recommender.storage import RecommenderStorage
 from closet_canvas.rl_recommender.types import Interaction, RankingFeedback
-from closet_canvas.sim.experiment import load_catalog
 from closet_canvas.sim.harness import build_recommender_from_configs
 
 IMAGE_URL_PREFIX = "/static/images"

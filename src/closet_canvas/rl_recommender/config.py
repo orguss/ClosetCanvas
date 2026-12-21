@@ -2,83 +2,13 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
-from closet_canvas.rl_recommender.types import validate_finite_number
-
-
-def validate_positive_integer(value: Any, field_name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError(f"{field_name} must be a positive integer.")
-
-    return value
-
-
-def validate_boolean(value: Any, field_name: str) -> bool:
-    if not isinstance(value, bool):
-        raise ValueError(f"{field_name} must be a boolean.")
-
-    return value
-
-
-def validate_path(value: str | Path, field_name: str) -> Path:
-    if isinstance(value, str) and not value.strip():
-        raise ValueError(f"{field_name} must not be empty.")
-
-    try:
-        validated_path = Path(value)
-    except TypeError as error:
-        raise ValueError(f"{field_name} must be a valid path.") from error
-
-    return validated_path
-
-
-@dataclass(frozen=True, slots=True)
-class CatalogConfig:
-    """Configure catalog metadata and embedding locations."""
-
-    metadata_path: Path | None = None
-    embeddings_path: Path | None = None
-    product_ids_path: Path | None = None
-    embedding_dimension: int | None = None
-    normalize_embeddings: bool = True
-
-    def __post_init__(self) -> None:
-        path_fields = (
-            "metadata_path",
-            "embeddings_path",
-            "product_ids_path",
-        )
-
-        for field_name in path_fields:
-            value = getattr(self, field_name)
-
-            if value is not None:
-                object.__setattr__(
-                    self,
-                    field_name,
-                    validate_path(value, field_name),
-                )
-
-        if self.embedding_dimension is not None:
-            object.__setattr__(
-                self,
-                "embedding_dimension",
-                validate_positive_integer(
-                    self.embedding_dimension,
-                    "embedding_dimension",
-                ),
-            )
-
-        object.__setattr__(
-            self,
-            "normalize_embeddings",
-            validate_boolean(
-                self.normalize_embeddings,
-                "normalize_embeddings",
-            ),
-        )
-
+from closet_canvas.kernel import (
+    validate_boolean,
+    validate_finite_number,
+    validate_path,
+    validate_positive_integer,
+)
 
 PREFERENCE_VARIANTS = frozenset({"gradient", "sgd_decay", "map_refit"})
 

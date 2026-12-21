@@ -10,15 +10,13 @@ from pathlib import Path
 
 import numpy as np
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
-from closet_canvas.rl_recommender.config import (
-    CatalogConfig,
-    PolicyConfig,
-    SlateConfig,
+from closet_canvas.catalog import ProductCatalog
+from closet_canvas.kernel import (
+    validate_nonnegative_integer,
     validate_path,
     validate_positive_integer,
 )
-from closet_canvas.rl_recommender.types import validate_id, validate_nonnegative_integer
+from closet_canvas.rl_recommender.config import PolicyConfig, SlateConfig
 from closet_canvas.sim.ground_truth import (
     GroundTruthConfig,
     build_item_bias,
@@ -39,7 +37,6 @@ from closet_canvas.sim.personas import PROFILES, PersonaProfile, SyntheticUser
 
 DEFAULT_USERS = 10
 DEFAULT_ROUNDS = 20
-DEFAULT_EMBEDDINGS_FILE = "product_embeddings.npy"
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,23 +49,6 @@ class ProfileResult:
     mean_recovery: float
     final_recovery: float
     interaction_count: int
-
-
-def load_catalog(
-    directory: str | Path,
-    *,
-    embeddings_file: str = DEFAULT_EMBEDDINGS_FILE,
-) -> ProductCatalog:
-    path = validate_path(directory, "directory")
-    validate_id(embeddings_file, "embeddings_file")
-    if Path(embeddings_file).name != embeddings_file or embeddings_file in {".", ".."}:
-        raise ValueError("embeddings_file must be a plain filename within directory.")
-    config = CatalogConfig(
-        metadata_path=path / "product_catalog.parquet",
-        embeddings_path=path / embeddings_file,
-        product_ids_path=path / "product_ids.json",
-    )
-    return ProductCatalog.from_config(config)
 
 
 def run_profile(

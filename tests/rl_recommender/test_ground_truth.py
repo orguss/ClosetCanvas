@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
 from closet_canvas.sim.ground_truth import (
     GroundTruthConfig,
     build_item_bias,

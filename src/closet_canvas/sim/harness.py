@@ -9,15 +9,18 @@ from pathlib import Path
 
 import numpy as np
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.catalog import ProductCatalog
+from closet_canvas.kernel import (
+    validate_nonnegative_integer,
+    validate_path,
+    validate_positive_integer,
+)
 from closet_canvas.rl_recommender.config import (
     FeedbackConfig,
     PolicyConfig,
     PreferenceConfig,
     SlateConfig,
     StorageConfig,
-    validate_path,
-    validate_positive_integer,
 )
 from closet_canvas.rl_recommender.evaluation import (
     anchor_retention,
@@ -42,10 +45,7 @@ from closet_canvas.rl_recommender.preference import PreferenceEstimator
 from closet_canvas.rl_recommender.recommender import Recommender
 from closet_canvas.rl_recommender.slate import SlateBuilder
 from closet_canvas.rl_recommender.storage import RecommenderStorage
-from closet_canvas.rl_recommender.types import (
-    RankingFeedback,
-    validate_nonnegative_integer,
-)
+from closet_canvas.rl_recommender.types import RankingFeedback
 from closet_canvas.sim.personas import SyntheticUser
 
 DEFAULT_POLICY = PolicyConfig().name

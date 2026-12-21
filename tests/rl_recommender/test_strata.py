@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
 from closet_canvas.rl_recommender.config import PolicyConfig, SlateConfig
 from closet_canvas.rl_recommender.strata import assign_strata
 from closet_canvas.sim.harness import build_recommender_from_configs

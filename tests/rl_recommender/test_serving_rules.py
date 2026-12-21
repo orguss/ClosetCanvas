@@ -6,8 +6,8 @@ from collections import Counter
 import numpy as np
 import pytest
 
+from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
 from closet_canvas.rl_recommender.arms import LEARNED, RANDOM, assign_arm
-from closet_canvas.rl_recommender.catalog import ProductCatalog
 from closet_canvas.rl_recommender.seeding import derive_rng
 from closet_canvas.rl_recommender.settling import (
     NO_CHANGE_TO_SETTLE,

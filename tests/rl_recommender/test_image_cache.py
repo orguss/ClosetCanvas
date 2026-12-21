@@ -2,7 +2,7 @@
 
 import pytest
 
-from closet_canvas.rl_recommender.image_cache import cache_images, items_from_metadata
+from closet_canvas.catalog.adapters.image_cache import cache_images, items_from_metadata
 
 
 def _no_sleep(_seconds: float) -> None:
@@ -121,7 +121,7 @@ def test_interrupted_write_leaves_no_partial_file(tmp_path) -> None:
     """A failing write must not leave a truncated file that later runs would reuse."""
     from unittest import mock
 
-    from closet_canvas.rl_recommender import image_cache
+    from closet_canvas.catalog.adapters import image_cache
 
     destination = tmp_path / "P1.jpg"
     with mock.patch.object(

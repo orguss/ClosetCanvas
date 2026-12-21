@@ -10,7 +10,7 @@ from dataclasses import replace
 import numpy as np
 from numpy.typing import ArrayLike
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.catalog import ProductCatalog
 from closet_canvas.rl_recommender.feedback import FeedbackProcessor, ProcessedFeedback
 from closet_canvas.rl_recommender.onboarding import onboarding_feedback
 from closet_canvas.rl_recommender.policies.base import BasePolicy, PolicyContext

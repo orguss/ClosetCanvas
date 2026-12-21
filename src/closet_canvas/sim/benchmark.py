@@ -23,7 +23,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
+from closet_canvas.catalog import ProductCatalog
 from closet_canvas.rl_recommender.config import PreferenceConfig, SlateConfig
 from closet_canvas.rl_recommender.evaluation import (
     calculate_coverage,

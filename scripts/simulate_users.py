@@ -5,17 +5,19 @@ from dataclasses import asdict
 
 import typer
 
-from closet_canvas.rl_recommender.config import validate_path
+from closet_canvas.catalog import (
+    DEFAULT_EMBEDDINGS_FILE,
+    load_catalog,
+)
+from closet_canvas.kernel import validate_path
 from closet_canvas.sim.experiment import (
     DEFAULT_CANDIDATE_POOL,
-    DEFAULT_EMBEDDINGS_FILE,
     DEFAULT_EXPLORATION,
     DEFAULT_POLICY,
     DEFAULT_ROUNDS,
     DEFAULT_SEED,
     DEFAULT_SLATE_SIZE,
     DEFAULT_USERS,
-    load_catalog,
     run_experiment,
 )
 
