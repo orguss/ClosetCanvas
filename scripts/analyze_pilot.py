@@ -251,7 +251,13 @@ def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> di
             {**asdict(c), "p_holm": p} for c, p in zip(present, adjusted, strict=True)
         ],
         "skipped": [
-            name for name, c in zip(names, comparisons, strict=True) if c is None
+            name
+            for name, c in zip(
+                names + ["display_no_change_rate", "display_rounds_to_settle"],
+                comparisons + display_comparisons,
+                strict=True,
+            )
+            if c is None
         ],
     }
 

@@ -239,7 +239,7 @@ It does not:
   with an error.
 
 The output is JSON: the cutoff, the session and survey counts, each comparison with its raw
-and Holm-adjusted p-values, and the arm comparisons skipped for lack of data. `--output`
+and Holm-adjusted p-values, and the comparisons skipped for lack of data. `--output`
 also writes it to a file.
 
 `scripts/dry_run_pilot.py` writes a synthetic log with a known survey effect and checks

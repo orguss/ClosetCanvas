@@ -142,6 +142,16 @@ def test_analyse_reads_the_log_files(tmp_path):
     assert "survey_score" in result["skipped"]
 
 
+def test_skipped_lists_the_display_order_comparisons(tmp_path):
+    _write_log(tmp_path / "evaluation", [_round("s1", "learned", 1, True)])
+
+    result = analysis.analyse(tmp_path / "evaluation")
+
+    assert {"display_no_change_rate", "display_rounds_to_settle"} <= set(
+        result["skipped"]
+    )
+
+
 def test_dry_run_recovers_a_known_effect(tmp_path):
     dry_run_pilot.write_synthetic_log(
         tmp_path / "evaluation", true_effect=0.5, sessions=60, seed=7
