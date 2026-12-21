@@ -400,9 +400,8 @@ class SlateBuilder:
         """Sample one candidate and return it with its conditional probability.
 
         The distribution is the softmax over adjusted scores at
-        ``config.temperature``. Learned policies report ``selection_probability``
-        1.0 as a deterministic marker, not as a distribution, so it is ignored
-        here.
+        ``config.temperature``; policy-supplied ``selection_probability`` values
+        play no part.
         """
         product_ids = sorted(adjusted_scores)
         softmax = self.slot_probabilities(

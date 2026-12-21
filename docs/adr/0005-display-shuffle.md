@@ -1,6 +1,8 @@
 # ADR 0005: Shuffle the displayed order of each slate
 
-Status: superseded by ADR 0008 for the pilot. The display follows the model's ranking, at the user's request. No shuffle option exists in the current code; the claim that it does was removed.
+Status: Accepted as an option. ADR 0008 made the model's order the default display, at the
+user's request. The shuffle is the `random` value of `CC_DISPLAY_ORDER` (`model`, `random` or
+`ab`; default `model`). `ab` assigns each session one of the two orders, and `make pilot` sets it.
 
 ## Context
 
@@ -11,18 +13,23 @@ toward the policy and the learning curve overstates how well the model fits the 
 
 ## Decision
 
-- Each slate is shown in a seeded random permutation of its policy order. The seed comes from
-  the recommender's display RNG (`Recommender.recommend(display_seed=...)`).
-- The displayed order is stored on the interaction as the position list. The slate's own item
-  order (policy rank) is kept separately, so the two are never conflated.
+- Each slate is shown in a seeded random permutation of its policy order. The permutation
+  comes from a generator derived from `CC_SEED`, the session ID, the session's interaction
+  count and the purpose `display`, so it depends only on those inputs and is separate from
+  the pool and slate draws.
+- The displayed order is stored on the interaction. The slate keeps the policy order, so
+  the two are never conflated.
 - Feedback is a ranking of the displayed products. Its validity is checked against the displayed
   set (`submit_ranking` rejects anything that is not a permutation of it).
 
 ## Consequences
 
-- Stored records can be replayed: policy order, display order and the submitted ranking are all
-  present, so off-policy analysis can use the logged propensities without guessing the UI.
-- The simulator uses the same path: synthetic users rank the displayed order, so the benchmark
-  measures the shuffled setting too.
+- Within a session, the slate (policy order and propensities), the interaction (display
+  order) and the ranking are all stored until Stop deletes them (ADR 0009). The evaluation log
+  keeps the displayed order, the ranking and the session's `display_order`, but not the
+  policy order.
+- In a shuffled session, "no change" means the user kept the shuffled order (ADR 0007).
+- The simulator calls `recommend` with the model order, and synthetic users rank by utility
+  whatever order is shown, so the benchmark does not measure a display-order effect.
 - The shuffle does not remove position bias in users' own rankings. Users may still favour the
   first card. That needs a separate study with real users.

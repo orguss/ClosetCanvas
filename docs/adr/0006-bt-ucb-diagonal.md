@@ -1,14 +1,16 @@
 # ADR 0006: Diagonal BT-UCB as the uncertainty-aware pairwise policy
 
-Status: accepted. Measured in the full benchmark (`docs/benchmark-results.md`): lowest regret in all 5 personas.
+Status: Accepted. In the full benchmark (`docs/results/benchmark-07d400400321/summary.json`),
+BT-UCB has lower regret than LinUCB in the stable, evolving and narrow personas (Holm
+p ≤ 0.036) and does not differ significantly from Greedy in any persona (Holm p ≥ 0.79).
 
 ## Context
 
 LinUCB models per-item rewards with a diagonal design matrix. The learner works from ranked
 pairs, so a pairwise (dueling-bandit) uncertainty model fits better. BT-UCB (Bengs et al.,
 ICML 2022) uses the Bradley-Terry information matrix A = lambda I + sum p(1-p) d d^T over
-compared pairs. In the valid benchmark (3 policies, `3a2a5fb` plus amendment 1) LinUCB did not
-beat Greedy, which is the trigger in plan row 13.
+compared pairs. In the three-policy benchmark run on `3a2a5fb` with uncommitted harness
+fixes, LinUCB did not beat Greedy, which was the agreed condition for adding a pairwise policy.
 
 ## Decision
 
@@ -22,7 +24,8 @@ beat Greedy, which is the trigger in plan row 13.
 
 - The diagonal approximation ignores cross-dimension information. The benchmark measures the
   approximation, not the full method. Report it as "diagonal BT-UCB".
-- The pairwise update uses the decision-time preference, the same snapshot as the policy
-  update in ADR 0005's lifecycle, so repeated replays give the same state.
-- BT-UCB is the default serving policy (`CC_POLICY`, default `btucb`), set from the full run.
-  Against Greedy on the noisy persona the gap is not significant (Holm p = 0.09).
+- The pairwise update uses the decision-time preference stored with the slate, the snapshot
+  every policy update uses (`docs/rl_recommender_design.md`, "Learning from a ranking"), so
+  repeated replays give the same state.
+- BT-UCB is the default serving policy (`CC_POLICY`, default `btucb`). It shows no significant
+  advantage over Greedy in the full run, so keeping it over Greedy is a judgment call.

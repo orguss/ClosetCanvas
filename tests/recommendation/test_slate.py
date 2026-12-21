@@ -610,10 +610,10 @@ class TestRandomPolicySlate:
         assert slate.propensity == pytest.approx(1 / 12)
 
 
-class TestFirstSlateAndSamplerRegression:
-    """Regression: learned-style probabilities must not override the softmax (D1)."""
+class TestFirstSlateAndSampler:
+    """The sampler draws from the softmax and ignores supplied probabilities."""
 
-    def test_sampler_follows_scores_when_policy_marks_probability_one(self) -> None:
+    def test_sampler_ignores_supplied_selection_probabilities(self) -> None:
         builder = SlateBuilder(
             config=SlateConfig(size=1, candidate_pool_size=3, temperature=0.05),
             seed=0,
