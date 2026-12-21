@@ -35,9 +35,14 @@ SIZE_TOKEN = re.compile(
 )
 MEASURE_WORD = re.compile(
     r"\b(?:size|bust|chest|waist|hip|hips|shoulder|sleeve|length|inseam|thigh|"
-    r"cm|inch|inches|in|eu|us|uk|measurement|measurements)\b",
+    r"cm|inch|inches|measurement|measurements)\b",
     re.I,
 )
+# "us" and "in" are also ordinary English ("contact us", "made in"), so these count
+# only in the form a chart prints them: a size system in capitals, and "in" as a unit
+# after a number or in parentheses.
+SIZE_SYSTEM = re.compile(r"\b(?:US|UK|EU)\b")
+INCH_UNIT = re.compile(r"(?<=\d)\s?in\b|\(in\)", re.I)
 # Shoe, jewelry and watch tables look like clothing charts but are out of scope.
 NON_CLOTHING = re.compile(
     r"\b(?:shoes?|footwear|sneakers?|boots?|eyelets?|shoelaces?|insoles?|"
@@ -55,6 +60,9 @@ PRESETS = {"loose": (0, 3, 12), "strict": (3, 3, 12)}
 def score_text(text: str) -> tuple[int, int, int]:
     sizes = {m.group(0).lower() for m in SIZE_TOKEN.finditer(text)}
     measures = {m.group(0).lower() for m in MEASURE_WORD.finditer(text)}
+    measures.update(m.group(0).lower() for m in SIZE_SYSTEM.finditer(text))
+    if INCH_UNIT.search(text):
+        measures.add("in")
     numbers = len(re.findall(r"\d+(?:\.\d+)?", text))
     return len(sizes), len(measures), numbers
 
@@ -71,10 +79,15 @@ def is_chart(text: str, args: argparse.Namespace) -> bool:
 
 
 def ocr_array(image: Image.Image, max_side: int = 1600) -> np.ndarray:
-    """Downscale very large images; they can crash the native Paddle runtime."""
+    """Downscale very large images; they can crash the native Paddle runtime.
+
+    PaddleX treats an ndarray as BGR, the order it decodes paths and URLs in
+    (``paddlex/inference/common/reader/image_reader.py``, ``ReadImage.read``), so the
+    RGB channels are reversed.
+    """
     image = image.copy()
     image.thumbnail((max_side, max_side))
-    return np.array(image)
+    return np.ascontiguousarray(np.array(image)[:, :, ::-1])
 
 
 def download(url: str) -> Image.Image | None:
@@ -149,6 +162,7 @@ def reclassify(out: Path, args: argparse.Namespace) -> None:
         rows = list(csv.DictReader(handle))
     fetched = moved = failed = 0
     for row in rows:
+        row["sizes"], row["measures"], row["numbers"] = score_text(row["ocr_text"])
         row["is_chart"] = str(is_chart(row["ocr_text"], args))
         name = f"{row['parent_asin']}_{row['position']}.jpg"
         kept, rejected = chart_dir / name, rejected_dir / name
@@ -232,6 +246,7 @@ def main() -> None:
         writer = csv.writer(handle)
         if is_new:
             writer.writerow(CSV_FIELDS)
+            handle.flush()
         for offset in range(0, len(pending), 64):
             chunk = pending[offset : offset + 64]
             downloaded = pool.map(lambda job: download(job[2]), chunk)
@@ -239,8 +254,12 @@ def main() -> None:
                 if image is None:
                     continue  # Not recorded, so a later run retries it.
                 inflight.write_text(f"{asin} {position}", encoding="utf-8")
-                text = extract_text_from_image(ocr_array(image)) or ""
-                inflight.unlink()
+                try:
+                    text = extract_text_from_image(ocr_array(image))
+                finally:
+                    inflight.unlink()
+                if text is None:
+                    continue  # OCR raised; not recorded, so a later run retries it.
                 chart = is_chart(text, args)
                 if chart:
                     image.save(chart_dir / f"{asin}_{position}.jpg", quality=92)
