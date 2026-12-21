@@ -481,3 +481,211 @@ class TestRandomPolicyIntegration:
         for decision in slate.decisions:
             assert decision.selection_probability is not None
             assert 0.0 < decision.selection_probability <= 1.0
+
+
+class TestStochasticSampling:
+    """Softmax sampling with exact, logged propensities (temperature > 0)."""
+
+    @staticmethod
+    def _stochastic_builder(seed: int = 0, temperature: float = 1.0) -> SlateBuilder:
+        return SlateBuilder(
+            config=SlateConfig(
+                size=4,
+                candidate_pool_size=4,
+                diversity_weight=0.0,
+                temperature=temperature,
+            ),
+            seed=seed,
+        )
+
+    def test_config_rejects_negative_temperature(self) -> None:
+        with pytest.raises(ValueError, match="temperature"):
+            SlateConfig(temperature=-0.1)
+
+    def test_slot_probabilities_are_positive_and_sum_to_one(self) -> None:
+        probabilities = SlateBuilder.slot_probabilities(
+            {"A": 0.9, "B": 0.1, "C": -3.0},
+            temperature=0.5,
+        )
+
+        assert sum(probabilities.values()) == pytest.approx(1.0)
+        assert all(value > 0.0 for value in probabilities.values())
+
+    def test_slot_probabilities_approach_argmax_as_temperature_vanishes(self) -> None:
+        probabilities = SlateBuilder.slot_probabilities(
+            {"A": 0.9, "B": 0.1, "C": 0.5},
+            temperature=1e-3,
+        )
+
+        assert probabilities["A"] == pytest.approx(1.0)
+
+    def test_slot_probabilities_require_positive_temperature(self) -> None:
+        with pytest.raises(ValueError, match="temperature"):
+            SlateBuilder.slot_probabilities({"A": 1.0}, temperature=0.0)
+
+    def test_logged_slate_propensity_is_product_of_slot_probabilities(
+        self,
+        context: PolicyContext,
+    ) -> None:
+        slate = self._stochastic_builder().build(GreedyPolicy(), context)
+
+        probabilities = [decision.selection_probability for decision in slate.decisions]
+
+        assert all(0.0 < probability <= 1.0 for probability in probabilities)
+        assert slate.propensity == pytest.approx(float(np.prod(probabilities)))
+
+    def test_first_slot_frequencies_match_logged_propensities(
+        self,
+        context: PolicyContext,
+    ) -> None:
+        """Chi-square goodness of fit of sampled first slots against softmax."""
+        temperature = 0.5
+        builder = self._stochastic_builder(seed=7, temperature=temperature)
+        scores = GreedyPolicy().score_candidates(context)
+        relevance = SlateBuilder.normalize_relevance(
+            {score.product_id: score for score in scores}
+        )
+        expected = SlateBuilder.slot_probabilities(relevance, temperature)
+
+        trials = 4000
+        counts = dict.fromkeys(expected, 0)
+
+        for _ in range(trials):
+            slate = builder.build(GreedyPolicy(), context)
+            first = slate.items[0].product_id
+            counts[first] += 1
+            assert slate.decisions[0].selection_probability == pytest.approx(
+                expected[first]
+            )
+
+        chi_square = sum(
+            (counts[product_id] - trials * probability) ** 2 / (trials * probability)
+            for product_id, probability in expected.items()
+        )
+
+        # Chi-square critical value, df = 3, alpha = 0.001 (standard table).
+        assert chi_square < 16.266
+
+    def test_random_policy_probabilities_are_respected_when_stochastic(
+        self,
+        context: PolicyContext,
+    ) -> None:
+        builder = self._stochastic_builder(seed=3)
+
+        slate = builder.build(RandomPolicy(seed=1), context)
+
+        assert all(
+            decision.selection_probability == pytest.approx(1.0 / 4.0)
+            for decision in slate.decisions[:1]
+        )
+
+
+class TestRandomPolicySlate:
+    def test_random_slots_are_uniform_not_diversity_ordered(self, context) -> None:
+        from collections import Counter
+
+        from closet_canvas.rl_recommender.policies import RandomPolicy
+
+        config = SlateConfig(size=2, candidate_pool_size=4)
+        policy = RandomPolicy(seed=0)
+        second_slot = Counter(
+            SlateBuilder(config=config, seed=seed)
+            .build(policy, context)
+            .items[1]
+            .product_id
+            for seed in range(2000)
+        )
+
+        # Uniform sampling: every candidate lands in slot 2 about 1/4 of the time.
+        for product_id in ("A", "B", "C", "D"):
+            assert 0.20 <= second_slot[product_id] / 2000 <= 0.30
+
+    def test_random_slate_propensity_is_exact(self, context) -> None:
+        from closet_canvas.rl_recommender.policies import RandomPolicy
+
+        config = SlateConfig(size=2, candidate_pool_size=4)
+        slate = SlateBuilder(config=config, seed=1).build(RandomPolicy(seed=0), context)
+
+        # Sequential uniform sampling without replacement: 1/4 then 1/3.
+        assert slate.propensity == pytest.approx(1 / 12)
+
+
+class TestFirstSlateAndSamplerRegression:
+    """Regression: learned-style probabilities must not override the softmax (D1)."""
+
+    def test_sampler_follows_scores_when_policy_marks_probability_one(self) -> None:
+        builder = SlateBuilder(
+            config=SlateConfig(size=1, candidate_pool_size=3, temperature=0.05),
+            seed=0,
+        )
+        adjusted = {"a": 1.0, "b": 0.0, "c": -1.0}
+        scores = {
+            product_id: PolicyScore(product_id, value, 0.0, selection_probability=1.0)
+            for product_id, value in adjusted.items()
+        }
+        rng = np.random.default_rng(1)
+
+        picks = [
+            builder.select_candidate(adjusted, scores, rng=rng)[0] for _ in range(300)
+        ]
+
+        assert set(picks) == {"a"}
+
+    def test_deterministic_flag_takes_argmax_at_positive_temperature(
+        self,
+        context: PolicyContext,
+    ) -> None:
+        argmax = SlateBuilder(
+            config=SlateConfig(size=4, candidate_pool_size=4, temperature=0.0),
+            seed=0,
+        ).build(GreedyPolicy(), context, rng=np.random.default_rng(5))
+        flagged = SlateBuilder(
+            config=SlateConfig(size=4, candidate_pool_size=4, temperature=1.0),
+            seed=0,
+        ).build(
+            GreedyPolicy(),
+            context,
+            rng=np.random.default_rng(5),
+            deterministic=True,
+        )
+
+        assert [item.product_id for item in flagged.items] == [
+            item.product_id for item in argmax.items
+        ]
+
+
+class TestSlateTemperature:
+    """The slate records the softmax temperature it was actually drawn at."""
+
+    def test_argmax_slate_records_zero_whatever_the_configured_temperature(
+        self, context: PolicyContext
+    ) -> None:
+        builder = SlateBuilder(
+            SlateConfig(size=2, candidate_pool_size=4, temperature=0.5), seed=1
+        )
+
+        slate = builder.build(GreedyPolicy(), context, deterministic=True)
+
+        assert slate.temperature == 0.0
+
+    def test_sampled_slate_records_the_configured_temperature(
+        self, context: PolicyContext
+    ) -> None:
+        builder = SlateBuilder(
+            SlateConfig(size=2, candidate_pool_size=4, temperature=0.5), seed=1
+        )
+
+        slate = builder.build(GreedyPolicy(), context)
+
+        assert slate.temperature == 0.5
+
+    def test_uniform_random_slate_records_no_temperature(
+        self, context: PolicyContext
+    ) -> None:
+        builder = SlateBuilder(
+            SlateConfig(size=2, candidate_pool_size=4, temperature=0.5), seed=1
+        )
+
+        slate = builder.build(RandomPolicy(seed=10), context)
+
+        assert slate.temperature is None

@@ -1,0 +1,12 @@
+# CI smoke run on the tiny fixture catalog. Checks that the benchmark pipeline runs end to end.
+# Run: uv run --locked python scripts/run_benchmark.py configs/benchmark-smoke.yaml \
+#        --catalog tests/fixtures/catalog_tiny --out /tmp/bench-smoke --workers 2
+personas: [stable, noisy]
+policies: [random, btucb]
+users_per_persona: 2
+seeds: [1]
+rounds: 3
+primary_round: 3
+bootstrap_resamples: 100
+bootstrap_seed: 0
+nuisance_seed: 20261209

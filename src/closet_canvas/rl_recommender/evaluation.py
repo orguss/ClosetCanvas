@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from math import log2
 from types import MappingProxyType
@@ -496,3 +496,137 @@ def evaluate_rankings(
         catalog_coverage=catalog_coverage,
         intra_list_diversity=intra_list_diversity,
     )
+
+
+def calculate_regret(best_pool: float, best_shown: float) -> float:
+    """Return the utility gap between the best pool item and the best shown item.
+
+    Simulation-only: it needs ground-truth utilities. Zero means the slate
+    offered the best item the pool contained.
+    """
+    if not np.isfinite(best_pool) or not np.isfinite(best_shown):
+        raise ValueError("regret inputs must be finite.")
+
+    if best_shown > best_pool:
+        raise ValueError("best_shown cannot exceed best_pool.")
+
+    return float(best_pool - best_shown)
+
+
+def calculate_pairwise_accuracy(
+    scores: ArrayLike,
+    truth: ArrayLike,
+) -> float:
+    """Return the share of truth-ordered pairs that ``scores`` orders the same way.
+
+    Pairs tied in ``truth`` are excluded. Pairs tied in ``scores`` count half, so
+    an uninformed scorer (for example a zero preference) scores 0.5 in
+    expectation. Simulation-only: it needs ground truth.
+    """
+    predicted = np.asarray(scores, dtype=np.float64)
+    actual = np.asarray(truth, dtype=np.float64)
+
+    if predicted.ndim != 1 or predicted.shape != actual.shape:
+        raise ValueError("scores and truth must be 1-D arrays of equal length.")
+
+    if predicted.size < 2:
+        raise ValueError("pairwise accuracy needs at least two items.")
+
+    if not (np.isfinite(predicted).all() and np.isfinite(actual).all()):
+        raise ValueError("scores and truth must be finite.")
+
+    first, second = np.triu_indices(predicted.size, k=1)
+    truth_gap = actual[first] - actual[second]
+    comparable = truth_gap != 0.0
+
+    if not comparable.any():
+        raise ValueError("truth has no untied pairs.")
+
+    predicted_gap = predicted[first] - predicted[second]
+    predicted_sign = np.sign(predicted_gap[comparable])
+    credit = np.where(
+        predicted_sign == 0.0,
+        0.5,
+        (predicted_sign == np.sign(truth_gap[comparable])).astype(np.float64),
+    )
+
+    return float(credit.mean())
+
+
+def calculate_coverage(
+    pools: Iterable[Collection[str]],
+    catalog_size: int,
+) -> float:
+    """Return the share of the catalog that appears in at least one pool."""
+    if isinstance(catalog_size, bool) or not isinstance(catalog_size, int):
+        raise TypeError("catalog_size must be an integer.")
+
+    if catalog_size <= 0:
+        raise ValueError("catalog_size must be positive.")
+
+    seen: set[str] = set()
+
+    for pool in pools:
+        seen.update(pool)
+
+    if len(seen) > catalog_size:
+        raise ValueError("pools contain more distinct items than catalog_size.")
+
+    return len(seen) / catalog_size
+
+
+def rounds_to_threshold(
+    values: Sequence[float],
+    threshold: float,
+) -> int | None:
+    """Return the first 1-based round whose value reaches ``threshold``, else None."""
+    for round_index, value in enumerate(values, start=1):
+        if value >= threshold:
+            return round_index
+
+    return None
+
+
+def _unit_rows(vectors: ArrayLike) -> NDArray[np.float64]:
+    values = np.asarray(vectors, dtype=np.float64)
+    norms = np.linalg.norm(values, axis=-1, keepdims=True)
+    if np.any(norms == 0.0):
+        raise ValueError("embeddings must be non-zero to measure cosine similarity")
+    return values / norms
+
+
+def anchor_threshold(
+    catalog_embeddings: ArrayLike,
+    anchor: ArrayLike,
+    quantile: float = 0.1,
+) -> float:
+    """Return the catalog cosine level that counts as "still near the anchor".
+
+    The threshold is the ``quantile`` of catalog cosine similarities to the anchor,
+    so a random catalog item clears it with probability about ``1 - quantile``.
+    Simulation-only in use: the anchor is the user's stated preference.
+    """
+    if not 0.0 < quantile < 1.0:
+        raise ValueError("quantile must be strictly between 0 and 1")
+    similarities = _unit_rows(catalog_embeddings) @ _unit_rows(anchor)
+    return float(np.quantile(similarities, quantile))
+
+
+def anchor_retention(
+    shown_embeddings: ArrayLike,
+    anchor: ArrayLike,
+    threshold: float,
+) -> float:
+    """Return the share of shown items whose cosine to the anchor reaches ``threshold``."""
+    similarities = _unit_rows(shown_embeddings) @ _unit_rows(anchor)
+    if similarities.size == 0:
+        raise ValueError("at least one shown embedding is required")
+    return float(np.mean(similarities >= threshold))
+
+
+def mean_cosine_to(vectors: ArrayLike, reference: ArrayLike) -> float:
+    """Return the mean cosine similarity of each vector to one reference vector."""
+    similarities = _unit_rows(vectors) @ _unit_rows(reference)
+    if similarities.size == 0:
+        raise ValueError("at least one vector is required")
+    return float(np.mean(similarities))

@@ -74,6 +74,11 @@ PROFILES: dict[str, PersonaProfile] = {
     "narrow": PersonaProfile(name="narrow", temperature=0.01),
     "diverse": PersonaProfile(name="diverse", anchors=3, temperature=0.1),
     "noisy": PersonaProfile(name="noisy", temperature=0.5, swap_probability=0.2),
+    # Learner-drift scenario: fixed narrow truth, no true-taste drift. Drift can only
+    # come from the learner (see the attractor in the drift benchmark config).
+    "learner_drift": PersonaProfile(name="learner_drift", temperature=0.01),
+    # Two-mode scenario: two latent anchors that a single vector must cover (H4).
+    "two_mode": PersonaProfile(name="two_mode", anchors=2, temperature=0.05),
 }
 
 
@@ -87,6 +92,7 @@ class SyntheticUser:
         seed: int,
         department: str | None = None,
         offset: Sequence[float] | np.ndarray | None = None,
+        item_bias: Sequence[float] | np.ndarray | None = None,
     ) -> None:
         validate_id(user_id, "user_id")
         validate_nonnegative_integer(seed, "seed")
@@ -118,6 +124,13 @@ class SyntheticUser:
                     "offset must be a finite 1-D vector matching anchor dimension."
                 )
             self.offset = offset_vector.copy()
+
+        self.item_bias: np.ndarray | None = None
+        if item_bias is not None:
+            bias_vector = _as_float_array(item_bias, "item_bias")
+            if bias_vector.ndim != 1 or not np.isfinite(bias_vector).all():
+                raise ValueError("item_bias must be a finite 1-D vector.")
+            self.item_bias = bias_vector.copy()
 
         self.user_id = user_id
         self.profile = profile
@@ -153,7 +166,27 @@ class SyntheticUser:
             SlateBuilder.cosine_similarity(vector, anchor) for anchor in self.anchors
         )
 
-    def utilities(self, embeddings: np.ndarray) -> np.ndarray:
+    def bias_for(
+        self,
+        catalog: ProductCatalog,
+        product_ids: Sequence[str],
+    ) -> np.ndarray | None:
+        """Return the catalog-aligned item bias for ``product_ids`` (row order)."""
+        if self.item_bias is None:
+            return None
+        if self.item_bias.shape[0] != len(catalog.product_ids):
+            raise ValueError("item_bias must contain one value per catalog item.")
+        indices = np.asarray(
+            [catalog.get_embedding_index(product_id) for product_id in product_ids],
+            dtype=np.int64,
+        )
+        return self.item_bias[indices]
+
+    def utilities(
+        self,
+        embeddings: np.ndarray,
+        bias: np.ndarray | None = None,
+    ) -> np.ndarray:
         raw = _as_float_array(embeddings, "embeddings")
         if (
             raw.ndim != 2
@@ -174,7 +207,13 @@ class SyntheticUser:
         matrix = normalize_rows(raw)
         if self.offset is not None:
             matrix = normalize_rows(matrix - self.offset)
-        return (matrix @ self.anchors.T).max(axis=1)
+        utility = (matrix @ self.anchors.T).max(axis=1)
+        if bias is None:
+            return utility
+        bias_vector = _as_float_array(bias, "bias")
+        if bias_vector.shape != utility.shape or not np.isfinite(bias_vector).all():
+            raise ValueError("bias must be finite with one value per embedding row.")
+        return utility + bias_vector
 
     def rank(
         self,
@@ -182,6 +221,7 @@ class SyntheticUser:
         catalog: ProductCatalog | None = None,
         *,
         embeddings: np.ndarray | None = None,
+        bias: np.ndarray | None = None,
     ) -> tuple[str, ...]:
         if isinstance(product_ids, (str, bytes)) or not isinstance(
             product_ids, Sequence
@@ -203,7 +243,7 @@ class SyntheticUser:
         if not validated_ids:
             return ()
 
-        logits = self.utilities(matrix) / self.profile.temperature
+        logits = self.utilities(matrix, bias) / self.profile.temperature
         scores = logits + self.rng.gumbel(size=len(validated_ids))
         order = np.argsort(-scores)
         ranked = [validated_ids[index] for index in order]

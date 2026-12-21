@@ -1,0 +1,212 @@
+{
+  "primary_metric": "cumulative_regret",
+  "primary_round": 30,
+  "comparisons": [
+    {
+      "persona": "learner_drift",
+      "comparison": "greedy - random",
+      "mean_difference": -6.937581865606388,
+      "ci_low": -7.166575390575518,
+      "ci_high": -6.709849480658026,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0011998800119988001
+    },
+    {
+      "persona": "learner_drift",
+      "comparison": "linucb - random",
+      "mean_difference": -6.470464663740458,
+      "ci_low": -6.72355617276825,
+      "ci_high": -6.220263030262897,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0011998800119988001
+    },
+    {
+      "persona": "learner_drift",
+      "comparison": "btucb - random",
+      "mean_difference": -6.936405445036622,
+      "ci_low": -7.164797883171095,
+      "ci_high": -6.706779397971212,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0011998800119988001
+    },
+    {
+      "persona": "learner_drift",
+      "comparison": "linucb - greedy",
+      "mean_difference": 0.4671172018659302,
+      "ci_low": 0.23444904243971706,
+      "ci_high": 0.6970818291578823,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0011998800119988001
+    },
+    {
+      "persona": "learner_drift",
+      "comparison": "btucb - greedy",
+      "mean_difference": 0.00117642056976527,
+      "ci_low": -0.05453078693359781,
+      "ci_high": 0.05525175018565607,
+      "p_raw": 0.9649035096490352,
+      "p_holm": 1.0
+    },
+    {
+      "persona": "learner_drift",
+      "comparison": "btucb - linucb",
+      "mean_difference": -0.46594078129616495,
+      "ci_low": -0.6991042228346558,
+      "ci_high": -0.2381612621612874,
+      "p_raw": 0.00029997000299970003,
+      "p_holm": 0.0011998800119988001
+    },
+    {
+      "persona": "two_mode",
+      "comparison": "greedy - random",
+      "mean_difference": -6.908202007748433,
+      "ci_low": -7.1229835664191885,
+      "ci_high": -6.691600104256952,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0011998800119988001
+    },
+    {
+      "persona": "two_mode",
+      "comparison": "linucb - random",
+      "mean_difference": -6.333501484960487,
+      "ci_low": -6.589342539691935,
+      "ci_high": -6.0774387336359705,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0011998800119988001
+    },
+    {
+      "persona": "two_mode",
+      "comparison": "btucb - random",
+      "mean_difference": -6.913218158881764,
+      "ci_low": -7.135589265500372,
+      "ci_high": -6.693533118644911,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0011998800119988001
+    },
+    {
+      "persona": "two_mode",
+      "comparison": "linucb - greedy",
+      "mean_difference": 0.5747005227879453,
+      "ci_low": 0.34575785662981695,
+      "ci_high": 0.8022579489788554,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0011998800119988001
+    },
+    {
+      "persona": "two_mode",
+      "comparison": "btucb - greedy",
+      "mean_difference": -0.005016151133332045,
+      "ci_low": -0.07530596352612404,
+      "ci_high": 0.0634626612966472,
+      "p_raw": 0.8842115788421158,
+      "p_holm": 1.0
+    },
+    {
+      "persona": "two_mode",
+      "comparison": "btucb - linucb",
+      "mean_difference": -0.5797166739212773,
+      "ci_low": -0.806583263929675,
+      "ci_high": -0.34949607969231067,
+      "p_raw": 9.999000099990002e-05,
+      "p_holm": 0.0011998800119988001
+    }
+  ],
+  "policies": [
+    {
+      "persona": "learner_drift",
+      "policy": "random",
+      "cumulative_regret_mean": 20.737947981567608,
+      "coverage_mean": 0.13999,
+      "diversity_mean": 0.35672502785040056,
+      "reached_fraction": 0.981,
+      "median_rounds_to_threshold": 1.0,
+      "anchor_retention_primary_mean": 0.8948,
+      "drift_mean": 0.6452559938144709,
+      "reinforcement_share": 0.007966666666666667
+    },
+    {
+      "persona": "learner_drift",
+      "policy": "greedy",
+      "cumulative_regret_mean": 13.800366115961223,
+      "coverage_mean": 0.139198,
+      "diversity_mean": 0.28936257009676114,
+      "reached_fraction": 0.999,
+      "median_rounds_to_threshold": 1.0,
+      "anchor_retention_primary_mean": 0.9134000000000001,
+      "drift_mean": 0.7568705876252054,
+      "reinforcement_share": 0.009833333333333333
+    },
+    {
+      "persona": "learner_drift",
+      "policy": "linucb",
+      "cumulative_regret_mean": 14.267483317827155,
+      "coverage_mean": 0.09652799999999999,
+      "diversity_mean": 0.24979914541889367,
+      "reached_fraction": 0.995,
+      "median_rounds_to_threshold": 1.0,
+      "anchor_retention_primary_mean": 0.9957999999999999,
+      "drift_mean": 0.7784320622663112,
+      "reinforcement_share": 0.007166666666666667
+    },
+    {
+      "persona": "learner_drift",
+      "policy": "btucb",
+      "cumulative_regret_mean": 13.80154253653099,
+      "coverage_mean": 0.139203,
+      "diversity_mean": 0.2894617944876568,
+      "reached_fraction": 0.999,
+      "median_rounds_to_threshold": 1.0,
+      "anchor_retention_primary_mean": 0.914,
+      "drift_mean": 0.756678474340421,
+      "reinforcement_share": 0.009966666666666667
+    },
+    {
+      "persona": "two_mode",
+      "policy": "random",
+      "cumulative_regret_mean": 20.51127386182599,
+      "coverage_mean": 0.14011700000000002,
+      "diversity_mean": 0.3567612235175007,
+      "reached_fraction": 0.991,
+      "median_rounds_to_threshold": 1.0,
+      "anchor_retention_primary_mean": 0.9006000000000001,
+      "drift_mean": 0.645293826793481,
+      "reinforcement_share": 0.007733333333333333
+    },
+    {
+      "persona": "two_mode",
+      "policy": "greedy",
+      "cumulative_regret_mean": 13.603071854077557,
+      "coverage_mean": 0.13926600000000003,
+      "diversity_mean": 0.2888349744067848,
+      "reached_fraction": 1.0,
+      "median_rounds_to_threshold": 1.0,
+      "anchor_retention_primary_mean": 0.92,
+      "drift_mean": 0.7573724380907954,
+      "reinforcement_share": 0.010233333333333334
+    },
+    {
+      "persona": "two_mode",
+      "policy": "linucb",
+      "cumulative_regret_mean": 14.177772376865503,
+      "coverage_mean": 0.09628800000000001,
+      "diversity_mean": 0.24956577635751043,
+      "reached_fraction": 1.0,
+      "median_rounds_to_threshold": 1.0,
+      "anchor_retention_primary_mean": 0.9946,
+      "drift_mean": 0.7786745605183724,
+      "reinforcement_share": 0.0071
+    },
+    {
+      "persona": "two_mode",
+      "policy": "btucb",
+      "cumulative_regret_mean": 13.598055702944224,
+      "coverage_mean": 0.139196,
+      "diversity_mean": 0.2890135513453137,
+      "reached_fraction": 1.0,
+      "median_rounds_to_threshold": 1.0,
+      "anchor_retention_primary_mean": 0.9054000000000001,
+      "drift_mean": 0.7572571547891891,
+      "reinforcement_share": 0.010166666666666666
+    }
+  ]
+}
