@@ -9,7 +9,6 @@ results/
 data/
 # Model weights and generated outputs
 models/
-archive/**/models/
 *.safetensors
 *.pt
 *.pth

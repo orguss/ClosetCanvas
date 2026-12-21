@@ -56,9 +56,6 @@ markers = [
 
 [tool.ruff]
 line-length = 88
-# Archived, not maintained; kept as-is for reference.
-extend-exclude = ["archive"]
-force-exclude = true  # pre-commit passes file paths explicitly; still skip the archive
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "C4", "RET", "ARG"]
