@@ -267,6 +267,25 @@ describe("PlayPage", () => {
     expect(sessionStorage.getItem("cc.session_id")).toBe("s1");
   });
 
+  it.each([
+    ["after the last round", { state: "stopped" as const, stop_reason: "round_cap" }],
+    ["with no products left", { state: "active" as const, stop_reason: null }],
+  ])("says so when the picks cannot be loaded on a reload %s", async (_when, status) => {
+    sessionStorage.setItem("cc.session_id", "s1");
+    vi.mocked(api.session).mockResolvedValue({
+      ...idle,
+      session_id: "s1",
+      round_count: 30,
+      pending_slate: null,
+      ...status,
+    });
+    vi.mocked(api.createSlate).mockRejectedValue(new ApiError(409, "refused", "no_products_left"));
+    vi.mocked(api.picks).mockRejectedValue(new ApiError(500, "server error"));
+    render(<PlayPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("server error");
+  });
+
   it("a reload of an ended session starts over", async () => {
     sessionStorage.setItem("cc.session_id", "s1");
     vi.mocked(api.session).mockResolvedValue({

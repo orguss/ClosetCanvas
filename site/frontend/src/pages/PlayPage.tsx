@@ -54,13 +54,29 @@ export function PlayPage() {
   }, []);
 
   /** The session was deleted: ask again and say so. */
-  const lost = useCallback(async () => {
+  const lost = useCallback(() => {
     sessionStorage.removeItem(SESSION_KEY);
     setSessionId(null);
     setSlate(null);
     setError(null);
     setNotice("Your previous session no longer exists. Starting a new one.");
     setPhase("department");
+  }, []);
+
+  const fail = useCallback(
+    (cause: unknown, fallback: string) => {
+      if (cause instanceof ApiError && cause.status === 404) {
+        lost();
+      } else {
+        setError(cause instanceof Error ? cause.message : fallback);
+      }
+    },
+    [lost],
+  );
+
+  const showPicksAndSurvey = useCallback(async (id: string) => {
+    setPicks((await api.picks(id)).items);
+    setPhase("survey");
   }, []);
 
   // Resume the stored session on load; start one if none exists or it was deleted.
@@ -87,8 +103,7 @@ export function PlayPage() {
           return;
         }
         if (status.state === "stopped") {
-          setPicks((await api.picks(stored)).items);
-          setPhase("survey");
+          await showPicksAndSurvey(stored);
           return;
         }
         if (status.onboarding_required) {
@@ -98,23 +113,17 @@ export function PlayPage() {
           return;
         }
         setSettled(status.state === "settled");
-        acceptSlate(status.pending_slate ?? (await api.createSlate(stored)));
-        setPhase("playing");
-      })
-      .catch(async (cause: unknown) => {
-        if (cause instanceof ApiError && cause.status === 404) {
-          await lost();
-          return;
+        try {
+          acceptSlate(status.pending_slate ?? (await api.createSlate(stored)));
+          setPhase("playing");
+        } catch (cause) {
+          if (!(cause instanceof ApiError && cause.code === "no_products_left")) throw cause;
+          await showPicksAndSurvey(stored);
         }
-        if (cause instanceof ApiError && cause.code === "no_products_left") {
-          setPicks((await api.picks(stored)).items);
-          setPhase("survey");
-          return;
-        }
-        setError(cause instanceof Error ? cause.message : "could not resume the session");
       })
+      .catch((cause: unknown) => fail(cause, "could not resume the session"))
       .finally(() => setBusy(false));
-  }, [acceptSlate, lost]);
+  }, [acceptSlate, fail, showPicksAndSurvey]);
 
   async function submitOnboarding(productIds: string[]) {
     if (!sessionId) return;
@@ -125,19 +134,10 @@ export function PlayPage() {
       acceptSlate(await api.createSlate(sessionId));
       setPhase("playing");
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 404) {
-        await lost();
-      } else {
-        setError(cause instanceof Error ? cause.message : "could not save your picks");
-      }
+      fail(cause, "could not save your picks");
     } finally {
       setBusy(false);
     }
-  }
-
-  async function showPicksAndSurvey(id: string) {
-    setPicks((await api.picks(id)).items);
-    setPhase("survey");
   }
 
   async function submitOrder(current: Slate, id: string) {
@@ -175,11 +175,7 @@ export function PlayPage() {
     try {
       await submitOrder(slate, sessionId);
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 404) {
-        await lost();
-      } else {
-        setError(cause instanceof Error ? cause.message : "submit failed");
-      }
+      fail(cause, "submit failed");
     } finally {
       setBusy(false);
     }
@@ -192,11 +188,7 @@ export function PlayPage() {
     try {
       await showPicksAndSurvey(sessionId);
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 404) {
-        await lost();
-      } else {
-        setError(cause instanceof Error ? cause.message : "could not load picks");
-      }
+      fail(cause, "could not load picks");
     } finally {
       setBusy(false);
     }
@@ -214,11 +206,7 @@ export function PlayPage() {
       setNotice(null);
       setPhase("ended");
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 404) {
-        await lost();
-      } else {
-        setError(cause instanceof Error ? cause.message : "could not end the session");
-      }
+      fail(cause, "could not end the session");
     } finally {
       setBusy(false);
     }

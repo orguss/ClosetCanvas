@@ -15,11 +15,14 @@ from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import SQLAlchemyError
 
 from closet_shared.catalog import load_products
 from closet_shared.db import DatabaseSettings, connect
 from closet_site.recommendation import (
+    IMAGE_URL_PREFIX,
     PostgresSessions,
     RecommenderService,
     RecommenderSettings,
@@ -99,13 +102,30 @@ def create_app(
         app.include_router(extra)
     register_error_handlers(app)
 
+    # Handled here so that the server does not log the traceback: Postgres quotes the
+    # offending row, session ID included, in the error text.
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+        original = getattr(exc, "orig", None)
+        diagnostics = getattr(original, "diag", None)
+        _access.error(
+            "database_error",
+            extra={
+                "error_type": type(original or exc).__name__,
+                "sqlstate": getattr(original, "sqlstate", None),
+                "constraint": getattr(diagnostics, "constraint_name", None),
+                "route": getattr(request.scope.get("route"), "path", "unmatched"),
+            },
+        )
+        return JSONResponse(status_code=500, content={"detail": "database error"})
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
     image_dir = Path(resolved.image_dir)
     if image_dir.is_dir():
-        app.mount("/static/images", StaticFiles(directory=image_dir), name="images")
+        app.mount(IMAGE_URL_PREFIX, StaticFiles(directory=image_dir), name="images")
 
     ui_dir = Path(resolved.ui_dist_dir)
     if ui_dir.is_dir():

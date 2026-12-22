@@ -12,6 +12,7 @@ from closet_site.recommendation.application.factory import (
 )
 from closet_site.recommendation.application.recommender import Recommender
 from closet_site.recommendation.application.recommender_service import (
+    IMAGE_URL_PREFIX,
     RecommenderService,
 )
 from closet_site.recommendation.application.settings import RecommenderSettings
@@ -38,6 +39,7 @@ from closet_site.recommendation.domain.slate import SlateBuilder
 from closet_site.recommendation.domain.types import RankingFeedback
 
 __all__ = [
+    "IMAGE_URL_PREFIX",
     "PICK_COUNT",
     "TEMPLATE_SIZE",
     "BTUCBPolicy",
