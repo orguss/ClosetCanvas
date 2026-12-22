@@ -25,9 +25,7 @@ toward the policy and the learning curve overstates how well the model fits the 
 ## Consequences
 
 - Within a session, the slate (policy order and propensities), the interaction (display
-  order) and the ranking are all stored until Stop deletes them (ADR 0009). The evaluation log
-  keeps the displayed order, the ranking and the session's `display_order`, but not the
-  policy order.
+  order) and the ranking are all stored (ADR 0011).
 - In a shuffled session, "no change" means the user kept the shuffled order (ADR 0007).
 - The simulator calls `recommend` with the model order, and synthetic users rank by utility
   whatever order is shown, so the benchmark does not measure a display-order effect.

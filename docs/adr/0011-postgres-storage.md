@@ -15,7 +15,7 @@ who come back to it, and its catalog is going to grow through a data build that 
 |---|---|---|---|
 | Amazon source files and the working set | Hugging Face, frozen | nobody | never |
 | Products and their embeddings | Postgres | the catalog load | never; marked inactive |
-| Product photos | a folder, `<product_id>.jpg` | the data build | with the product |
+| Product photos | a folder, `<product_id>.jpg` | the data build | never; stored slates still show them |
 | Sessions, slates, rankings, survey scores | Postgres | the app | when their owner deletes them |
 
 - The database is PostgreSQL 18.
@@ -25,7 +25,7 @@ who come back to it, and its catalog is going to grow through a data build that 
   a load is marked inactive. Its row stays because stored slates refer to it.
 - Every product carries the name of the model that made its embedding. A load whose model
   differs from the stored one is refused, because saved tastes are vectors in that model's
-  space.
+  space. A new model needs a new database.
 - Embeddings are stored as float32 bytes. The app reads them into memory at startup and scores
   there; the database does no similarity search.
 - A request that reads or changes a session runs in one transaction that locks the session's

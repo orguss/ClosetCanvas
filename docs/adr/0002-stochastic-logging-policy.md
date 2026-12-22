@@ -45,8 +45,7 @@ Supersedes Revision 1 and the serving decision of ADR 0008.
 - The first slate of each session is the argmax (no propensity noise before the first ranking).
 - Later slates sample slot by slot from the softmax over the MMR scores at `temperature`
   (`CC_TEMPERATURE`). Each slot's probability and the slate propensity are stored with the
-  slate in the session data, which Stop deletes. The evaluation log records each round's
-  temperature but not the propensities.
+  slate (ADR 0011).
 - The default temperature was 1.0 until the temperature sweep
   (`docs/results/temperature-sweep/summary.json`) set it to 2.0: the largest value on the grid
   0 to 2 whose round-30 regret stayed within 0.3 of `τ = 0` and whose anchor retention was not
@@ -54,5 +53,4 @@ Supersedes Revision 1 and the serving decision of ADR 0008.
   softmax runs.
 - The random arm is unchanged.
 
-Off-policy evaluation needs logged propensities, and none reach the evaluation log, so pilot
-data does not support off-policy evaluation.
+Off-policy evaluation of pilot data has the propensities it needs, and no script computes it.

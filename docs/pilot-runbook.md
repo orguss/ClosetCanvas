@@ -1,87 +1,73 @@
-# Pilot runbook (local)
+# Pilot runbook
 
 ## Start
 
-Development (two processes, loopback only):
+The app needs Postgres with the catalog loaded. `README.md` has the setup.
 
 ```bash
+make up               # Postgres, the API and the UI in containers, on http://127.0.0.1:8000
+```
+
+From source:
+
+```bash
+make db               # Postgres in a container, with the catalog loaded
 make dev              # API on http://127.0.0.1:8000, UI on http://127.0.0.1:5173
 ```
 
-`make dev` runs the API with `fastapi dev`, which restarts the server when a Python file
-changes. A restart deletes every session. Do not use it for tester sessions.
-
-Container (one process, loopback only):
-
-```bash
-make up               # docker compose up --build
-```
+`make dev` restarts the API when a Python file changes, which fails a request in progress. Use
+`make pilot` for tester sessions.
 
 Check health: `curl -fsS http://127.0.0.1:8000/health` returns `{"status":"ok"}`.
-
-Run one worker only. The server refuses to start if `WEB_CONCURRENCY` is greater than 1.
 
 ## Pilot arms
 
 For the randomized comparison, start with `make pilot`. It runs the same UI as `make dev`,
 serves the API with `fastapi run` (no reload), and sets `CC_ARM_MODE=ab`,
-`CC_DISPLAY_ORDER=ab` and `CC_SIM_ENABLED=false` for that run. Each session is then assigned
-`learned` or `random` by HMAC, and independently `model` or `random` display order
-(`docs/evaluation.md`). Neither assignment can be recomputed from the logs. The Simulator
-page and its API are off. For normal local use, run `make dev`; the app default is `learned`,
-so no arm split happens.
+`CC_DISPLAY_ORDER=ab` and `CC_SIM_ENABLED=false` for that run. Each new session is then assigned
+`learned` or `random`, and independently `model` or `random` display order
+(`docs/evaluation.md`). The Simulator page and its API are off. The app default is `learned`, so
+`make dev` runs no split.
 
-With the container, set the same three in the shell before `make up`:
+With the containers, set the same three in the shell before `make up`:
 `CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab CC_SIM_ENABLED=false make up`.
 
-The browser tests (`make test`, `npm run e2e`) start their own servers on ports 8001 and 5174
-with a temporary evaluation log, so they never write to a running pilot's log.
+The browser tests write sessions to the database in `CC_E2E_DATABASE_URL`. Never set it to the
+pilot's database.
 
 ## Pilot start
 
-Before the first tester session:
-
-- Cache the product images: `uv run --locked python scripts/cache_images.py`. A product without
-  a cached image is loaded from the image host (Amazon's CDN), which then sees the tester's IP
-  address.
-- Record the pilot-start timestamp below, in UTC with its offset (for example
-  `2026-12-22T09:00:00+00:00`). The analysis excludes every row before it.
+Record the pilot-start timestamp below, in UTC with its offset (for example
+`2026-12-22T09:00:00+00:00`). The analysis excludes every row before it.
 
 Pilot start: not yet recorded.
 
 ## Stop
 
-- Testers press Stop: their session data is deleted.
-- Stop the server (Ctrl-C, or `docker compose down`): all session data is
-  deleted at shutdown, and again at the next start.
-- The evaluation log is never deleted by the app.
+Testers press Stop, which ends their session and keeps it. The server can be stopped and started
+at any time: open sessions continue where they were.
 
-## Session data
+## Delete a session
 
-Location: `data/local/sessions/`. One directory per session, named by the SHA-256 of
-the session ID. You should not need to inspect it. Deletion uses `rmtree`, which removes the
-files but is not a secure erase. Do not rely on it for sensitive data.
-
-## Evaluation log
-
-Location: `data/local/evaluation/`. Append-only JSON Lines.
-
-Back up (copies only the log files):
+Testers can delete their session on the page after Stop. For a tester who has left that page,
+find the session by its time and delete it:
 
 ```bash
-uv run --locked python scripts/backup_evaluation_log.py data/local/evaluation data/local/backups
+docker compose exec db psql -U closetcanvas -c \
+  "SELECT session_id, created_at, ended_at, department, round_count FROM sessions ORDER BY created_at"
+curl -X DELETE http://127.0.0.1:8000/api/v1/sessions/<session_id>
 ```
 
-Restore into an empty directory (refuses to overwrite existing files):
+## Back up and restore
+
+Rankings exist only in the database. Keep the copy on another machine.
 
 ```bash
-uv run --locked python scripts/restore_evaluation_log.py data/local/backups/evaluation-<stamp> data/local/evaluation
+docker compose exec -T db pg_dump -U closetcanvas -Fc closetcanvas > closetcanvas.dump
+docker compose exec -T db pg_restore -U closetcanvas -d closetcanvas --clean --if-exists < closetcanvas.dump
 ```
 
-## Reset
-
-To reset the app, stop the server and delete `data/local/sessions/`. Do not delete
-`data/local/evaluation/` during a pilot. Move it aside with the backup script first.
+`docker compose down` keeps the database. `docker compose down --volumes` deletes it.
 
 ## Analysis
 
@@ -89,11 +75,5 @@ Pass the pilot-start timestamp recorded above. `--since` rejects a timestamp wit
 offset. What the script compares and excludes: `docs/evaluation.md`.
 
 ```bash
-uv run --locked python scripts/analyze_pilot.py --evaluation-dir data/local/evaluation --since <pilot-start>
+uv run --locked python scripts/analyze_pilot.py --since <pilot-start>
 ```
-
-## Container notes
-
-- The container runs as uid 10001. The host directory `data/local/evaluation` must be writable
-  by that uid, or the first ranking fails with a permission error.
-- The catalog is mounted read-only from `data/embeddings/embeddinggemma2_1k_v1`.

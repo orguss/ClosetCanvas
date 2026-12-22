@@ -19,15 +19,19 @@ it and creates a GitHub Release whose notes are that version's section below.
   `docs/results/temperature-sweep/`). Each earlier showing of a
   product costs a 0.5 score penalty, and a product is shown at most twice per session.
 - Department question at session start (Men, Women or Prefer not to say). It filters the
-  session's slates and is not written to the evaluation log.
+  session's slates.
 - Onboarding: the user picks 3 of 9 products spread over the catalog before the first slate.
   The picks seed the preference.
 - Stop rule: a session settles after two unchanged slates and ends on Stop or after 30 rankings.
-- Session data is deleted on Stop and at server start and stop. The anonymized evaluation log
-  is kept (`data/local/evaluation/`).
+- Products, sessions, rankings and survey scores are stored in PostgreSQL 18
+  (`CC_DATABASE_URL`, required). Sessions survive a restart and are kept until deleted, with a
+  button on the page after Stop or `DELETE /api/v1/sessions/{id}`.
+- `python -m closet_canvas migrate` updates the tables, and `load-catalog` makes a catalog
+  directory the served catalog, leaving out products without a photo.
+- A 409 from the session API carries a `code` that says why the request was refused.
 - Pilot support: `make pilot`, a 50/50 learned vs random arm split (`CC_ARM_MODE=ab`), a
   display-order split (`CC_DISPLAY_ORDER`), a 1–5 survey after Stop, analysis and dry-run
-  scripts, evaluation-log backup and restore scripts, and an HTTP load test.
+  scripts, and an HTTP load test.
 - React UI: a Play page (department question, onboarding, ranking by drag or up/down buttons,
   Stop and survey), a Simulator page (behind `CC_SIM_ENABLED`, loaded on demand) and an About
   page.
@@ -52,15 +56,16 @@ it and creates a GitHub Release whose notes are that version's section below.
 - `HF_TOKEN` is needed only for size extraction: the command checks it when it starts, and the
   web app checks it at startup when `CC_SIZING_ENABLED=true`.
 - `scripts/extract_size_chart_images.py`: finds size-chart images from their OCR text.
-- `docker-compose.yml` service on 127.0.0.1:8000, with the catalog and images mounted read-only,
-  the evaluation log mounted, and named volumes for OCR weights and the dataset cache.
-- `Makefile` targets: `dev`, `pilot`, `api`, `ui`, `test` and `up`.
+- `docker-compose.yml`: Postgres, a setup step that updates the tables and loads the catalog, and
+  the app on 127.0.0.1:8000, with named volumes for the database, OCR weights and the dataset
+  cache.
+- `Makefile` targets: `dev`, `pilot`, `api`, `ui`, `db`, `test` and `up`.
 - Ruff lint and format, run by pre-commit.
 - CI on pushes to `main` and on pull requests: ruff, pytest, frontend typecheck, build, unit and
   browser tests, a container smoke test, a smoke benchmark and an image build. Pushes to `main`
   publish the image to GHCR as `latest` and `sha-<commit>`; a version bump adds a version tag
   and a GitHub Release. PR titles are checked against Conventional Commits.
-- Docs: design doc, model card, data flow, ADRs 0001-0010, evaluation method
+- Docs: design doc, model card, data flow, ADRs 0001-0011, evaluation method
   (`docs/evaluation.md`), pilot runbook and data notice, benchmark results.
 
 ### Changed

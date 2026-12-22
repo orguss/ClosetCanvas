@@ -4,7 +4,7 @@
 
 This document follows data from the Amazon Reviews 2023 product and review files to the
 processed datasets, then from the 1,000-item catalog the app serves through a recommendation
-session to the evaluation log. It covers the data lifecycle only, and leaves out
+session to the database. It covers the data lifecycle only, and leaves out
 architecture, deployment and model internals.
 
 ## Data Pipeline Diagram
@@ -113,10 +113,10 @@ flowchart TD
         FEEDBACK --> UPDATE["Update Session Preference"]
         UPDATE --> SCORING
 
-        SLATE --> SESSION["Session Data<br/>Deleted at Stop"]
+        SLATE --> SESSION["Sessions in Postgres<br/>Kept until deleted"]
         UPDATE --> SESSION
 
-        FEEDBACK --> LOGS["Evaluation Log<br/>rounds.jsonl · surveys.jsonl"]
+        FEEDBACK --> SESSION
     end
 
     %% =================================================
@@ -125,7 +125,7 @@ flowchart TD
     subgraph LEARNING["07  FUTURE POLICY LEARNING"]
         direction TB
 
-        LOGS --> TRAJECTORIES["Construct Learning Records<br/>Slate, ranking, preference hash<br/>and policy version"]
+        SESSION --> TRAJECTORIES["Construct Learning Records<br/>Slate, ranking, propensity<br/>and policy version"]
 
         TRAJECTORIES --> POLICY["Offline Policy Evaluation<br/>RL / Contextual-Bandit Training"]
 
@@ -156,7 +156,7 @@ flowchart TD
     INTERACTIONS -.-> CHECKS
     STORE -.-> VERSION
     METRICS -.-> VERSION
-    LOGS -.-> VERSION
+    SESSION -.-> VERSION
 
     %% =================================================
     %% NODE COLORS
@@ -177,7 +177,7 @@ flowchart TD
     class FILTER,JOIN,PRODUCTS,INTERACTIONS processed
     class SAMPLE,IMAGEENC,STORE embedding
     class SIM,BENCH,METRICS offline
-    class USER,FILTERING,SCORING,SLATE,FEEDBACK,UPDATE,SESSION,LOGS online
+    class USER,FILTERING,SCORING,SLATE,FEEDBACK,UPDATE,SESSION online
     class TRAJECTORIES,POLICY,UPDATED learning
     class CHECKS,VERSION quality
 
@@ -228,10 +228,10 @@ flowchart TD
   unresolved), and the processed metadata and review datasets.
 - **Served catalog:** the 1,000-item catalog with its image embeddings, built outside this
   repository.
-- **Session:** the department question and onboarding, ranked slates, and a preference that
-  lives only as long as the session.
-- **Evaluation:** the offline benchmark on simulated users, and the evaluation log of ranked
-  rounds and survey answers (`docs/evaluation.md`).
+- **Session:** the department question and onboarding, ranked slates, and the preference learned
+  from them, stored in Postgres.
+- **Evaluation:** the offline benchmark on simulated users, and the pilot analysis of stored
+  sessions (`docs/evaluation.md`).
 
 ## Stage 1: Source Data
 
@@ -294,8 +294,8 @@ No code in this repository reads the processed files.
 
 ## Stage 4: Served Catalog and Embeddings
 
-No code in this repository builds embeddings. The app and the benchmark read the 1,000-item
-catalog in `data/embeddings/embeddinggemma2_1k_v1/` (ADR 0001):
+No code in this repository builds embeddings. The benchmark reads the 1,000-item catalog in
+`data/embeddings/embeddinggemma2_1k_v1/` (ADR 0001):
 
 - `product_catalog.parquet`: product metadata, including `parent_asin`, `title`,
   `features_text`, `categories`, `clothing_type`, `department` and `main_image_url`;
@@ -311,15 +311,18 @@ inside `details` (values such as `womens`, shown in
 `scripts/raw_data/view_raw_metadata_v1.ipynb`); how the sample derived its column is not
 recorded here.
 
-`scripts/cache_images.py` downloads each product's main image to `data/images/`, so the app
-can serve images locally.
+`scripts/cache_images.py` downloads each product's main image to `data/images/`, which the app
+serves.
+
+`python -m closet_canvas load-catalog` copies the catalog into Postgres, where the app reads it
+(ADR 0011). It leaves out products without a photo.
 
 ## Stage 5: Offline Evaluation
 
 The benchmark runs simulated users against the served catalog (`docs/evaluation.md`). Their
 utility comes from random catalog items used as anchors, the catalog's `department` and
 `clothing_type`, and per-item noise. No Amazon rating enters it, and simulated feedback never
-enters the evaluation log. Results are in `docs/results/` and `docs/benchmark-results.md`.
+enters the database. Results are in `docs/results/` and `docs/benchmark-results.md`.
 
 `scripts/fit_personas.py` fits one anchor per user from a ratings file and reports how
 coherent the anchors are. The benchmark does not use the fitted anchors.
@@ -333,28 +336,21 @@ coherent the anchors are. The benchmark does not use the fitted anchors.
 3. Candidates are the products of the session's department (matched against a product's
    `department`, `main_category` and `categories`) shown fewer than twice. The learned arm
    takes the 100 closest to the preference; the random arm draws uniformly.
-4. The policy scores the candidates and builds a slate of five, stored in session data with
-   its selection probabilities. The tester sees it in model order or shuffled.
-5. The tester's ranking updates the session's preference and policy state, and one line is
-   appended to `data/local/evaluation/rounds.jsonl`.
-6. Stop appends a stop line and, if given, the survey answer to `surveys.jsonl`, then deletes
-   the session directory.
+4. The policy scores the candidates and builds a slate of five, stored with its selection
+   probabilities. The tester sees it in model order or shuffled.
+5. The tester's ranking, the preference and policy state it updates, and the round count are
+   saved in one transaction.
+6. Stop ends the session and stores the survey score, if given. The session is kept until it is
+   deleted.
 
-Session data (preference, slates, rankings) lives in one directory per session under
-`data/local/sessions/`. Stop deletes it, and so does starting or stopping the server
-(`docs/adr/0009-session-scoped-local-data.md`). No preference outlives its session. The
-evaluation log is kept; `docs/pilot-data-notice.md` lists its fields.
-
-**Output:** the evaluation log: anonymized ranked rounds, stops and survey answers.
+**Output:** sessions in Postgres (ADR 0011). `docs/pilot-data-notice.md` lists what they hold.
 
 ## Stage 7: Future Learning and Policy Improvement
 
-A later extension can build learning records from the evaluation log (displayed slate,
-ranking, preference hash, policy version) for contextual-bandit or reinforcement
-learning experiments, and validate updated policies before serving them. The log holds no
-selection probabilities, so off-policy evaluation from it would need them logged first.
-Historical Amazon ratings do not provide the logged actions and feedback that online
-learning needs.
+A later extension can build learning records from the stored sessions (displayed slate, ranking,
+propensity, policy version) for contextual-bandit or reinforcement learning experiments, and
+validate updated policies before serving them. Historical Amazon ratings do not provide the
+logged actions and feedback that online learning needs.
 
 ## Cross-Cutting: Data Quality and Versioning
 
@@ -362,5 +358,5 @@ learning needs.
   and print a report to the terminal.
 - Dataset versions are in the file names (`_v1`, `_V2`).
 - The catalog manifest records the embedding model snapshot. Each benchmark run's manifest
-  records the git SHA and the config and catalog digests. Each evaluation-log round records
+  records the git SHA and the config and catalog digests. Each stored slate records
   `policy_name` and `policy_version`.
