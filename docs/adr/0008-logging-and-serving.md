@@ -3,7 +3,8 @@
 Status: Accepted. It settled the serving question that ADR 0002 Revision 1 left open, and
 made the model's order the default display in place of ADR 0005's shuffle. Its serving
 decision is superseded by ADR 0002 Revision 2 (2026-12-17): every slate after the first in a
-session is sampled at `CC_TEMPERATURE`. The arm, logging and survey decisions stand.
+session is sampled at `CC_TEMPERATURE`. The evaluation log and the survey record are superseded by
+ADR 0011. The arm and display-order decisions stand.
 
 ## Context
 
