@@ -4,7 +4,9 @@ from alembic import command
 from alembic.config import Config
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Connection, Engine, create_engine
+
+from closet_shared.db.roles import grant_roles
 
 
 class DatabaseSettings(BaseSettings):
@@ -29,8 +31,13 @@ def alembic_config() -> Config:
 
 
 def migrate(engine: Engine) -> None:
-    """Bring the schema to the newest migration, in one transaction."""
-    config = alembic_config()
+    """Bring the schema to the newest migration and grant the roles, in one transaction."""
     with engine.begin() as connection:
-        config.attributes["connection"] = connection
-        command.upgrade(config, "head")
+        migrate_connection(connection)
+
+
+def migrate_connection(connection: Connection) -> None:
+    config = alembic_config()
+    config.attributes["connection"] = connection
+    command.upgrade(config, "head")
+    grant_roles(connection)

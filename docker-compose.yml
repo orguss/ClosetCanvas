@@ -18,17 +18,19 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # Creates or updates the tables, then exits.
+  # Creates or updates the tables and the two logins below, then exits.
   migrate:
     image: closetcanvas-site
     build: &site-build
       context: .
       dockerfile: site/Dockerfile
     command: ["python", "-m", "closet_shared.db"]
-    environment: &database
+    environment:
       CC_DATABASE_URL: postgresql://closetcanvas@db/closetcanvas
       # Read by the Postgres client library, so any character is allowed in it.
       PGPASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      CC_SITE_DB_PASSWORD: ${SITE_DB_PASSWORD:?set it in .env}
+      CC_PIPELINE_DB_PASSWORD: ${PIPELINE_DB_PASSWORD:?set it in .env}
     depends_on:
       db:
         condition: service_healthy
@@ -41,7 +43,9 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      <<: *database
+      # This login reads products and reads and writes sessions.
+      CC_DATABASE_URL: postgresql://closet_site@db/closetcanvas
+      PGPASSWORD: ${SITE_DB_PASSWORD:?set it in .env}
       CC_POLICY: ${CC_POLICY:-btucb}
       CC_PREFERENCE_VARIANT: ${CC_PREFERENCE_VARIANT:-gradient}
       CC_ARM_MODE: ${CC_ARM_MODE:-learned}
@@ -70,7 +74,9 @@ services:
       dockerfile: pipeline/Dockerfile
     command: ["load-catalog", "/data/catalog", "/data/images"]
     environment:
-      <<: *database
+      # This login reads and writes products and cannot see sessions.
+      CC_DATABASE_URL: postgresql://closet_pipeline@db/closetcanvas
+      PGPASSWORD: ${PIPELINE_DB_PASSWORD:?set it in .env}
     volumes:
       - ./data/embeddings/embeddinggemma2_1k_v1:/data/catalog:ro
       - ./data/images:/data/images:ro

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from sqlalchemy import Engine, make_url, text
+from sqlalchemy import Engine, event, make_url, text
 
 from closet_shared.catalog.product_catalog import ProductCatalog
 from closet_shared.db import connect, metadata, migrate, products
@@ -170,3 +170,26 @@ def stock(database: Engine) -> Callable[[Iterable[str]], None]:
             connection.execute(products.insert(), rows)
 
     return insert_products
+
+
+@pytest.fixture
+def database_as(
+    database: Engine, postgres_url: str
+) -> Iterator[Callable[[str], Engine]]:
+    """Connect to the test database with only a role's privileges."""
+    engines = []
+
+    def connect_as(role: str) -> Engine:
+        engine = connect(postgres_url)
+
+        @event.listens_for(engine, "connect")
+        def set_role(connection, _record) -> None:
+            connection.execute(f"SET ROLE {role}")
+            connection.commit()
+
+        engines.append(engine)
+        return engine
+
+    yield connect_as
+    for engine in engines:
+        engine.dispose()

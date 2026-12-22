@@ -57,14 +57,15 @@ def stocked(database):
 
 
 @pytest.fixture
-def start_service(settings, stocked):
-    """Start a service on the stored data, as a server start does."""
+def start_service(settings, stocked, database_as):
+    """Start a service on the stored data, with the site's database privileges."""
+    engine = database_as("closet_site")
 
     def start() -> RecommenderService:
         return RecommenderService(
-            catalog=load_products(stocked),
+            catalog=load_products(engine),
             settings=settings,
-            sessions=PostgresSessions(stocked),
+            sessions=PostgresSessions(engine),
             salt=SALT,
         )
 
