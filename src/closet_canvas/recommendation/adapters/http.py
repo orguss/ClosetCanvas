@@ -109,6 +109,7 @@ def get_session(session_id: str, service: ServiceDep) -> SessionStatus:
         pending_slate=pending,
         department=view.department,
         onboarding_required=view.onboarding_required,
+        ended=view.ended,
     )
 
 
@@ -206,6 +207,11 @@ def stop_session(
     return {"state": "stopped"}
 
 
+@router.delete("/sessions/{session_id}", status_code=204)
+def delete_session(session_id: str, service: ServiceDep) -> None:
+    service.delete_session(session_id)
+
+
 @router.get("/catalog/{product_id}", response_model=ProductResponse)
 def get_product(product_id: str, service: ServiceDep) -> ProductResponse:
     return ProductResponse(**service.product(product_id))
@@ -220,7 +226,9 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(ConflictError)
     async def _conflict(_: Request, exc: ConflictError):
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
+        return JSONResponse(
+            status_code=409, content={"detail": str(exc), "code": exc.code}
+        )
 
     @app.exception_handler(InvalidRankingError)
     async def _invalid(_: Request, exc: InvalidRankingError):

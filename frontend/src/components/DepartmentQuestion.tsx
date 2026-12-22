@@ -5,14 +5,13 @@ interface Props {
   onChoose: (department: Department | null) => void;
 }
 
-/** First question of a session. The answer filters this session only and is never logged. */
+/** First question of a session. The answer filters this session only. */
 export function DepartmentQuestion({ busy, onChoose }: Props) {
   return (
     <fieldset className="survey" disabled={busy}>
       <legend>Which section should we show you?</legend>
       <p className="survey-hint">
-        Your answer limits this session to one section. It is deleted when the session ends and is not written to the
-        evaluation log.
+        Your answer limits this session to one section. It is saved with your rankings, and deleted with them.
       </p>
       <div className="actions">
         <button type="button" onClick={() => onChoose("Men")}>

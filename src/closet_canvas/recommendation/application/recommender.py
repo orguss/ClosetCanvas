@@ -425,7 +425,8 @@ class Recommender:
     ) -> UserPreferenceState:
         """Learn from one ranking and save it. A slate can be ranked once.
 
-        Callers serialize calls for the same user; the storage holds no lock.
+        Two calls for one user must not overlap. The live app keeps the session open,
+        and so locked, for the whole call.
         """
 
         if not isinstance(feedback, RankingFeedback):
@@ -483,18 +484,14 @@ class Recommender:
         if user_state is None:
             raise ValueError("No stored preference state exists for this user.")
 
+        if slate.decision_state is None:
+            raise ValueError("The slate does not say what taste it was built from.")
+
         # Policy updates use the state and pool recorded at decision time, so
         # feedback on an older slate is not scored against later preferences.
-        if slate.decision_state is not None:
-            decision_state = slate.decision_state
-            pool_ids = slate.candidate_product_ids or interaction.displayed_product_ids
-        else:
-            decision_state = user_state
-            pool_ids = interaction.displayed_product_ids
-
         context = self.create_policy_context(
-            user_state=decision_state,
-            product_ids=pool_ids,
+            user_state=slate.decision_state,
+            product_ids=slate.candidate_product_ids,
         )
 
         latest_policy_state = self.storage.load_policy_state(

@@ -1,8 +1,15 @@
 """Learning a user's taste from ranked slates, and the sessions that serve them."""
 
-from closet_canvas.recommendation.adapters.factory import build_recommender_from_configs
 from closet_canvas.recommendation.adapters.http import register_error_handlers, router
 from closet_canvas.recommendation.adapters.memory import InMemoryStorage
+from closet_canvas.recommendation.adapters.postgres import (
+    PostgresSessions,
+    read_rounds,
+    read_surveys,
+)
+from closet_canvas.recommendation.application.factory import (
+    build_recommender_from_configs,
+)
 from closet_canvas.recommendation.application.recommender import Recommender
 from closet_canvas.recommendation.application.recommender_service import (
     RecommenderService,
@@ -40,6 +47,7 @@ __all__ = [
     "InMemoryStorage",
     "LinUCBPolicy",
     "PolicyConfig",
+    "PostgresSessions",
     "PreferenceConfig",
     "PreferenceEstimator",
     "RandomPolicy",
@@ -50,6 +58,8 @@ __all__ = [
     "SlateBuilder",
     "SlateConfig",
     "build_recommender_from_configs",
+    "read_rounds",
+    "read_surveys",
     "register_error_handlers",
     "router",
     "select_template",

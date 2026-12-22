@@ -6,8 +6,10 @@ import numpy as np
 import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.recommendation.adapters.factory import build_recommender_from_configs
 from closet_canvas.recommendation.adapters.memory import InMemoryStorage
+from closet_canvas.recommendation.application.factory import (
+    build_recommender_from_configs,
+)
 from closet_canvas.recommendation.domain.config import PolicyConfig, SlateConfig
 from closet_canvas.recommendation.domain.strata import assign_strata
 

@@ -94,47 +94,6 @@ def test_state_rejects_empty_prior() -> None:
         UserPreferenceState(user_id="user-1", prior=())
 
 
-def test_prior_round_trips_through_storage(tmp_path) -> None:
-    from closet_canvas.recommendation.adapters.storage import (
-        JsonStorage,
-        StorageConfig,
-    )
-
-    storage = JsonStorage(StorageConfig(directory=tmp_path))
-    state = _state_with_prior((0.0, 1.0))
-    storage.save_preference_state(state)
-
-    loaded = storage.load_preference_state("user-1")
-
-    assert loaded is not None
-    assert loaded.prior == (0.0, 1.0)
-
-
-def test_version_one_record_loads_without_prior(tmp_path) -> None:
-    import json
-
-    from closet_canvas.recommendation.adapters.storage import (
-        JsonStorage,
-        StorageConfig,
-    )
-
-    storage = JsonStorage(StorageConfig(directory=tmp_path))
-    storage.save_preference_state(_state_with_prior(None))
-    record_files = [p for p in tmp_path.rglob("*.json") if "preference" in str(p)]
-    assert record_files, "preference record not written"
-
-    path = record_files[0]
-    record = json.loads(path.read_text(encoding="utf-8"))
-    record["schema_version"] = 1
-    record["data"].pop("prior", None)
-    path.write_text(json.dumps(record), encoding="utf-8")
-
-    loaded = storage.load_preference_state("user-1")
-
-    assert loaded is not None
-    assert loaded.prior is None
-
-
 def test_step_cap_limits_change_after_onboarding(catalog: MockCatalog) -> None:
     feedback = make_feedback(("A", "B", "C"))
     capped = PreferenceEstimator(PreferenceConfig(max_step=0.05))

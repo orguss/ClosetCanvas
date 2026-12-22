@@ -1,7 +1,7 @@
 import os
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import Engine, make_url, text
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
+from closet_canvas.catalog.adapters.products_table import products
 from closet_canvas.platform import connect, metadata, migrate
 
 # The sizing settings (closet_canvas.sizing.application.settings) are built at import,
@@ -148,3 +149,25 @@ def database(_migrated: Engine) -> Engine:
     with _migrated.begin() as connection:
         connection.execute(text(f"TRUNCATE {tables}"))
     return _migrated
+
+
+@pytest.fixture
+def stock(database: Engine) -> Callable[[Iterable[str]], None]:
+    """Insert bare product rows, which stored slates must refer to."""
+
+    def insert_products(product_ids: Iterable[str]) -> None:
+        rows = [
+            {
+                "product_id": product_id,
+                "title": product_id,
+                "categories": [],
+                "embedding": b"",
+                "embedding_model": "test",
+                "active": True,
+            }
+            for product_id in product_ids
+        ]
+        with database.begin() as connection:
+            connection.execute(products.insert(), rows)
+
+    return insert_products

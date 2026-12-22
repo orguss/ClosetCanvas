@@ -36,7 +36,7 @@ def user_state(timestamp):
 
 
 @pytest.fixture
-def recommendation_slate(timestamp):
+def recommendation_slate(timestamp, user_state):
     return RecommendationSlate(
         recommendation_id="recommendation-1",
         user_id="user-1",
@@ -47,6 +47,8 @@ def recommendation_slate(timestamp):
         policy_name="linucb",
         policy_version="1.0",
         created_at=timestamp,
+        decision_state=user_state,
+        candidate_product_ids=("product-1", "product-2"),
     )
 
 
@@ -709,17 +711,6 @@ class TestDecisionTimeContext:
 
         context = components["policy"].update.call_args.kwargs["context"]
         assert context.user_state.preference == (0.0, 0.0, 1.0)
-
-    def test_legacy_slate_falls_back_to_current_state(
-        self,
-        components,
-        feedback,
-        user_state,
-    ):
-        components["recommender"].process_feedback(feedback)
-
-        context = components["policy"].update.call_args.kwargs["context"]
-        assert context.user_state == user_state
 
 
 def _random_catalog(

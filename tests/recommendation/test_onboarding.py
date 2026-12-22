@@ -104,7 +104,7 @@ def test_invalid_picks_are_rejected(picked, message) -> None:
 
 
 def test_onboarding_seeds_preference_toward_picks() -> None:
-    from closet_canvas.recommendation.adapters.factory import (
+    from closet_canvas.recommendation.application.factory import (
         build_recommender_from_configs,
     )
     from closet_canvas.recommendation.domain.config import (

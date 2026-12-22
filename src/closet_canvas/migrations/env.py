@@ -2,7 +2,9 @@
 
 from alembic import context
 
-import closet_canvas.catalog  # noqa: F401  (registers its tables on the metadata)
+# Imported to register their tables on the metadata.
+import closet_canvas.catalog  # noqa: F401
+import closet_canvas.recommendation  # noqa: F401
 from closet_canvas.platform import DatabaseSettings, connect, metadata
 
 
