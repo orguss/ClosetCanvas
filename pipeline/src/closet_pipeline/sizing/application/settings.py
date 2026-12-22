@@ -5,7 +5,7 @@ import os
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# APP_ENV_FILE="" turns off .env loading; tests/conftest.py sets it.
+# APP_ENV_FILE="" turns off .env loading; conftest.py sets it.
 _ENV_FILE = os.getenv("APP_ENV_FILE", ".env") or None
 
 

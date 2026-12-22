@@ -258,14 +258,9 @@ display order or variant stops it there.
 | `CC_MAX_SHOWINGS` | 2 | Showings after which a product is ineligible (§7). |
 | `CC_PREFERENCE_VARIANT` | `gradient` | Estimator variant (§3). |
 | `CC_SEED` | 0 | Seed of every per-request draw (§13). |
-| `CC_SIM_ENABLED` | true | Simulator routes under `/api/v1/sim` (§15). |
-| `CC_SIZING_ENABLED` | false | Size-extraction job routes. |
 
 `CC_DATABASE_URL` is required. `CC_IMAGE_DIR` and `CC_UI_DIST_DIR` set paths, and `CC_CORS_ORIGINS` the allowed browser origins. `make pilot` sets
-`CC_ARM_MODE=ab`, `CC_DISPLAY_ORDER=ab` and `CC_SIM_ENABLED=false`.
-
-`HF_TOKEN` is needed only for size extraction. The app checks it at startup when
-`CC_SIZING_ENABLED` is true, and the `size-extraction` command checks it when it starts.
+`CC_ARM_MODE=ab` and `CC_DISPLAY_ORDER=ab`.
 
 Fixed in serving: settling after 2 unchanged rankings, the round cap of 30, a 9-product template
 with 3 picks, `λ_r = 1.0`, and the estimator's learning rate 0.1, 100 steps and `λ_p = 0.01`.
@@ -306,8 +301,6 @@ products, not fitted ones.
 - BT-UCB and LinUCB keep diagonal approximations of their matrices.
 - Retrieval is an exact search over 1,000 products; a larger catalog needs approximate
   nearest-neighbour retrieval.
-- With the simulator on, serving is one process: simulator runs live in its memory, and the app
-  refuses to start when `WEB_CONCURRENCY` is above 1.
 - Every session starts cold: there are no accounts, so one visit does not inform the next.
 - Off-policy estimates are not computed from stored sessions; the randomized arm comparison is
   the evidence.
@@ -326,3 +319,4 @@ products, not fitted ones.
 - ADR 0009: session-scoped data (superseded by ADR 0011).
 - ADR 0010: department question and nine-product onboarding.
 - ADR 0011: live data in Postgres, photos on disk.
+- ADR 0012: the live site and the data pipeline are separate programs.

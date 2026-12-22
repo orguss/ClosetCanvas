@@ -11,7 +11,7 @@ make up               # Postgres, the API and the UI in containers, on http://12
 From source:
 
 ```bash
-make db               # Postgres in a container, with the catalog loaded
+make catalog          # Postgres in a container, with the catalog loaded
 make dev              # API on http://127.0.0.1:8000, UI on http://127.0.0.1:5173
 ```
 
@@ -23,14 +23,14 @@ Check health: `curl -fsS http://127.0.0.1:8000/health` returns `{"status":"ok"}`
 ## Pilot arms
 
 For the randomized comparison, start with `make pilot`. It runs the same UI as `make dev`,
-serves the API with `fastapi run` (no reload), and sets `CC_ARM_MODE=ab`,
-`CC_DISPLAY_ORDER=ab` and `CC_SIM_ENABLED=false` for that run. Each new session is then assigned
+serves the API with `fastapi run` (no reload), and sets `CC_ARM_MODE=ab` and
+`CC_DISPLAY_ORDER=ab` for that run. Each new session is then assigned
 `learned` or `random`, and independently `model` or `random` display order
-(`docs/evaluation.md`). The Simulator page and its API are off. The app default is `learned`, so
+(`docs/evaluation.md`). The app default is `learned`, so
 `make dev` runs no split.
 
-With the containers, set the same three in the shell before `make up`:
-`CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab CC_SIM_ENABLED=false make up`.
+With the containers, set the same two in the shell before `make up`:
+`CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab make up`.
 
 The browser tests write sessions to the database in `CC_E2E_DATABASE_URL`. Never set it to the
 pilot's database.
@@ -66,6 +66,15 @@ Rankings exist only in the database. Keep the copy on another machine.
 docker compose exec -T db pg_dump -U closetcanvas -Fc closetcanvas > closetcanvas.dump
 docker compose exec -T db pg_restore -U closetcanvas -d closetcanvas --clean --if-exists < closetcanvas.dump
 ```
+
+Run this after every restore, and on a new server before it too:
+
+```bash
+docker compose run --rm --build migrate
+```
+
+It creates the two database logins, which a backup leaves out, and gives them access to the restored
+tables.
 
 `docker compose down` keeps the database. `docker compose down --volumes` deletes it.
 

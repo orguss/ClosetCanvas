@@ -26,24 +26,27 @@ it and creates a GitHub Release whose notes are that version's section below.
 - Products, sessions, rankings and survey scores are stored in PostgreSQL 18
   (`CC_DATABASE_URL`, required). Sessions survive a restart and are kept until deleted, with a
   button on the page after Stop or `DELETE /api/v1/sessions/{id}`.
-- `python -m closet_canvas migrate` updates the tables, and `load-catalog` makes a catalog
-  directory the served catalog, leaving out products without a photo.
+- `python -m closet_shared.db` updates the tables, and `python -m closet_pipeline load-catalog`
+  makes a catalog directory the served catalog, leaving out products without a photo.
+- The live app, the data pipeline and the simulator are separate packages in a uv workspace
+  (`site`, `pipeline`, `lab`, and `shared` for what they agree on). The app and the pipeline have
+  their own images and database logins.
 - A 409 from the session API carries a `code` that says why the request was refused.
 - Pilot support: `make pilot`, a 50/50 learned vs random arm split (`CC_ARM_MODE=ab`), a
   display-order split (`CC_DISPLAY_ORDER`), a 1–5 survey after Stop, analysis and dry-run
   scripts, and an HTTP load test.
 - React UI: a Play page (department question, onboarding, ranking by drag or up/down buttons,
-  Stop and survey), a Simulator page (behind `CC_SIM_ENABLED`, loaded on demand) and an About
+  Stop and survey), a Simulator page (`make lab` only) and an About
   page.
 - Synthetic-user simulator and paired policy benchmark: regret, pairwise accuracy and coverage,
   paired bootstrap confidence intervals and Holm correction. Simulator runs over HTTP stream
   their progress as server-sent events.
 - Off-policy evaluation (IPS, SNIPS, doubly robust) with simulator validation.
 - Repeat-penalty, temperature and learner-drift sweeps, and ablation configs in
-  `configs/ablation/`.
-- Data-preparation scripts (`scripts/source_data/`, `scripts/raw_data/`,
-  `scripts/processed_data/`) and a product-image cache (`scripts/cache_images.py`).
-- Size-chart extraction (`python -m closet_canvas size-extraction`): downloads listings from a
+  `lab/configs/ablation/`.
+- Data-preparation scripts (`pipeline/scripts/`) and a product-photo download
+  (`python -m closet_pipeline cache-images`).
+- Size-chart extraction (`python -m closet_pipeline size-extraction`): downloads listings from a
   Hugging Face dataset, OCRs each item's last image with PaddleOCR, and has an LLM (via
   litellm) turn the text into a JSON size chart in centimeters, with a `gender` per item.
 - Size labels are re-derived from bust (or waist) against a project-defined table; Boys, Girls
@@ -52,29 +55,28 @@ it and creates a GitHub Release whose notes are that version's section below.
 - Batched size extraction: OCR of one batch overlaps LLM standardization of the previous one,
   each batch is appended to a JSON-lines file, and `--overwrite` starts clean.
 - `HF_TOKEN` is needed only for size extraction, which checks it when it starts.
-- `scripts/extract_size_chart_images.py`: finds size-chart images from their OCR text.
-- `docker-compose.yml`: Postgres, a setup step that updates the tables and loads the catalog, and
-  the app on 127.0.0.1:8000, with named volumes for the database, OCR weights and the dataset
-  cache.
-- `Makefile` targets: `dev`, `pilot`, `api`, `ui`, `db`, `test` and `up`.
+- `python -m closet_pipeline.sizing.chart_images`: finds size-chart images from their OCR text.
+- `docker-compose.yml`: Postgres, a step that updates the tables, and the app on 127.0.0.1:8000.
+  The pipeline runs on request.
+- `Makefile` targets: `dev`, `pilot`, `lab`, `api`, `ui`, `catalog`, `test` and `up`.
 - Ruff lint and format, run by pre-commit.
 - CI on pushes to `main` and on pull requests: ruff, pytest, frontend typecheck, build, unit and
   browser tests, a container smoke test, a smoke benchmark and an image build. Pushes to `main`
   publish the image to GHCR as `latest` and `sha-<commit>`; a version bump adds a version tag
   and a GitHub Release. PR titles are checked against Conventional Commits.
-- Docs: design doc, model card, data flow, ADRs 0001-0011, evaluation method
+- Docs: design doc, model card, data flow, ADRs 0001-0012, evaluation method
   (`docs/evaluation.md`), pilot runbook and data notice, benchmark results.
 
 ### Changed
 
-- The app is `closet_canvas.web` (was `main.py`) and serves the built UI at `/`.
+- The app is `closet_site.web` (was `main.py`) and serves the built UI at `/`.
 - `GET /health` returns `{"status": "ok"}` (was `"chilling"`).
 - The Docker image builds the UI in a first stage and runs as a non-root user (uid 10001) with a
   health check. It no longer copies `data/`; the catalog and images are mounted at run time.
 
 ### Removed
 
-- `data/dataset_converter.py`. `scripts/source_data/convert_source_to_parquet.py` converts the
+- `data/dataset_converter.py`. `pipeline/scripts/source_data/convert_source_to_parquet.py` converts the
   source JSON-lines files to Parquet.
 
 ## [0.1.0] - 2026-09-08

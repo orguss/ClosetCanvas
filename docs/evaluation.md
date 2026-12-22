@@ -151,7 +151,6 @@ Start the app with `make pilot` (`docs/pilot-runbook.md`). It sets, for that run
 - `CC_DISPLAY_ORDER=ab`: independently, each session shows its slates in `model` order
   (the policy's rank) or `random` order (a seeded shuffle of the same five products). The
   hash input is `display:` plus the session ID, so this split is independent of the arm.
-- `CC_SIM_ENABLED=false`: the Simulator page and its API are off.
 
 `make dev` keeps the app defaults, `learned` and `model`, so it runs no split.
 

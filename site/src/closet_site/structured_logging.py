@@ -9,7 +9,7 @@ import json
 import logging
 from typing import Any
 
-LOGGER_NAME = "closet_canvas.recommender"
+LOGGER_NAME = "closet_site"
 _RESERVED = frozenset(vars(logging.makeLogRecord({})))
 
 

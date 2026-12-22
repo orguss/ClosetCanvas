@@ -183,7 +183,7 @@ BUNDLE_PATTERNS = (
     r"\b(top and bottom|shirt and pants|jacket and pants|two[- ]piece)\b",
 )
 
-LOGGER = logging.getLogger("closet_canvas.classification")
+LOGGER = logging.getLogger("closet_pipeline.classification")
 
 
 @dataclass(frozen=True)

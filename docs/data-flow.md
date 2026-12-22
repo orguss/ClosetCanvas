@@ -311,10 +311,10 @@ inside `details` (values such as `womens`, shown in
 `pipeline/scripts/raw_data/view_raw_metadata_v1.ipynb`); how the sample derived its column is not
 recorded here.
 
-`scripts/cache_images.py` downloads each product's main image to `data/images/`, which the app
+`python -m closet_pipeline cache-images` downloads each product's main image to `data/images/`, which the app
 serves.
 
-`python -m closet_canvas load-catalog` copies the catalog into Postgres, where the app reads it
+`python -m closet_pipeline load-catalog` copies the catalog into Postgres, where the app reads it
 (ADR 0011). It leaves out products without a photo.
 
 ## Stage 5: Offline Evaluation

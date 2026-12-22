@@ -46,8 +46,6 @@ Intended for portfolio and research use on the 1,000-item catalog. Not a product
 - The attribute and nuisance terms in the ground truth are chosen by us.
 - The image-only embedding cannot see text attributes (size, fabric, price).
 - BT-UCB is a diagonal approximation of the full covariance.
-- With the simulator on, serving is single-process: the app refuses to start when
-  `WEB_CONCURRENCY` is above 1 (ADR 0011).
 - Retrieval is an exact search over the 1,000-item catalog; a larger catalog needs approximate
   nearest-neighbour retrieval (ADR 0001).
 - Every session starts cold: there are no accounts, so one visit does not inform the next.
@@ -61,12 +59,12 @@ Intended for portfolio and research use on the 1,000-item catalog. Not a product
 - Rankings, survey scores and the taste learned from them are kept until the session is deleted
   (`docs/pilot-data-notice.md`).
 - Product images are fetched from the public Amazon CDN and cached locally by
-  `scripts/cache_images.py` with a generic user agent.
+  `python -m closet_pipeline cache-images` with a generic user agent.
 
 ## Pilot configuration (current)
 
 - `make pilot`: BT-UCB (diagonal) in the learned arm; first slate argmax, later slates sampled at
   temperature 2.0; showing cap 2 and repeat penalty 0.5 (`docs/adr/0007-stop-rule-and-repeat-control.md`,
   `docs/results/repeat-penalty-sweep/`). It sets `CC_ARM_MODE=ab` (learned or random arm per
-  session), `CC_DISPLAY_ORDER=ab` (model or shuffled order per session) and `CC_SIM_ENABLED=false`.
+  session), `CC_DISPLAY_ORDER=ab` (model or shuffled order per session).
 - Simulator results are not evidence about people.
