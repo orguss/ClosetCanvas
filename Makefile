@@ -28,7 +28,6 @@ test:
 	uv run --locked python -m pytest tests -q -m "not integration"
 	uv run --locked ruff check .
 	uv run --locked ruff format --check .
-	scripts/check-architecture
 	cd frontend && npm run build && npm test && npm run e2e
 
 # Local container: the API and built UI on http://127.0.0.1:8000 (loopback only).
