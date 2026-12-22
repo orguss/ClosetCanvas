@@ -1,6 +1,5 @@
 """Tests for recommender integration."""
 
-from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import ANY, Mock
@@ -115,7 +114,6 @@ def components(user_state, recommendation_slate, interaction):
     storage.load_interaction.return_value = interaction
     storage.load_recommendation_slate.return_value = recommendation_slate
     storage.load_feedback.return_value = None
-    storage.feedback_claim.return_value = nullcontext()
 
     recommender = Recommender(
         catalog=catalog,
@@ -278,8 +276,7 @@ class TestRecommendation:
 
         components["slate_builder"].build.assert_called_once()
         components["storage"].save_preference_state.assert_called_once()
-        components["storage"].save_recommendation_slate.assert_called_once()
-        components["storage"].save_interaction.assert_called_once()
+        components["storage"].save_slate.assert_called_once()
 
     def test_first_slate_is_deterministic_later_slates_sample(
         self,
@@ -383,13 +380,6 @@ class TestFeedbackProcessing:
         result = components["recommender"].process_feedback(feedback)
 
         assert result == user_state
-
-        components["storage"].feedback_claim.assert_called_once_with(
-            user_id=feedback.user_id,
-            recommendation_id=feedback.recommendation_id,
-            policy_name="linucb",
-            policy_version="1.0",
-        )
 
         components["feedback_processor"].process.assert_called_once()
         components["storage"].load_feedback.assert_called_once_with(
@@ -917,7 +907,7 @@ class TestServingRules:
         )
         components["slate_builder"].build.return_value = slate
         components["recommender"].recommend(user_id="user-1")
-        return components["storage"].save_interaction.call_args.args[0]
+        return components["storage"].save_slate.call_args.args[1]
 
     def test_displays_slate_in_rank_order(self, components):
         interaction = self._recommend(components)

@@ -24,7 +24,7 @@ from closet_canvas.platform import get_logger
 from closet_canvas.recommendation.adapters.evaluation_log import EvaluationLog
 from closet_canvas.recommendation.adapters.factory import build_recommender_from_configs
 from closet_canvas.recommendation.adapters.storage import (
-    RecommenderStorage,
+    JsonStorage,
     StorageConfig,
 )
 from closet_canvas.recommendation.application.recommender import (
@@ -175,15 +175,15 @@ class RecommenderService:
         digest = hashlib.sha256(session_id.encode("utf-8")).hexdigest()
         return self.session_root / digest
 
-    def _storage(self, session_dir: Path) -> RecommenderStorage:
-        return RecommenderStorage(StorageConfig(directory=session_dir))
+    def _storage(self, session_dir: Path) -> JsonStorage:
+        return JsonStorage(StorageConfig(directory=session_dir))
 
     def _recommender(self, session_dir: Path, arm: str) -> Recommender:
         s = self.settings
         policy_name = s.policy if arm == LEARNED else "random"
         return build_recommender_from_configs(
             self.catalog,
-            session_dir,
+            self._storage(session_dir),
             policy_config=PolicyConfig(
                 name=policy_name,
                 exploration_coefficient=s.exploration,
@@ -671,7 +671,7 @@ def _needs_onboarding(meta: Mapping[str, Any]) -> bool:
     return bool(meta.get("onboard")) and not meta.get("onboarded")
 
 
-def _meta_created_at(storage: RecommenderStorage) -> str:
+def _meta_created_at(storage: JsonStorage) -> str:
     """Keep the original creation time when the session meta is rewritten."""
     meta = storage.read_record(
         storage.directory / SESSION_META_FILE, SESSION_RECORD_TYPE

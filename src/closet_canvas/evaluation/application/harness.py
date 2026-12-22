@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 
@@ -20,13 +19,13 @@ from closet_canvas.evaluation.domain.metrics import (
 from closet_canvas.evaluation.domain.personas import SyntheticUser
 from closet_canvas.kernel import (
     validate_nonnegative_integer,
-    validate_path,
     validate_positive_integer,
 )
 from closet_canvas.recommendation import (
     PICK_COUNT,
     TEMPLATE_SIZE,
     FeedbackConfig,
+    InMemoryStorage,
     PolicyConfig,
     PreferenceConfig,
     RankingFeedback,
@@ -113,7 +112,6 @@ def validate_recommender_configs(
 
 def build_recommender(
     catalog: ProductCatalog,
-    storage_dir: str | Path,
     *,
     policy: str = DEFAULT_POLICY,
     slate_size: int = DEFAULT_SLATE_SIZE,
@@ -130,7 +128,6 @@ def build_recommender(
     exposure_penalty: float = 0.0,
     slate_method: str = "mmr",
 ) -> Recommender:
-    validated_storage = validate_path(storage_dir, "storage_dir")
     validated_seed = validate_nonnegative_integer(seed, "seed")
     policy_config, slate_config = validate_recommender_configs(
         policy=policy,
@@ -148,7 +145,7 @@ def build_recommender(
     )
     return build_recommender_from_configs(
         catalog,
-        validated_storage,
+        InMemoryStorage(),
         policy_config=policy_config,
         slate_config=slate_config,
         seed=validated_seed,

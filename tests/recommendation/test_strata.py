@@ -7,6 +7,7 @@ import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
 from closet_canvas.recommendation.adapters.factory import build_recommender_from_configs
+from closet_canvas.recommendation.adapters.memory import InMemoryStorage
 from closet_canvas.recommendation.domain.config import PolicyConfig, SlateConfig
 from closet_canvas.recommendation.domain.strata import assign_strata
 
@@ -75,11 +76,11 @@ def _catalog() -> ProductCatalog:
     )
 
 
-def test_stratified_pool_covers_both_groups(tmp_path) -> None:
+def test_stratified_pool_covers_both_groups() -> None:
     catalog = _catalog()
     recommender = build_recommender_from_configs(
         catalog,
-        tmp_path,
+        InMemoryStorage(),
         policy_config=PolicyConfig(name="linucb"),
         slate_config=SlateConfig(size=2, candidate_pool_size=4, pool_strata=2),
         seed=1,
@@ -94,11 +95,11 @@ def test_stratified_pool_covers_both_groups(tmp_path) -> None:
     assert len(pool) <= 4
 
 
-def test_nearest_only_pool_does_not_cover_both_groups(tmp_path) -> None:
+def test_nearest_only_pool_does_not_cover_both_groups() -> None:
     catalog = _catalog()
     recommender = build_recommender_from_configs(
         catalog,
-        tmp_path,
+        InMemoryStorage(),
         policy_config=PolicyConfig(name="linucb"),
         slate_config=SlateConfig(size=2, candidate_pool_size=4, pool_strata=1),
         seed=1,
@@ -115,13 +116,13 @@ def test_exposure_penalty_needs_strata() -> None:
         SlateConfig(exposure_penalty=0.5)
 
 
-def test_exposure_penalty_pushes_down_overexposed_cluster(tmp_path) -> None:
+def test_exposure_penalty_pushes_down_overexposed_cluster() -> None:
     from collections import Counter
 
     catalog = _catalog()
     recommender = build_recommender_from_configs(
         catalog,
-        tmp_path,
+        InMemoryStorage(),
         policy_config=PolicyConfig(name="linucb"),
         slate_config=SlateConfig(
             size=2, candidate_pool_size=8, pool_strata=2, exposure_penalty=1.0
@@ -140,13 +141,13 @@ def test_exposure_penalty_pushes_down_overexposed_cluster(tmp_path) -> None:
     assert penalties["p4"] == pytest.approx(0.0)
 
 
-def test_no_penalties_by_default(tmp_path) -> None:
+def test_no_penalties_by_default() -> None:
     from collections import Counter
 
     catalog = _catalog()
     recommender = build_recommender_from_configs(
         catalog,
-        tmp_path,
+        InMemoryStorage(),
         policy_config=PolicyConfig(name="linucb"),
         slate_config=SlateConfig(size=2, candidate_pool_size=8),
         seed=1,

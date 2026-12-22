@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import contextlib
-import tempfile
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 
@@ -33,10 +30,10 @@ from closet_canvas.evaluation.domain.personas import (
 )
 from closet_canvas.kernel import (
     validate_nonnegative_integer,
-    validate_path,
     validate_positive_integer,
 )
 from closet_canvas.recommendation import (
+    InMemoryStorage,
     PolicyConfig,
     SlateConfig,
     build_recommender_from_configs,
@@ -69,7 +66,6 @@ def run_profile(
     candidate_pool: int = DEFAULT_CANDIDATE_POOL,
     exploration: float = DEFAULT_EXPLORATION,
     seed: int = DEFAULT_SEED,
-    storage_root: str | Path | None = None,
     department: str | None = None,
 ) -> ProfileResult:
     (
@@ -78,7 +74,6 @@ def run_profile(
         validated_seed,
         policy_config,
         slate_config,
-        explicit_root,
         eligible_ids,
     ) = _validate_run_inputs(
         catalog,
@@ -89,14 +84,12 @@ def run_profile(
         candidate_pool=candidate_pool,
         exploration=exploration,
         seed=seed,
-        storage_root=storage_root,
         department=department,
     )
     _validate_profiles(
         (profile,),
         eligible_count=len(eligible_ids),
         department=department,
-        require_unique_names=False,
     )
 
     return _run_profile(
@@ -107,7 +100,6 @@ def run_profile(
         policy_config=policy_config,
         slate_config=slate_config,
         seed=validated_seed,
-        explicit_root=explicit_root,
         eligible_ids=eligible_ids,
         department=department,
     )
@@ -124,7 +116,6 @@ def run_experiment(
     exploration: float = DEFAULT_EXPLORATION,
     seed: int = DEFAULT_SEED,
     profiles: Mapping[str, PersonaProfile] | None = None,
-    storage_root: str | Path | None = None,
     department: str | None = None,
 ) -> tuple[ProfileResult, ...]:
     selected = profiles if profiles is not None else PROFILES
@@ -137,7 +128,6 @@ def run_experiment(
         validated_seed,
         policy_config,
         slate_config,
-        explicit_root,
         eligible_ids,
     ) = _validate_run_inputs(
         catalog,
@@ -148,14 +138,12 @@ def run_experiment(
         candidate_pool=candidate_pool,
         exploration=exploration,
         seed=seed,
-        storage_root=storage_root,
         department=department,
     )
     _validate_profiles(
         selected.values(),
         eligible_count=len(eligible_ids),
         department=department,
-        require_unique_names=explicit_root is not None,
     )
 
     return tuple(
@@ -167,7 +155,6 @@ def run_experiment(
             policy_config=policy_config,
             slate_config=slate_config,
             seed=validated_seed,
-            explicit_root=explicit_root,
             eligible_ids=eligible_ids,
             department=department,
         )
@@ -185,9 +172,8 @@ def _validate_run_inputs(
     candidate_pool: int,
     exploration: float,
     seed: int,
-    storage_root: str | Path | None,
     department: str | None,
-) -> tuple[int, int, int, PolicyConfig, SlateConfig, Path | None, tuple[str, ...]]:
+) -> tuple[int, int, int, PolicyConfig, SlateConfig, tuple[str, ...]]:
     validated_users = validate_positive_integer(users, "users")
     validated_rounds = validate_positive_integer(rounds, "rounds")
     validated_seed = validate_nonnegative_integer(seed, "seed")
@@ -197,11 +183,6 @@ def _validate_run_inputs(
         candidate_pool=candidate_pool,
         exploration=exploration,
     )
-    explicit_root = (
-        validate_path(storage_root, "storage_root")
-        if storage_root is not None
-        else None
-    )
     eligible_ids = catalog.get_candidates(department=department)
     return (
         validated_users,
@@ -209,7 +190,6 @@ def _validate_run_inputs(
         validated_seed,
         policy_config,
         slate_config,
-        explicit_root,
         eligible_ids,
     )
 
@@ -219,18 +199,9 @@ def _validate_profiles(
     *,
     eligible_count: int,
     department: str | None,
-    require_unique_names: bool,
 ) -> None:
-    seen_names: set[str] = set()
     scope = f"department {department!r}" if department is not None else "catalog"
     for profile in selected:
-        if Path(profile.name).name != profile.name or profile.name in {".", ".."}:
-            raise ValueError("profile.name must be a plain path segment.")
-        if require_unique_names and profile.name in seen_names:
-            raise ValueError(
-                "profile names must be unique when storage_root is specified."
-            )
-        seen_names.add(profile.name)
         minimum_items = max(profile.anchors, MIN_SLATE_SIZE)
         if eligible_count < minimum_items:
             raise ValueError(
@@ -248,74 +219,67 @@ def _run_profile(
     policy_config: PolicyConfig,
     slate_config: SlateConfig,
     seed: int,
-    explicit_root: Path | None,
     eligible_ids: tuple[str, ...],
     department: str | None,
 ) -> ProfileResult:
-    with contextlib.ExitStack() as stack:
-        root = (
-            explicit_root
-            if explicit_root is not None
-            else Path(stack.enter_context(tempfile.TemporaryDirectory()))
-        )
-        rng = np.random.default_rng(seed)
-        ground_truth = GroundTruthConfig()
-        # Item nuisance is a catalog property: every simulated user shares it.
-        nuisance = item_nuisance(
-            len(catalog.product_ids),
-            nuisance_scale=ground_truth.nuisance_scale,
-            seed=int(rng.integers(0, 2**31)),
-        )
-        ndcg: list[float] = []
-        tau: list[float] = []
-        recovery: list[float] = []
-        final_recovery: list[float] = []
+    rng = np.random.default_rng(seed)
+    ground_truth = GroundTruthConfig()
+    # Item nuisance is a catalog property: every simulated user shares it.
+    nuisance = item_nuisance(
+        len(catalog.product_ids),
+        nuisance_scale=ground_truth.nuisance_scale,
+        seed=int(rng.integers(0, 2**31)),
+    )
+    ndcg: list[float] = []
+    tau: list[float] = []
+    recovery: list[float] = []
+    final_recovery: list[float] = []
 
-        for index in range(users):
-            anchor_indices = rng.choice(
-                len(eligible_ids),
-                size=profile.anchors,
-                replace=False,
-            )
-            user_seed = int(rng.integers(0, 2**31))
-            recommender_seed = int(rng.integers(0, 2**31))
-            attribute_seed = int(rng.integers(0, 2**31))
-            anchors = catalog.get_embeddings(
-                [eligible_ids[int(anchor)] for anchor in anchor_indices]
-            )
-            user = SyntheticUser(
-                user_id=f"sim-{profile.name}-{index:03d}",
-                anchors=anchors,
-                profile=profile,
-                seed=user_seed,
-                department=department,
-                item_bias=build_item_bias(
-                    catalog,
-                    attribute_rng=np.random.default_rng(attribute_seed),
-                    nuisance=nuisance,
-                    config=ground_truth,
-                ),
-            )
-            recommender = build_recommender_from_configs(
+    for index in range(users):
+        anchor_indices = rng.choice(
+            len(eligible_ids),
+            size=profile.anchors,
+            replace=False,
+        )
+        user_seed = int(rng.integers(0, 2**31))
+        recommender_seed = int(rng.integers(0, 2**31))
+        attribute_seed = int(rng.integers(0, 2**31))
+        anchors = catalog.get_embeddings(
+            [eligible_ids[int(anchor)] for anchor in anchor_indices]
+        )
+        user = SyntheticUser(
+            user_id=f"sim-{profile.name}-{index:03d}",
+            anchors=anchors,
+            profile=profile,
+            seed=user_seed,
+            department=department,
+            item_bias=build_item_bias(
                 catalog,
-                root / profile.name / f"user-{index:03d}",
-                policy_config=policy_config,
-                slate_config=slate_config,
-                seed=recommender_seed,
-            )
-            results = execute_rounds(
-                recommender,
-                user,
-                rounds=rounds,
-            )
-            ndcg.extend(result.ndcg for result in results)
-            tau.extend(result.tau for result in results)
-            recovery.extend(result.recovery_cosine for result in results)
-            # Round metrics are decision-time; the final model is the stored state after the last update.
-            final_state = recommender.get_user_state(
-                user.user_id, embedding_dimension=catalog.embeddings.shape[1]
-            )
-            final_recovery.append(user.recovery_cosine(final_state.preference))
+                attribute_rng=np.random.default_rng(attribute_seed),
+                nuisance=nuisance,
+                config=ground_truth,
+            ),
+        )
+        recommender = build_recommender_from_configs(
+            catalog,
+            InMemoryStorage(),
+            policy_config=policy_config,
+            slate_config=slate_config,
+            seed=recommender_seed,
+        )
+        results = execute_rounds(
+            recommender,
+            user,
+            rounds=rounds,
+        )
+        ndcg.extend(result.ndcg for result in results)
+        tau.extend(result.tau for result in results)
+        recovery.extend(result.recovery_cosine for result in results)
+        # Round metrics are decision-time; the final model is the stored state after the last update.
+        final_state = recommender.get_user_state(
+            user.user_id, embedding_dimension=catalog.embeddings.shape[1]
+        )
+        final_recovery.append(user.recovery_cosine(final_state.preference))
 
     return ProfileResult(
         profile=profile.name,

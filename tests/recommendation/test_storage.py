@@ -8,7 +8,7 @@ import pytest
 
 from closet_canvas.recommendation.adapters.storage import (
     RECOMMENDATIONS_RECORD_TYPE,
-    RecommenderStorage,
+    JsonStorage,
     StorageConfig,
 )
 from closet_canvas.recommendation.domain.types import (
@@ -24,7 +24,7 @@ from closet_canvas.recommendation.domain.types import (
 @pytest.fixture
 def storage(tmp_path):
     config = StorageConfig(directory=tmp_path)
-    return RecommenderStorage(config)
+    return JsonStorage(config)
 
 
 @pytest.fixture
@@ -97,13 +97,13 @@ def ranking_feedback(timestamp):
 
 class TestStorageInitialization:
     def test_default_initialization(self):
-        storage = RecommenderStorage()
+        storage = JsonStorage()
 
         assert storage.config == StorageConfig()
         assert storage.directory == StorageConfig().directory
 
     def test_custom_directory(self, tmp_path):
-        storage = RecommenderStorage(StorageConfig(directory=tmp_path))
+        storage = JsonStorage(StorageConfig(directory=tmp_path))
 
         assert storage.directory == tmp_path
 
@@ -113,7 +113,7 @@ class TestStorageInitialization:
     ):
         directory = tmp_path / "storage"
 
-        RecommenderStorage(StorageConfig(directory=directory))
+        JsonStorage(StorageConfig(directory=directory))
 
         assert not directory.exists()
 

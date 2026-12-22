@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
+from closet_canvas.recommendation.adapters.memory import InMemoryStorage
 from closet_canvas.recommendation.domain.onboarding import (
     PICK_COUNT,
     TEMPLATE_SIZE,
@@ -102,7 +103,7 @@ def test_invalid_picks_are_rejected(picked, message) -> None:
         onboarding_feedback("user-1", template, picked)
 
 
-def test_onboarding_seeds_preference_toward_picks(tmp_path) -> None:
+def test_onboarding_seeds_preference_toward_picks() -> None:
     from closet_canvas.recommendation.adapters.factory import (
         build_recommender_from_configs,
     )
@@ -120,7 +121,7 @@ def test_onboarding_seeds_preference_toward_picks(tmp_path) -> None:
     )
     recommender = build_recommender_from_configs(
         catalog,
-        tmp_path,
+        InMemoryStorage(),
         policy_config=PolicyConfig(name="btucb"),
         slate_config=SlateConfig(size=5, candidate_pool_size=len(embeddings)),
         seed=0,

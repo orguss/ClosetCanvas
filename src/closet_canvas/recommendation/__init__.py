@@ -2,10 +2,7 @@
 
 from closet_canvas.recommendation.adapters.factory import build_recommender_from_configs
 from closet_canvas.recommendation.adapters.http import register_error_handlers, router
-from closet_canvas.recommendation.adapters.storage import (
-    RecommenderStorage,
-    StorageConfig,
-)
+from closet_canvas.recommendation.adapters.memory import InMemoryStorage
 from closet_canvas.recommendation.application.recommender import Recommender
 from closet_canvas.recommendation.application.recommender_service import (
     RecommenderService,
@@ -40,6 +37,7 @@ __all__ = [
     "FeedbackConfig",
     "FeedbackProcessor",
     "GreedyPolicy",
+    "InMemoryStorage",
     "LinUCBPolicy",
     "PolicyConfig",
     "PreferenceConfig",
@@ -49,10 +47,8 @@ __all__ = [
     "Recommender",
     "RecommenderService",
     "RecommenderSettings",
-    "RecommenderStorage",
     "SlateBuilder",
     "SlateConfig",
-    "StorageConfig",
     "build_recommender_from_configs",
     "register_error_handlers",
     "router",

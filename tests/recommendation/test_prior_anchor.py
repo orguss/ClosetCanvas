@@ -96,11 +96,11 @@ def test_state_rejects_empty_prior() -> None:
 
 def test_prior_round_trips_through_storage(tmp_path) -> None:
     from closet_canvas.recommendation.adapters.storage import (
-        RecommenderStorage,
+        JsonStorage,
         StorageConfig,
     )
 
-    storage = RecommenderStorage(StorageConfig(directory=tmp_path))
+    storage = JsonStorage(StorageConfig(directory=tmp_path))
     state = _state_with_prior((0.0, 1.0))
     storage.save_preference_state(state)
 
@@ -114,11 +114,11 @@ def test_version_one_record_loads_without_prior(tmp_path) -> None:
     import json
 
     from closet_canvas.recommendation.adapters.storage import (
-        RecommenderStorage,
+        JsonStorage,
         StorageConfig,
     )
 
-    storage = RecommenderStorage(StorageConfig(directory=tmp_path))
+    storage = JsonStorage(StorageConfig(directory=tmp_path))
     storage.save_preference_state(_state_with_prior(None))
     record_files = [p for p in tmp_path.rglob("*.json") if "preference" in str(p)]
     assert record_files, "preference record not written"

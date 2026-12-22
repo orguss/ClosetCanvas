@@ -63,7 +63,7 @@ def _policy_identifier(policy_name: str, policy_version: str) -> str:
     return f"{policy_name}:{policy_version}"
 
 
-class RecommenderStorage:
+class JsonStorage:
     """Persist recommender states and interaction records as JSON."""
 
     def __init__(self, config: StorageConfig | None = None) -> None:
@@ -506,6 +506,10 @@ class RecommenderStorage:
             propensity=data.get("propensity"),
             temperature=data.get("temperature"),
         )
+
+    def save_slate(self, slate: RecommendationSlate, interaction: Interaction) -> None:
+        self.save_recommendation_slate(slate)
+        self.save_interaction(interaction)
 
     def save_interaction(
         self,

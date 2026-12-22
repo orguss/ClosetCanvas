@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from closet_canvas.catalog import ProductCatalog
-from closet_canvas.recommendation.adapters.storage import RecommenderStorage
+from closet_canvas.recommendation.application.ports import RecommenderStorage
 from closet_canvas.recommendation.domain.feedback import (
     FeedbackProcessor,
     ProcessedFeedback,
@@ -316,8 +316,7 @@ class Recommender:
         )
 
         self.storage.save_preference_state(user_state)
-        self.storage.save_recommendation_slate(slate)
-        self.storage.save_interaction(interaction)
+        self.storage.save_slate(slate, interaction)
 
         return slate
 
@@ -424,101 +423,13 @@ class Recommender:
         self,
         feedback: RankingFeedback,
     ) -> UserPreferenceState:
-        """Process feedback under exclusive user and recommendation locks."""
+        """Learn from one ranking and save it. A slate can be ranked once.
+
+        Callers serialize calls for the same user; the storage holds no lock.
+        """
 
         if not isinstance(feedback, RankingFeedback):
             raise TypeError("feedback must be a RankingFeedback.")
-
-        with self.storage.feedback_claim(
-            user_id=feedback.user_id,
-            recommendation_id=feedback.recommendation_id,
-            policy_name=self.policy.name,
-            policy_version=self.policy.version,
-        ):
-            return self._process_feedback_locked(feedback)
-
-    def onboard(
-        self,
-        user_id: str,
-        template_ids: Sequence[str],
-        picked_ids: Sequence[str],
-    ) -> UserPreferenceState:
-        """Seed a new user's preference from onboarding picks. No slate is logged.
-
-        Runs the same policy and preference updates as a ranking, using the pairs
-        from ``onboarding_feedback``. Allowed once, before any ranking.
-        """
-        user_state = self.get_user_state(
-            user_id=user_id,
-            embedding_dimension=self.catalog.embeddings.shape[1],
-        )
-
-        if user_state.interaction_count != 0:
-            raise ValueError("onboarding is only allowed before any ranking.")
-
-        processed = onboarding_feedback(user_id, template_ids, picked_ids)
-        context = self.create_policy_context(
-            user_state=user_state,
-            product_ids=template_ids,
-        )
-
-        latest_policy_state = self.storage.load_policy_state(
-            policy_name=self.policy.name,
-            policy_version=self.policy.version,
-        )
-        if latest_policy_state is not None:
-            self.policy.load_state_dict(latest_policy_state)
-
-        previous_policy_state = self.policy.state_dict()
-
-        try:
-            self.policy.update(feedback=processed, context=context)
-            updated_state = self.preference_estimator.update(
-                state=user_state,
-                feedback=processed,
-                catalog=self.catalog,
-            )
-            self.storage.save_policy_state(
-                policy_name=self.policy.name,
-                policy_version=self.policy.version,
-                state=self.policy.state_dict(),
-            )
-            # The onboarding result is the prior every later update may pull toward.
-            updated_state = replace(updated_state, prior=updated_state.preference)
-            self.storage.save_preference_state(updated_state)
-        except Exception:
-            self.policy.load_state_dict(previous_policy_state)
-            raise
-
-        return updated_state
-
-    def _stored_history(self, user_id: str) -> tuple[ProcessedFeedback, ...]:
-        """Return processed feedback already stored for a user.
-
-        The current feedback is not stored yet, so it is never included here.
-        """
-        history = []
-
-        for interaction in self.storage.list_interactions(user_id=user_id):
-            stored = self.storage.load_feedback(interaction.recommendation_id)
-
-            if stored is None:
-                continue
-
-            history.append(
-                self.feedback_processor.process(
-                    feedback=stored,
-                    interaction=interaction,
-                )
-            )
-
-        return tuple(history)
-
-    def _process_feedback_locked(
-        self,
-        feedback: RankingFeedback,
-    ) -> UserPreferenceState:
-        """Validate, learn from, and persist feedback while holding its lock."""
 
         existing_feedback = self.storage.load_feedback(feedback.recommendation_id)
 
@@ -630,3 +541,80 @@ class Recommender:
             raise
 
         return updated_state
+
+    def onboard(
+        self,
+        user_id: str,
+        template_ids: Sequence[str],
+        picked_ids: Sequence[str],
+    ) -> UserPreferenceState:
+        """Seed a new user's preference from onboarding picks. No slate is logged.
+
+        Runs the same policy and preference updates as a ranking, using the pairs
+        from ``onboarding_feedback``. Allowed once, before any ranking.
+        """
+        user_state = self.get_user_state(
+            user_id=user_id,
+            embedding_dimension=self.catalog.embeddings.shape[1],
+        )
+
+        if user_state.interaction_count != 0:
+            raise ValueError("onboarding is only allowed before any ranking.")
+
+        processed = onboarding_feedback(user_id, template_ids, picked_ids)
+        context = self.create_policy_context(
+            user_state=user_state,
+            product_ids=template_ids,
+        )
+
+        latest_policy_state = self.storage.load_policy_state(
+            policy_name=self.policy.name,
+            policy_version=self.policy.version,
+        )
+        if latest_policy_state is not None:
+            self.policy.load_state_dict(latest_policy_state)
+
+        previous_policy_state = self.policy.state_dict()
+
+        try:
+            self.policy.update(feedback=processed, context=context)
+            updated_state = self.preference_estimator.update(
+                state=user_state,
+                feedback=processed,
+                catalog=self.catalog,
+            )
+            self.storage.save_policy_state(
+                policy_name=self.policy.name,
+                policy_version=self.policy.version,
+                state=self.policy.state_dict(),
+            )
+            # The onboarding result is the prior every later update may pull toward.
+            updated_state = replace(updated_state, prior=updated_state.preference)
+            self.storage.save_preference_state(updated_state)
+        except Exception:
+            self.policy.load_state_dict(previous_policy_state)
+            raise
+
+        return updated_state
+
+    def _stored_history(self, user_id: str) -> tuple[ProcessedFeedback, ...]:
+        """Return processed feedback already stored for a user.
+
+        The current feedback is not stored yet, so it is never included here.
+        """
+        history = []
+
+        for interaction in self.storage.list_interactions(user_id=user_id):
+            stored = self.storage.load_feedback(interaction.recommendation_id)
+
+            if stored is None:
+                continue
+
+            history.append(
+                self.feedback_processor.process(
+                    feedback=stored,
+                    interaction=interaction,
+                )
+            )
+
+        return tuple(history)

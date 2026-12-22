@@ -13,7 +13,6 @@ from __future__ import annotations
 import hashlib
 import json
 import multiprocessing
-import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
@@ -242,47 +241,45 @@ def run_unit(
     user_id: str,
     on_round: Callable[[RoundResult], None] | None = None,
 ) -> tuple[RoundResult, ...]:
-    """Run one policy on one unit in a temporary storage directory."""
-    with tempfile.TemporaryDirectory() as directory:
-        user = SyntheticUser(
-            user_id=user_id,
-            anchors=setup.anchors,
-            profile=PROFILES[persona],
-            seed=setup.user_seed,
-            item_bias=setup.item_bias,
-        )
-        recommender = build_recommender(
-            catalog,
-            Path(directory),
-            policy=policy,
-            slate_size=config.slate_size,
-            candidate_pool=config.candidate_pool,
-            seed=setup.recommender_seed,
-            exploration=config.exploration,
-            exploration_rate=config.exploration_rate,
-            temperature=config.temperature,
-            diversity_weight=config.diversity_weight,
-            pool_strata=config.pool_strata,
-            exposure_penalty=config.exposure_penalty,
-            slate_method=config.slate_method,
-            preference_config=PreferenceConfig(
-                variant=config.preference_variant,
-                decay=config.preference_decay,
-                learning_rate=config.preference_learning_rate,
-                optimization_steps=config.preference_steps,
-                regularization=config.preference_regularization,
-                prior_strength=config.preference_prior_strength,
-                max_step=config.preference_max_step,
-                no_change_weight=config.preference_no_change_weight,
-            ),
-        )
-        return run_rounds(
-            recommender,
-            user,
-            rounds=config.rounds,
-            on_round=on_round,
-            onboard=config.onboard,
-        )
+    """Run one policy on one unit."""
+    user = SyntheticUser(
+        user_id=user_id,
+        anchors=setup.anchors,
+        profile=PROFILES[persona],
+        seed=setup.user_seed,
+        item_bias=setup.item_bias,
+    )
+    recommender = build_recommender(
+        catalog,
+        policy=policy,
+        slate_size=config.slate_size,
+        candidate_pool=config.candidate_pool,
+        seed=setup.recommender_seed,
+        exploration=config.exploration,
+        exploration_rate=config.exploration_rate,
+        temperature=config.temperature,
+        diversity_weight=config.diversity_weight,
+        pool_strata=config.pool_strata,
+        exposure_penalty=config.exposure_penalty,
+        slate_method=config.slate_method,
+        preference_config=PreferenceConfig(
+            variant=config.preference_variant,
+            decay=config.preference_decay,
+            learning_rate=config.preference_learning_rate,
+            optimization_steps=config.preference_steps,
+            regularization=config.preference_regularization,
+            prior_strength=config.preference_prior_strength,
+            max_step=config.preference_max_step,
+            no_change_weight=config.preference_no_change_weight,
+        ),
+    )
+    return run_rounds(
+        recommender,
+        user,
+        rounds=config.rounds,
+        on_round=on_round,
+        onboard=config.onboard,
+    )
 
 
 _WORKER_STATE: dict[str, Any] = {}
