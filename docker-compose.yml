@@ -44,12 +44,6 @@ services:
     build: .
     ports:
       - "127.0.0.1:8000:8000"
-    env_file:
-      # HF_TOKEN and the other sizing settings (closet_canvas.sizing.application.settings).
-      # They are read only when CC_SIZING_ENABLED is true. Do not repeat them under
-      # `environment`: an entry there overrides this file even when it is empty.
-      - path: .env
-        required: false
     environment:
       <<: *database
       CC_POLICY: ${CC_POLICY:-btucb}
@@ -58,21 +52,12 @@ services:
       CC_DISPLAY_ORDER: ${CC_DISPLAY_ORDER:-model}
       CC_TEMPERATURE: ${CC_TEMPERATURE:-2.0}
       CC_SIM_ENABLED: ${CC_SIM_ENABLED:-true}
-      CC_SIZING_ENABLED: ${CC_SIZING_ENABLED:-false}
       CC_IMAGE_DIR: /data/images
-      # An ollama/* SIZE_PARSER_MODEL reaches Ollama running on the Docker host (Ollama
-      # itself is not containerized here).
-      OLLAMA_API_BASE: ${OLLAMA_API_BASE:-http://host.docker.internal:11434}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     depends_on:
       setup:
         condition: service_completed_successfully
     volumes:
       - ./data/images:/data/images:ro
-      # Sizing caches persist across container recreations: OCR weights and the dataset.
-      - paddlex-models:/app/.paddlex
-      - hf-cache:/app/.cache/huggingface
     healthcheck:
       # Duplicated from the Dockerfile HEALTHCHECK: Podman builds OCI-format images by
       # default and ignores HEALTHCHECK baked into them.
@@ -84,5 +69,3 @@ services:
 
 volumes:
   db:
-  paddlex-models:
-  hf-cache:

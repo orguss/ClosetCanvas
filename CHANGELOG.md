@@ -51,10 +51,7 @@ it and creates a GitHub Release whose notes are that version's section below.
   dropped.
 - Batched size extraction: OCR of one batch overlaps LLM standardization of the previous one,
   each batch is appended to a JSON-lines file, and `--overwrite` starts clean.
-- Size-extraction jobs in the web app with `CC_SIZING_ENABLED=true`: `POST /jobs/size-extraction`,
-  `GET /jobs/{job_id}`, `GET /jobs/{job_id}/results` and `GET /jobs`. Jobs run one at a time.
-- `HF_TOKEN` is needed only for size extraction: the command checks it when it starts, and the
-  web app checks it at startup when `CC_SIZING_ENABLED=true`.
+- `HF_TOKEN` is needed only for size extraction, which checks it when it starts.
 - `scripts/extract_size_chart_images.py`: finds size-chart images from their OCR text.
 - `docker-compose.yml`: Postgres, a setup step that updates the tables and loads the catalog, and
   the app on 127.0.0.1:8000, with named volumes for the database, OCR weights and the dataset

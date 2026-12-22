@@ -175,16 +175,6 @@ make up
 
 Each start updates the tables and loads the catalog from `data/` before the app starts.
 
-To serve the size-extraction jobs from the container, put `HF_TOKEN` in `.env` and run
-`CC_SIZING_ENABLED=true make up`.
-
-- **Ollama on the host:** `docker-compose.yml` sets `OLLAMA_API_BASE=http://host.docker.internal:11434`
-  and adds the `host-gateway` mapping, so the container reaches Ollama running on your machine.
-  Pull the model on the host first (`ollama pull qwen2.5:7b`). For a hosted model, set its API
-  key in `.env` and point `SIZE_PARSER_MODEL` at it.
-- **Caches:** PaddleOCR downloads its model weights on first use into `/app/.paddlex`, and the
-  dataset file is cached in `/app/.cache/huggingface`. The named volumes `paddlex-models` and
-  `hf-cache` keep both across container restarts.
 - **Podman:** Podman builds OCI-format images by default and ignores the Dockerfile's
   `HEALTHCHECK`. `docker-compose.yml` declares the same check under `healthcheck:`, so it runs
   under Podman too.
@@ -229,7 +219,6 @@ directory itself.
 | `CC_ARM_MODE` | `learned` | `learned` for every session, or `ab` for a 50/50 learned vs random split |
 | `CC_DISPLAY_ORDER` | `model` | `model` shows the rank order, `random` a seeded shuffle, `ab` a 50/50 split per session |
 | `CC_SIM_ENABLED` | `true` | Enable the Simulator page and its API. Set `false` to disable |
-| `CC_SIZING_ENABLED` | `false` | Enable the size-extraction job routes. The app then needs `HF_TOKEN` to start |
 | `CC_REPEAT_PENALTY` | `0.5` | Score penalty per earlier showing of a product |
 | `CC_MAX_SHOWINGS` | `2` | Hard cap on showings of one product per session |
 | `CC_TEMPERATURE` | `2.0` | Softmax temperature for every slate after the first (the first is argmax); set by the temperature sweep (`docs/results/temperature-sweep/summary.json`) |
@@ -271,7 +260,7 @@ Do not change the bind address, or run the API behind a proxy, without adding au
 The size-extraction pipeline downloads product listings from a Hugging Face dataset, OCRs the
 last image of each item with PaddleOCR, and uses an LLM (via [litellm](https://docs.litellm.ai/),
 so Ollama, Gemini, OpenAI and other providers work) to turn the OCR text into a standardized JSON
-size chart. It runs from the command line or as jobs in the web app.
+size chart. It runs from the command line.
 
 ### How the pipeline works
 
@@ -314,52 +303,6 @@ starts.
 
 Re-running the command appends new results to the existing output file, with no deduplication by
 `parent_asin`. Pass `--overwrite` to start clean.
-
-### HTTP jobs
-
-```bash
-CC_SIZING_ENABLED=true make api
-```
-
-The size-extraction routes load only with `CC_SIZING_ENABLED=true`, and the web app then checks
-`HF_TOKEN` at startup. The web app loads the recommender catalog at startup too, so the catalog
-must be in place (see [Get the data](#2-get-the-data)).
-
-A run can take minutes to hours, so the HTTP layer queues it as a background job and lets you poll
-for status and results:
-
-```bash
-# Queue a run - returns immediately with a job id
-curl -X POST "http://localhost:8000/jobs/size-extraction" \
-  -H "Content-Type: application/json" \
-  -d '{"total": 20, "batch_size": 10}'
-# => {"job_id": "...", "type": "size-extraction", "status": "queued", "progress": {"batch": 0, "total": 0}, "error": null}
-
-# Poll status/progress
-curl "http://localhost:8000/jobs/<job_id>"
-
-# Once status is "done", fetch the results
-curl "http://localhost:8000/jobs/<job_id>/results"
-
-# List jobs (optionally filtered by type)
-curl "http://localhost:8000/jobs?type=size-extraction"
-```
-
-Body fields for `POST /jobs/size-extraction` (both optional):
-
-| Field | Default | Description |
-|---|---|---|
-| `total` | `20` | Total items to process (1 to 500) |
-| `batch_size` | `10` | Items per batch (1 to 100) |
-
-The dataset and the model come from the server's settings (`DATASET_REPO_ID`, `DATASET_FILENAME`,
-`SIZE_PARSER_MODEL`), so a caller cannot point the server's tokens at another repo or provider. A
-request with any other field is rejected with 422. A job returns its results over HTTP and writes
-no file.
-
-Jobs run one at a time (a single background worker), which is also what makes sharing one
-PaddleOCR instance across requests safe. Job state is in memory only and does not survive a server
-restart. The server keeps the last `MAX_FINISHED_JOBS` finished jobs; an older one returns 404.
 
 ### Find size-chart images
 
@@ -420,7 +363,6 @@ from.
 | `DATASET_FILENAME` | `cc_sample_data.json` | Dataset file within the repo |
 | `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.jsonl` | Default output path (command line only) |
 | `SIZE_PARSER_MODEL` | `ollama/qwen2.5:7b` | litellm model string used for size-chart standardization |
-| `MAX_FINISHED_JOBS` | `50` | Finished HTTP jobs kept in memory; an older finished job is dropped and returns 404 |
 
 ## Testing
 

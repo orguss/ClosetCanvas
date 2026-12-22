@@ -1,7 +1,6 @@
-"""The Closet Canvas web app: recommender API, simulator, sizing jobs and the built UI.
+"""The Closet Canvas web app: recommender API, simulator and the built UI.
 
-Run: make dev (binds 127.0.0.1). The app refuses to start without CC_DATABASE_URL. The
-sizing routes load only when CC_SIZING_ENABLED is set, and then HF_TOKEN is required too.
+Run: make dev (binds 127.0.0.1). The app refuses to start without CC_DATABASE_URL.
 """
 
 from __future__ import annotations
@@ -111,13 +110,6 @@ def create_app(settings: RecommenderSettings | None = None) -> FastAPI:
     if resolved.sim_enabled:
         app.include_router(sim_router)
         register_sim_error_handlers(app)
-    if resolved.sizing_enabled:
-        # Imported here: the sizing modules load PaddleOCR and litellm.
-        from closet_canvas.sizing import require_hf_token
-        from closet_canvas.sizing import router as sizing_router
-
-        require_hf_token()
-        app.include_router(sizing_router)
     register_error_handlers(app)
 
     @app.get("/health")

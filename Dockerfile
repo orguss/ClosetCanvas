@@ -11,7 +11,7 @@ RUN npm run build
 FROM python:3.12-slim
 WORKDIR /app
 
-# opencv-contrib-python and paddlepaddle, which the sizing jobs load, need these at runtime.
+# opencv-contrib-python and paddlepaddle need these at runtime.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
@@ -25,11 +25,7 @@ RUN uv sync --locked --no-dev
 COPY --from=frontend /frontend/dist ./frontend/dist
 
 # Photos are mounted read-only at /data/images. Products and sessions are in Postgres.
-# The sizing jobs cache OCR weights in ~/.paddlex and the dataset in ~/.cache/huggingface;
-# owning them here lets the named volumes mounted over them start writable.
-RUN useradd --system --uid 10001 --home-dir /app app \
-    && mkdir -p /app/.paddlex /app/.cache/huggingface \
-    && chown app /app/.paddlex /app/.cache /app/.cache/huggingface
+RUN useradd --system --uid 10001 --home-dir /app app
 ENV PYTHONUNBUFFERED=1 \
     CC_IMAGE_DIR=/data/images \
     CC_UI_DIST_DIR=/app/frontend/dist
