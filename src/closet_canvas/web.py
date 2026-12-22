@@ -1,12 +1,14 @@
 """The Closet Canvas web app: recommender API, simulator, sizing jobs and the built UI.
 
-Run: make dev (binds 127.0.0.1). The sizing routes load only when CC_SIZING_ENABLED
-is set, and the app then refuses to start without HF_TOKEN.
+Run: make dev (binds 127.0.0.1). The app refuses to start without CC_DATABASE_URL. The
+sizing routes load only when CC_SIZING_ENABLED is set, and then HF_TOKEN is required too.
 """
 
 from __future__ import annotations
 
+import logging
 import os
+import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -17,10 +19,17 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from closet_canvas.catalog import active_products, load_products
 from closet_canvas.evaluation import SimRunManager, register_sim_error_handlers
 from closet_canvas.evaluation import router as sim_router
-from closet_canvas.platform import configure_logging, get_logger
+from closet_canvas.platform import (
+    DatabaseSettings,
+    configure_logging,
+    connect,
+    get_logger,
+)
 from closet_canvas.recommendation import (
+    PostgresSessions,
     RecommenderService,
     RecommenderSettings,
     register_error_handlers,
@@ -31,24 +40,35 @@ _access = get_logger()
 
 
 def _assert_single_worker() -> None:
-    """Session state is process-local. More than one worker would split it."""
+    """Simulator runs live in one process's memory, so workers would not share them."""
     workers = int(os.environ.get("WEB_CONCURRENCY", "1") or "1")
     if workers > 1:
-        raise RuntimeError("Run one worker: session state is process-local.")
+        raise RuntimeError(
+            "Run one worker, or set CC_SIM_ENABLED=false: simulator runs are "
+            "process-local."
+        )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    _assert_single_worker()
     settings: RecommenderSettings = app.state.settings
-    service = RecommenderService.from_settings(settings)
-    service.clear_sessions()
-    app.state.recommender_service = service
-    app.state.sim_runs = SimRunManager(service.catalog)
+    if settings.sim_enabled:
+        _assert_single_worker()
+    engine = connect(DatabaseSettings().database_url)
+    catalog = load_products(engine)
+    app.state.recommender_service = RecommenderService(
+        catalog=catalog,
+        settings=settings,
+        sessions=PostgresSessions(engine),
+        salt=secrets.token_bytes(32),
+    )
+    app.state.sim_runs = SimRunManager(active_products(catalog))
+    # uvicorn's own access log prints raw paths, which carry session IDs.
+    logging.getLogger("uvicorn.access").disabled = True
     try:
         yield
     finally:
-        service.clear_sessions()
+        engine.dispose()
 
 
 def create_app(settings: RecommenderSettings | None = None) -> FastAPI:
@@ -60,7 +80,7 @@ def create_app(settings: RecommenderSettings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.cors_origins,
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type"],
     )
 

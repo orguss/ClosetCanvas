@@ -1,6 +1,6 @@
 # ADR 0004: JSON record storage
 
-Status: Accepted for the 1,000-item, single-process scope.
+Status: Superseded by ADR 0011.
 
 ## Context
 

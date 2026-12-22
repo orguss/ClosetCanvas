@@ -1,12 +1,7 @@
-"""Assemble a Recommender with JSON-file storage from its configs."""
-
-from pathlib import Path
+"""Assemble a Recommender from its configs."""
 
 from closet_canvas.catalog import ProductCatalog
-from closet_canvas.recommendation.adapters.storage import (
-    RecommenderStorage,
-    StorageConfig,
-)
+from closet_canvas.recommendation.application.ports import RecommenderStorage
 from closet_canvas.recommendation.application.recommender import Recommender
 from closet_canvas.recommendation.domain.config import (
     PolicyConfig,
@@ -26,7 +21,7 @@ from closet_canvas.recommendation.domain.slate import SlateBuilder
 
 def build_recommender_from_configs(
     catalog: ProductCatalog,
-    storage_dir: Path,
+    storage: RecommenderStorage,
     *,
     policy_config: PolicyConfig,
     slate_config: SlateConfig,
@@ -48,6 +43,6 @@ def build_recommender_from_configs(
         feedback_processor=FeedbackProcessor(),
         policy=policy_instance,
         slate_builder=SlateBuilder(slate_config, seed=seed),
-        storage=RecommenderStorage(StorageConfig(directory=storage_dir)),
+        storage=storage,
         seed=seed,
     )

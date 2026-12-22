@@ -11,17 +11,18 @@ A session is one visit to the Play page. It moves through four stages:
 
 1. **Start.** The user answers a department question (Men, Women, or Prefer not to say). The
    server creates a session with a random 32-character hex ID, assigns it an arm (learned or
-   random, §5) and a display order (model or shuffled, §9), and stores a zero preference vector.
+   random, §5) and a display order (model or shuffled, §9). The preference vector starts at zero.
 2. **Onboarding.** The user picks 3 of a fixed 9-product template (§6). The picks run one
    preference and policy update.
 3. **Rounds.** The server builds a slate of 5 (§7, §8) and shows it in the session's display
    order. The user ranks all 5; the server learns from the ranking (§10) and updates the stop
    rule (§11). One slate is pending at a time: asking again returns the pending slate.
-4. **Stop.** On Stop or at the round cap, the server appends a stop record and the optional
-   survey score to the evaluation log and deletes the session's data (§12).
+4. **Stop.** On Stop, or after the round cap, the server ends the session and stores the
+   optional survey score. The session is kept until its owner deletes it (§12).
 
 The routes are under `/api/v1/sessions`: create, status, `onboarding` (get and submit),
-`slates`, `slates/{id}/ranking`, `picks` (the latest ranking) and `stop`.
+`slates`, `slates/{id}/ranking`, `picks` (the latest ranking), `stop`, and `DELETE` on the
+session itself. A request that the session's state refuses gets a 409 whose `code` says why.
 
 ## 2. Catalog and embeddings
 
@@ -179,25 +180,23 @@ the pool.
   own key prefix, so the split is independent of the arm.
 
 The slate keeps the selection order. The interaction stores the displayed order, and
-validation, "no change" and the evaluation log all use the displayed order.
+validation and "no change" use the displayed order.
 
 ## 10. Learning from a ranking
 
-The slate stores the preference state it was built from (the decision-time state) and its
-candidate pool. A ranking is processed as follows:
+A slate is ranked against the preference state it was built from and its candidate pool. A
+ranking is processed as follows:
 
-1. A non-blocking file lock on the session, the slate and the policy state rejects a concurrent
-   submission for the same slate.
-2. The server rejects a ranking for a slate of another session or of a different policy or
-   policy version. A second ranking for a slate is a conflict unless it repeats the first, and
+1. The request locks the session's row in the database. A second submission waits for the
+   first to finish.
+2. The server rejects a ranking for a slate of another session, or of a policy version that has
+   since changed. A second ranking for a slate is a conflict unless it repeats the first, and
    a repeat does not learn again.
-3. The policy updates with the decision-time state and pool. Feedback on a slate is never
-   scored against preferences learned after it, and replaying a ranking gives the same policy
-   state.
-4. The preference estimator updates from the stored vector. With one pending slate at a time,
-   that vector is the decision-time state.
-5. Feedback, preference state and policy state are written together. On a failure the files
-   are restored and the policy reloads its previous state.
+3. The policy updates with the decision-time state and pool, so replaying a ranking gives the
+   same policy state.
+4. The preference estimator updates from the stored vector. A session has one unranked slate at
+   a time, so that vector is the decision-time state.
+5. The ranking, preference, policy state and round count commit in one transaction.
 
 ## 11. Settling and stopping
 
@@ -213,27 +212,22 @@ it therefore means the user kept the shuffle.
 The server keeps the counters; the client only displays them. `GET /api/v1/config` returns the
 round cap and the settle threshold.
 
-## 12. Storage and the evaluation log
+## 12. Storage
 
-**Session data** lives in `CC_SESSION_DIR` (default `data/local/sessions`), one directory per
-session named by the SHA-256 of its ID (ADR 0009). It holds JSON records for the session meta
-(arm, display order, department, onboarding template and picks, stop-rule counters), the
-preference state (vector, interaction count, prior), slates (selection order, per-slot
-decisions, propensity, temperature, decision-time state, pool), interactions (displayed order),
-feedback and policy state. Each record is written to a temporary file, synced and renamed into
-place, and carries `schema_version` 2; version 1 records still load (ADR 0004). Stop deletes the
-session's directory, and server start and stop clear every session directory.
+Products and sessions are in Postgres (ADR 0011), at `CC_DATABASE_URL`.
 
-**The evaluation log** lives in `CC_EVALUATION_DIR` (default `data/local/evaluation`). It is
-append-only JSON Lines, and the app never deletes it (ADR 0008). `rounds.jsonl` holds one
-record per ranked slate and one per stopped session, keyed by a session hash (an HMAC with the
-per-run salt); `surveys.jsonl` holds the survey score and arm, with no session hash. The fields
-are listed in `docs/evaluation.md`.
+- `products`: the catalog, with each embedding as float32 bytes. The server reads it into
+  memory at startup. A product dropped from the catalog is marked inactive: it is never offered
+  again, and slates that already show it can still be ranked.
+- `sessions`: arm, display order, department, onboarding template and picks, stop-rule counters,
+  survey score, preference vector and prior, and the policy with its state. A session keeps the
+  policy it started with.
+- `slates`: policy name and version, candidate pool, propensity, temperature, round number and
+  whether the ranking changed the order.
+- `slate_items`: per product, the policy's order, the displayed order, the user's order, and the
+  policy's scores and selection probability.
 
-The log holds no slot probabilities or propensities, no selection order for shuffled sessions,
-no department, no onboarding template or picks, and no preference vector. Pilot data therefore
-does not support off-policy evaluation. A round is logged after its feedback is saved; if the
-log write fails, the session's next slate, ranking or stop logs it.
+Deleting a session deletes its slates. The simulator keeps the same records in memory.
 
 ## 13. Reproducibility
 
@@ -242,7 +236,7 @@ Every random draw in a request comes from a generator seeded with the SHA-256 of
 learning steps so far, onboarding included, and the purpose is `pool`, `slate` or `display`.
 A draw depends only on these inputs, and the three purposes never share a stream. The
 `pool_strata` clusters use the recommender seed. The arm salt is new at every server start
-(ADR 0008).
+(ADR 0008); an open session keeps the arm it was given.
 
 ## 14. Settings
 
@@ -267,8 +261,7 @@ display order or variant stops it there.
 | `CC_SIM_ENABLED` | true | Simulator routes under `/api/v1/sim` (§15). |
 | `CC_SIZING_ENABLED` | false | Size-extraction job routes. |
 
-`CC_CATALOG_DIR`, `CC_IMAGE_DIR`, `CC_SESSION_DIR`, `CC_EVALUATION_DIR` and `CC_UI_DIST_DIR`
-set paths, and `CC_CORS_ORIGINS` the allowed browser origins. `make pilot` sets
+`CC_DATABASE_URL` is required. `CC_IMAGE_DIR` and `CC_UI_DIST_DIR` set paths, and `CC_CORS_ORIGINS` the allowed browser origins. `make pilot` sets
 `CC_ARM_MODE=ab`, `CC_DISPLAY_ORDER=ab` and `CC_SIM_ENABLED=false`.
 
 `HF_TOKEN` is needed only for size extraction. The app checks it at startup when
@@ -290,8 +283,8 @@ last two parts (ADR 0001). The personas are stable, evolving, narrow, diverse, n
 learner_drift and two_mode. Their parameters, the ranking noise, the benchmark units and the
 metrics are in `docs/evaluation.md`.
 
-Each benchmark unit runs in a fresh storage directory, so every simulated user is one session
-that starts cold. With `onboard: true` the user first onboards with oracle picks. Simulated
+Each benchmark unit has its own in-memory storage, so every simulated user is one session that
+starts cold. With `onboard: true` the user first onboards with oracle picks. Simulated
 users have no department filter. The repeat penalty and the showing cap apply as in serving,
 and `τ` is 0 unless the config sets it.
 
@@ -313,11 +306,11 @@ products, not fitted ones.
 - BT-UCB and LinUCB keep diagonal approximations of their matrices.
 - Retrieval is an exact search over 1,000 products; a larger catalog needs approximate
   nearest-neighbour retrieval.
-- Serving is one process: requests share one in-memory lock, and the app refuses to start when
-  `WEB_CONCURRENCY` is above 1 (ADR 0009).
-- Every session starts cold, and nothing but the evaluation log outlives Stop.
-- The evaluation log has no propensities, so the learned arm has no off-policy estimate; the
-  randomized arm comparison is the evidence.
+- With the simulator on, serving is one process: simulator runs live in its memory, and the app
+  refuses to start when `WEB_CONCURRENCY` is above 1.
+- Every session starts cold: there are no accounts, so one visit does not inform the next.
+- Off-policy estimates are not computed from stored sessions; the randomized arm comparison is
+  the evidence.
 
 ## 17. Decision records
 
@@ -325,10 +318,11 @@ products, not fitted ones.
 - ADR 0002: softmax slate sampling with recorded propensities; Revision 2 sets the first slate to
   argmax and later slates to sampling at `CC_TEMPERATURE`.
 - ADR 0003: Bradley-Terry estimator and its three variants.
-- ADR 0004: JSON record storage, one directory per session.
+- ADR 0004: JSON record storage (superseded by ADR 0011).
 - ADR 0005: shuffled display order, now the `random` value of `CC_DISPLAY_ORDER`.
 - ADR 0006: diagonal BT-UCB, the default policy.
 - ADR 0007: stop rule, showing cap and repeat penalty.
-- ADR 0008: pilot arms, display-order split and the anonymized evaluation log.
-- ADR 0009: session-scoped data, no login, loopback only.
+- ADR 0008: pilot arms and display-order split; its evaluation log is superseded by ADR 0011.
+- ADR 0009: session-scoped data (superseded by ADR 0011).
 - ADR 0010: department question and nine-product onboarding.
+- ADR 0011: live data in Postgres, photos on disk.

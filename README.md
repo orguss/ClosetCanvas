@@ -15,21 +15,24 @@ The repository also holds a size-chart extraction pipeline, described under
 
 Everything is one Python package, `closet_canvas` (under `src/`), split by feature area. One web
 app serves the recommender API, the simulator, the built UI and, when enabled, the
-size-extraction jobs. One command line runs size extraction. Each feature area has `domain/`
+size-extraction jobs. Products and sessions are in Postgres. One command line updates the
+database, loads the catalog and runs size extraction. Each feature area has `domain/`
 (model and pure logic), `application/` (use cases) and `adapters/` (HTTP, storage, files,
 external services).
 
 ```
 src/closet_canvas/
   kernel/          # validators shared by every area
-  catalog/         # Product, ProductCatalog, catalog directory loading, image cache, attributes
-  recommendation/  # preference learning, feedback, slates, policies, sessions; storage,
-                   # evaluation log, HTTP routes, web settings (CC_ prefix)
+  catalog/         # Product, ProductCatalog, catalog directory loading, the products table,
+                   # image cache, attributes
+  recommendation/  # preference learning, feedback, slates, policies, sessions; Postgres
+                   # and in-memory storage, HTTP routes, web settings (CC_ prefix)
   evaluation/      # simulated users, harness, benchmark, metrics, off-policy checks;
                    # simulator runs and routes
   sizing/          # OCR, dataset download, LLM standardizer, pipeline, jobs; HTTP routes,
                    # the size-extraction command, sizing settings (HF_TOKEN)
-  platform/        # structured logging
+  platform/        # structured logging, the database connection
+  migrations/      # Alembic migrations
   web.py           # the web app: wires every area's routes and serves the built UI
   cli.py           # the command line (python -m closet_canvas)
 frontend/          # Vite + React UI: Play, Simulator and About pages
@@ -38,7 +41,7 @@ docs/              # design doc, ADRs, evaluation method, pilot runbook, results
 scripts/           # data preparation, benchmark and sweep runners, pilot tools,
                    # extract_size_chart_images.py
 tests/             # unit and API tests
-.env.example       # size-extraction settings and OLLAMA_API_BASE, to copy to .env
+.env.example       # the database password and size-extraction settings, to copy to .env
 Dockerfile         # the web app and built UI in one image
 docker-compose.yml
 ```
@@ -51,7 +54,9 @@ docker-compose.yml
 | [uv](https://docs.astral.sh/uv/) | any recent | `uv --version` |
 | Node.js | 22 (the version CI uses) | `node --version` |
 | make | any | `make --version` |
-| Docker | recent (only for `make up`) | `docker --version` |
+| Docker | recent, with Compose | `docker compose version` |
+
+Without Docker, use any PostgreSQL 18 server (see [Database](#3-database)).
 
 Linux or macOS. On Windows, use WSL2 and run everything below inside it.
 
@@ -99,17 +104,37 @@ data/
 - **Licence:** the products come from Amazon Reviews 2023. Read `docs/pilot-data-notice.md` before
   sharing the images.
 
-Without the embeddings the API stops at startup. Without the images the app runs, and the browser
-loads each product picture from the image host (Amazon's CDN), which then sees the user's IP address.
+A product without a photo is left out of the served catalog.
 
-### 3. Size extraction only
-
-Copy `.env.example` to `.env` and fill in `HF_TOKEN` (see
-[Size-extraction configuration](#size-extraction-configuration)):
+### 3. Database
 
 ```bash
-cp .env.example .env
+cp .env.example .env          # then set POSTGRES_PASSWORD
+make db                       # Postgres on 127.0.0.1:5432, tables updated, catalog loaded
 ```
+
+`make up` does this itself. `make dev` and `make pilot` run the app outside Docker and need the
+address, with the same password:
+
+```bash
+export CC_DATABASE_URL=postgresql://closetcanvas:<password>@127.0.0.1/closetcanvas
+```
+
+With a Postgres server of your own, set `CC_DATABASE_URL` to it and run:
+
+```bash
+uv run python -m closet_canvas migrate
+uv run python -m closet_canvas load-catalog data/embeddings/embeddinggemma2_1k_v1 data/images
+```
+
+Both can be run again at any time. The app reads the catalog when it starts, so restart it after a
+load. A product missing from the new catalog is then no longer offered, and saved sessions that show
+it keep working.
+
+### 4. Size extraction only
+
+Fill in `HF_TOKEN` in `.env` (see
+[Size-extraction configuration](#size-extraction-configuration)).
 
 If you use Ollama, pull the model and start the server:
 
@@ -131,29 +156,24 @@ make dev
 - Stop both servers with Ctrl+C.
 
 To run them in two terminals instead: `make api` in one, `make ui` in the other. Under `make dev`
-and `make api` the API reloads when a Python file changes. A reload restarts the server, and a
-restart deletes every session.
+and `make api` the API reloads when a Python file changes.
 
 For a pilot, run `make pilot` and follow `docs/pilot-runbook.md`. It starts the same two servers
 with the pilot settings and serves the API without reload.
 
 ### Container
 
-This serves the built UI and the API from one container on port 8000, published on 127.0.0.1
-only:
+This runs Postgres and the app, which serves the API and the built UI on port 8000. Both are
+published on 127.0.0.1 only. It needs `POSTGRES_PASSWORD` in `.env`:
 
 ```bash
-mkdir -p data/local/evaluation
-sudo chown 10001:10001 data/local/evaluation   # the container user must be able to write here (Linux)
-make up                                        # build the image and start it
+make up
 ```
 
 - Open **http://127.0.0.1:8000**.
-- Stop with Ctrl+C, or run `docker compose down`.
-- If the evaluation log cannot be written, check the ownership of `data/local/evaluation`.
+- Stop with Ctrl+C, or run `docker compose down`. Both keep the database.
 
-`docker-compose.yml` mounts the catalog and images read-only and the evaluation log read-write,
-and passes `.env` into the container when that file exists.
+Each start updates the tables and loads the catalog from `data/` before the app starts.
 
 To serve the size-extraction jobs from the container, put `HF_TOKEN` in `.env` and run
 `CC_SIZING_ENABLED=true make up`.
@@ -183,10 +203,10 @@ To serve the size-extraction jobs from the container, put `HF_TOKEN` in `.env` a
    and a banner shows your current picks. Settling does not end the session: press **Keep
    ranking** to continue, or **Stop**.
 5. **Stop.** **Stop** (in the header at any time, or in the banner) shows your picks and an
-   optional 1–5 survey on how well they match your taste. It then deletes the session. The 30th
-   ranking ends the session the same way.
+   optional 1–5 survey on how well they match your taste. The 30th ranking ends the session the
+   same way. The last page has a button that deletes the session.
 
-If the server restarts, the session is gone. The page says so and asks for the section again.
+A session survives a page reload and a server restart.
 
 The **Simulator** page (shown while `CC_SIM_ENABLED` is true, the default) runs synthetic users
 through the learning loop and plots the results per persona. The **About** page summarizes the
@@ -194,16 +214,17 @@ method.
 
 ## Recommender configuration
 
-The recommender reads these environment variables, and all have defaults. `make dev` and
+The recommender reads these environment variables. All but `CC_DATABASE_URL` have defaults. `make dev` and
 `make api` read them from the shell environment only; they do not read `.env`. Under `make up`,
 `docker-compose.yml` passes `CC_POLICY`, `CC_PREFERENCE_VARIANT`, `CC_ARM_MODE`,
 `CC_DISPLAY_ORDER`, `CC_TEMPERATURE`, `CC_SIM_ENABLED` and `CC_SIZING_ENABLED` from the shell or
-`.env`, passes any other `CC_` line from `.env` only, and sets the four directories to container
-paths.
+`.env`, passes any other `CC_` line from `.env` only, and sets the database address and the image
+directory itself.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CC_POLICY` | `btucb` | Serving policy: `btucb`, `linucb`, `greedy`, `random` |
+| `CC_DATABASE_URL` | _(required)_ | Postgres address, `postgresql://user:password@host/name` |
+| `CC_POLICY` | `btucb` | Serving policy for new sessions: `btucb`, `linucb`, `greedy`, `random` |
 | `CC_PREFERENCE_VARIANT` | `gradient` | Preference update after each ranking: `gradient`, `sgd_decay`, `map_refit` |
 | `CC_ARM_MODE` | `learned` | `learned` for every session, or `ab` for a 50/50 learned vs random split |
 | `CC_DISPLAY_ORDER` | `model` | `model` shows the rank order, `random` a seeded shuffle, `ab` a 50/50 split per session |
@@ -214,19 +235,13 @@ paths.
 | `CC_TEMPERATURE` | `2.0` | Softmax temperature for every slate after the first (the first is argmax); set by the temperature sweep (`docs/results/temperature-sweep/summary.json`) |
 | `CC_SEED` | `0` | Seed for the per-request random generator |
 | `CC_CORS_ORIGINS` | `["http://127.0.0.1:5173", "http://localhost:5173"]` | Browser origins allowed to call the API cross-origin, as a JSON list |
-| `CC_CATALOG_DIR` | `data/embeddings/embeddinggemma2_1k_v1` | Catalog directory |
 | `CC_IMAGE_DIR` | `data/images` | Image directory |
-| `CC_SESSION_DIR` | `data/local/sessions` | Session data (deleted on Stop and at start/stop) |
-| `CC_EVALUATION_DIR` | `data/local/evaluation` | Evaluation log (kept) |
 
-## Data and reset
+## Data
 
-- Your rankings live only in `data/local/sessions/`. Stop deletes them. Stopping the server deletes
-  all sessions. Starting the server also clears leftovers.
-- The anonymised evaluation log (`data/local/evaluation/*.jsonl`) is kept. It has no names, no
-  contact details, and no session ID.
-- Read `docs/pilot-data-notice.md` for the full list of what is stored, and
-  `docs/pilot-runbook.md` to back up, restore or reset the data.
+Sessions, rankings and survey scores stay in the database until the session is deleted.
+`docs/pilot-data-notice.md` lists what is stored, and `docs/pilot-runbook.md` covers backup, restore
+and deletion. `docs/adr/0011-postgres-storage.md` says where each kind of data lives and why.
 
 ## Security
 
@@ -235,9 +250,15 @@ Do not change the bind address, or run the API behind a proxy, without adding au
 
 ## Troubleshooting
 
-- **API stops at startup with `FileNotFoundError: Metadata file does not exist: .../product_catalog.parquet`:**
-  the embeddings are not in `data/embeddings/embeddinggemma2_1k_v1/`. See [Get the data](#2-get-the-data).
-- **Product pictures are missing:** run `scripts/cache_images.py` (see [Get the data](#2-get-the-data)).
+- **API stops at startup, naming `CC_DATABASE_URL`:** the variable is not set. See
+  [Database](#3-database).
+- **API stops at startup because the database has no products, or no `products` table:** run
+  `make db`.
+- **`make db` or `make up` fails with `FileNotFoundError: Metadata file does not exist`:** the
+  embeddings are not in `data/embeddings/embeddinggemma2_1k_v1/`. See
+  [Get the data](#2-get-the-data).
+- **The password in `.env` is refused:** it is set when the database is first created. Use the
+  original one, or change it with `ALTER USER` in `psql`.
 - **Port 8000 or 5173 already in use:** stop the other process, or move the server. The API port
   is `--port` in the Makefile's `api` target; start the UI with `CC_API_URL` set to the new API
   address. The UI port is `server.port` in `frontend/vite.config.ts`.
@@ -411,8 +432,11 @@ cd frontend && npm ci && npx playwright install chromium && cd ..
 make test
 ```
 
-The browser tests start the API on the 1,000-item catalog, so the embeddings must be in place. To
-run them on the tiny fixture catalog instead, set `CC_CATALOG_DIR=tests/fixtures/catalog_tiny`.
+Tests that use the database start a throwaway Postgres server when `initdb` and `pg_ctl` are on
+`PATH`. Otherwise set `TEST_DATABASE_URL` to a database whose name ends in `_test`; they empty its
+tables. The browser tests need `CC_E2E_DATABASE_URL`, a database with the catalog loaded, and add
+sessions to it.
+
 Python tests need no data; the tests that read the real catalog are skipped when it is missing:
 
 ```bash

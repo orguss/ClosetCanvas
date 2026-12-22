@@ -516,9 +516,9 @@ class TestLinUCBState:
 
         state = policy.state_dict()
 
-        incompatible_policy = LinUCBPolicy(PolicyConfig(exploration_coefficient=2.0))
+        incompatible_policy = LinUCBPolicy(PolicyConfig(regularization=2.0))
 
-        with pytest.raises(ValueError, match="exploration coefficient"):
+        with pytest.raises(ValueError, match="regularization"):
             incompatible_policy.load_state_dict(state)
 
     def test_rejects_invalid_diagonal_shape(

@@ -1,7 +1,13 @@
-"""Display order over HTTP: the shown order is a shuffle, and the log records it."""
+"""Display order over HTTP: the shown order is a shuffle of the model order."""
 
 from __future__ import annotations
 
+import uuid
+
+from sqlalchemy import select
+
+from closet_canvas.recommendation.adapters.postgres import slate_items
+from closet_canvas.recommendation.application import recommender_service
 from closet_canvas.recommendation.domain.arms import RANDOM_ORDER
 
 SESSION_PATH = "/api/v1/sessions"
@@ -23,28 +29,26 @@ def _ready_session(client, service, settings, display_order: str) -> str:
     return session_id
 
 
-def test_random_display_shows_the_same_products_and_logs_that_order(
-    client, service, settings
+def test_random_display_shuffles_the_model_order(
+    client, service, settings, stocked, monkeypatch
 ) -> None:
+    # The shuffle is seeded by the session ID. This one's differs from the model order.
+    fixed = uuid.UUID(int=1)
+    monkeypatch.setattr(recommender_service.uuid, "uuid4", lambda: fixed)
     session_id = _ready_session(client, service, settings, RANDOM_ORDER)
-    slate = client.post(f"{SESSION_PATH}/{session_id}/slates")
-    assert slate.status_code == 200, slate.text
-    shown = [item["product_id"] for item in slate.json()["items"]]
+    monkeypatch.undo()
 
-    recommendation_id = slate.json()["recommendation_id"]
-    ranking = client.post(
-        f"{SESSION_PATH}/{session_id}/slates/{recommendation_id}/ranking",
-        json={"ranked_product_ids": shown},
-    )
-    assert ranking.status_code == 200, ranking.text
+    slate = client.post(f"{SESSION_PATH}/{session_id}/slates").json()
 
-    rounds = [
-        line
-        for line in (settings.evaluation_dir / "rounds.jsonl").read_text().splitlines()
-        if '"record_type": "round"' in line
-    ]
-    assert rounds
-    assert f'"display_order": "{RANDOM_ORDER}"' in rounds[-1]
+    shown = [item["product_id"] for item in slate["items"]]
+    with stocked.connect() as connection:
+        model_order = list(
+            connection.scalars(
+                select(slate_items.c.product_id).order_by(slate_items.c.model_position)
+            )
+        )
+    assert sorted(shown) == sorted(model_order)
+    assert shown != model_order
 
 
 def test_model_display_is_the_default(client, service, settings) -> None:

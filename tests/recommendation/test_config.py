@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 from closet_canvas.catalog.adapters.config import CatalogConfig
-from closet_canvas.recommendation.adapters.storage import StorageConfig
 from closet_canvas.recommendation.domain.config import (
     FeedbackConfig,
     PolicyConfig,
@@ -199,13 +198,6 @@ def test_slate_config_rejects_invalid_exploration_rate(
     """Exploration rate must be finite and between zero and one."""
     with pytest.raises(ValueError, match="exploration_rate"):
         SlateConfig(exploration_rate=exploration_rate)
-
-
-def test_storage_config_normalizes_directory() -> None:
-    """Storage directory should be normalized to a Path."""
-    config = StorageConfig(directory="data/recommender")
-
-    assert config.directory == Path("data/recommender")
 
 
 def test_configuration_models_are_immutable() -> None:

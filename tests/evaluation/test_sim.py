@@ -11,10 +11,7 @@ from closet_canvas.evaluation import (
     build_recommender,
     run_rounds,
 )
-from closet_canvas.recommendation.adapters.storage import (
-    RecommenderStorage,
-    StorageConfig,
-)
+from closet_canvas.recommendation.adapters.memory import InMemoryStorage
 from closet_canvas.recommendation.application.recommender import Recommender
 from closet_canvas.recommendation.domain.config import SlateConfig
 from closet_canvas.recommendation.domain.feedback import FeedbackProcessor
@@ -64,9 +61,7 @@ def catalog() -> ProductCatalog:
     )
 
 
-def test_stable_user_improves_preference_recovery(
-    catalog: ProductCatalog, tmp_path
-) -> None:
+def test_stable_user_improves_preference_recovery(catalog: ProductCatalog) -> None:
     user = SyntheticUser(
         user_id="stable-1",
         anchors=catalog.embeddings[[0]],
@@ -75,7 +70,6 @@ def test_stable_user_improves_preference_recovery(
     )
     recommender = build_recommender(
         catalog,
-        tmp_path / "stable",
         policy="linucb",
         candidate_pool=len(catalog),
         seed=7,
@@ -136,7 +130,7 @@ def test_disjoint_adjacent_swaps_do_not_cascade(catalog: ProductCatalog) -> None
     assert ranked == ("p01", "p00", "p03", "p02")
 
 
-def test_episodes_keep_the_user_state(catalog: ProductCatalog, tmp_path) -> None:
+def test_episodes_keep_the_user_state(catalog: ProductCatalog) -> None:
     user = SyntheticUser(
         user_id="episode-1",
         anchors=catalog.embeddings[[3]],
@@ -145,7 +139,6 @@ def test_episodes_keep_the_user_state(catalog: ProductCatalog, tmp_path) -> None
     )
     recommender = build_recommender(
         catalog,
-        tmp_path / "episodes",
         candidate_pool=len(catalog),
         seed=11,
         max_showings=10,
@@ -159,18 +152,14 @@ def test_episodes_keep_the_user_state(catalog: ProductCatalog, tmp_path) -> None
     assert second[-1].recovery_cosine > 0.5
 
 
-def test_run_rounds_cold_starts_without_starter_seed(
-    catalog: ProductCatalog, tmp_path
-) -> None:
+def test_run_rounds_cold_starts_without_starter_seed(catalog: ProductCatalog) -> None:
     user = SyntheticUser(
         user_id="cold-1",
         anchors=catalog.embeddings[[0]],
         profile=PROFILES["stable"],
         seed=4,
     )
-    recommender = build_recommender(
-        catalog, tmp_path / "cold", candidate_pool=len(catalog), seed=4
-    )
+    recommender = build_recommender(catalog, candidate_pool=len(catalog), seed=4)
 
     results = run_rounds(recommender, user, rounds=2)
 
@@ -386,7 +375,7 @@ def test_synthetic_user_rejects_invalid_rank_inputs(
 
 
 def test_multi_anchor_user_preference_and_recovery_cosine(
-    catalog: ProductCatalog, tmp_path
+    catalog: ProductCatalog,
 ) -> None:
     user = SyntheticUser(
         user_id="diverse-1",
@@ -403,7 +392,6 @@ def test_multi_anchor_user_preference_and_recovery_cosine(
 
     recommender = build_recommender(
         catalog,
-        tmp_path / "diverse",
         candidate_pool=len(catalog),
         seed=2,
     )
@@ -413,22 +401,17 @@ def test_multi_anchor_user_preference_and_recovery_cosine(
 
 
 def test_build_recommender_supports_linucb_greedy_and_random(
-    catalog: ProductCatalog, tmp_path
+    catalog: ProductCatalog,
 ) -> None:
-    linucb = build_recommender(catalog, tmp_path / "linucb")
+    linucb = build_recommender(catalog)
     assert isinstance(linucb.policy, LinUCBPolicy)
     assert linucb.policy.config.exploration_coefficient == pytest.approx(1.0)
 
-    greedy = build_recommender(catalog, tmp_path / "greedy", policy="greedy")
+    greedy = build_recommender(catalog, policy="greedy")
     assert isinstance(greedy.policy, GreedyPolicy)
 
-    random_rec = build_recommender(catalog, tmp_path / "random", policy="random")
+    random_rec = build_recommender(catalog, policy="random")
     assert isinstance(random_rec.policy, RandomPolicy)
-
-
-def test_build_recommender_rejects_blank_storage_dir(catalog: ProductCatalog) -> None:
-    with pytest.raises(ValueError, match="storage_dir"):
-        build_recommender(catalog, "   ")
 
 
 @pytest.mark.parametrize(
@@ -443,28 +426,25 @@ def test_build_recommender_rejects_blank_storage_dir(catalog: ProductCatalog) ->
 )
 def test_build_recommender_rejects_invalid_inputs(
     catalog: ProductCatalog,
-    tmp_path,
     kwargs: dict[str, object],
     match: str,
 ) -> None:
     with pytest.raises(ValueError, match=match):
-        build_recommender(catalog, tmp_path / "store", **kwargs)  # type: ignore[arg-type]
+        build_recommender(catalog, **kwargs)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("rounds", [0, True])
 def test_run_rounds_rejects_invalid_rounds(
-    catalog: ProductCatalog, tmp_path, rounds: int
+    catalog: ProductCatalog, rounds: int
 ) -> None:
     user = SyntheticUser("u", catalog.embeddings[[0]], PROFILES["stable"], seed=11)
-    recommender = build_recommender(
-        catalog, tmp_path / "bad-rounds", candidate_pool=len(catalog), seed=11
-    )
+    recommender = build_recommender(catalog, candidate_pool=len(catalog), seed=11)
 
     with pytest.raises(ValueError, match="rounds"):
         run_rounds(recommender, user, rounds=rounds)
 
 
-def test_run_rounds_resumes_existing_state(catalog: ProductCatalog, tmp_path) -> None:
+def test_run_rounds_resumes_existing_state(catalog: ProductCatalog) -> None:
     user = SyntheticUser(
         user_id="episode-2",
         anchors=catalog.embeddings[[0]],
@@ -473,7 +453,6 @@ def test_run_rounds_resumes_existing_state(catalog: ProductCatalog, tmp_path) ->
     )
     recommender = build_recommender(
         catalog,
-        tmp_path / "resume",
         candidate_pool=len(catalog),
         seed=11,
     )
@@ -484,7 +463,7 @@ def test_run_rounds_resumes_existing_state(catalog: ProductCatalog, tmp_path) ->
     assert resumed[-1].interaction_count == 4
 
 
-def test_run_rounds_records_exact_metrics_for_best_order(tmp_path) -> None:
+def test_run_rounds_records_exact_metrics_for_best_order() -> None:
     orthogonal = ProductCatalog(
         embeddings=np.eye(3, dtype=np.float32),
         product_ids=["a", "b", "c"],
@@ -497,7 +476,7 @@ def test_run_rounds_records_exact_metrics_for_best_order(tmp_path) -> None:
     anchor = np.array([[1.0, 0.0, 0.0]], dtype=np.float64)
     user = SyntheticUser("u-best", anchor, PROFILES["stable"], seed=0)
     recommender = build_recommender(
-        orthogonal, tmp_path / "best", policy="greedy", slate_size=3, candidate_pool=3
+        orthogonal, policy="greedy", slate_size=3, candidate_pool=3
     )
     recommender.storage.save_preference_state(
         UserPreferenceState(user_id="u-best", preference=(1.0, 0.0, 0.0))
@@ -509,7 +488,7 @@ def test_run_rounds_records_exact_metrics_for_best_order(tmp_path) -> None:
     assert results[0].tau == pytest.approx(0.81649658, abs=1e-6)
 
 
-def test_run_rounds_records_exact_metrics_for_reversed_order(tmp_path) -> None:
+def test_run_rounds_records_exact_metrics_for_reversed_order() -> None:
     orthogonal = ProductCatalog(
         embeddings=np.eye(3, dtype=np.float32),
         product_ids=["a", "b", "c"],
@@ -522,7 +501,7 @@ def test_run_rounds_records_exact_metrics_for_reversed_order(tmp_path) -> None:
     anchor = np.array([[1.0, 0.0, 0.0]], dtype=np.float64)
     user = SyntheticUser("u-worst", anchor, PROFILES["stable"], seed=0)
     recommender = build_recommender(
-        orthogonal, tmp_path / "worst", policy="greedy", slate_size=3, candidate_pool=3
+        orthogonal, policy="greedy", slate_size=3, candidate_pool=3
     )
     recommender.storage.save_preference_state(
         UserPreferenceState(user_id="u-worst", preference=(-1.0, 0.0, 0.0))
@@ -535,7 +514,7 @@ def test_run_rounds_records_exact_metrics_for_reversed_order(tmp_path) -> None:
 
 
 def test_random_policy_executes_rounds_deterministically(
-    catalog: ProductCatalog, tmp_path
+    catalog: ProductCatalog,
 ) -> None:
     first_user = SyntheticUser(
         "rand-u", catalog.embeddings[[0]], PROFILES["stable"], seed=5
@@ -545,14 +524,12 @@ def test_random_policy_executes_rounds_deterministically(
     )
     first_rec = build_recommender(
         catalog,
-        tmp_path / "rand1",
         policy="random",
         candidate_pool=len(catalog),
         seed=5,
     )
     second_rec = build_recommender(
         catalog,
-        tmp_path / "rand2",
         policy="random",
         candidate_pool=len(catalog),
         seed=5,
@@ -566,14 +543,12 @@ def test_random_policy_executes_rounds_deterministically(
 
 
 def test_run_rounds_does_not_persist_starter_state_on_dimension_mismatch(
-    catalog: ProductCatalog, tmp_path
+    catalog: ProductCatalog,
 ) -> None:
     bad_user = SyntheticUser(
         "bad-dim", np.array([[1.0, 0.0]]), PROFILES["stable"], seed=0
     )
-    recommender = build_recommender(
-        catalog, tmp_path / "bad-dim", candidate_pool=len(catalog), seed=0
-    )
+    recommender = build_recommender(catalog, candidate_pool=len(catalog), seed=0)
 
     with pytest.raises(ValueError, match="dimension"):
         run_rounds(recommender, bad_user, rounds=1)
@@ -581,16 +556,14 @@ def test_run_rounds_does_not_persist_starter_state_on_dimension_mismatch(
     assert recommender.storage.load_preference_state("bad-dim") is None
 
 
-def test_run_rounds_rejects_single_item_catalog_without_writing_state(tmp_path) -> None:
+def test_run_rounds_rejects_single_item_catalog_without_writing_state() -> None:
     single = ProductCatalog(
         embeddings=np.array([[1.0, 0.0]], dtype=np.float32),
         product_ids=["only"],
         metadata_records=[{"parent_asin": "only", "title": "only"}],
     )
     user = SyntheticUser("single-u", np.array([[1.0, 0.0]]), PROFILES["stable"], seed=0)
-    recommender = build_recommender(
-        single, tmp_path / "single", slate_size=2, candidate_pool=2, seed=0
-    )
+    recommender = build_recommender(single, slate_size=2, candidate_pool=2, seed=0)
 
     with pytest.raises(ValueError, match="eligible items"):
         run_rounds(recommender, user, rounds=1)
@@ -599,7 +572,7 @@ def test_run_rounds_rejects_single_item_catalog_without_writing_state(tmp_path) 
 
 
 def test_run_rounds_rejects_incompatible_custom_recommender_without_writing_state(
-    catalog: ProductCatalog, tmp_path
+    catalog: ProductCatalog,
 ) -> None:
     custom = Recommender(
         catalog=catalog,
@@ -609,7 +582,7 @@ def test_run_rounds_rejects_incompatible_custom_recommender_without_writing_stat
         slate_builder=SlateBuilder(
             SlateConfig(size=1, candidate_pool_size=len(catalog)), seed=0
         ),
-        storage=RecommenderStorage(StorageConfig(directory=tmp_path / "custom")),
+        storage=InMemoryStorage(),
     )
     user = SyntheticUser(
         "custom-u", catalog.embeddings[[0]], PROFILES["stable"], seed=0
@@ -622,7 +595,7 @@ def test_run_rounds_rejects_incompatible_custom_recommender_without_writing_stat
 
 
 def test_run_rounds_reports_regret_and_pairwise_accuracy(
-    catalog: ProductCatalog, tmp_path
+    catalog: ProductCatalog,
 ) -> None:
     user = SyntheticUser(
         user_id="metrics-1",
@@ -632,7 +605,6 @@ def test_run_rounds_reports_regret_and_pairwise_accuracy(
     )
     recommender = build_recommender(
         catalog,
-        tmp_path / "metrics",
         candidate_pool=len(catalog),
         seed=3,
     )
@@ -646,17 +618,15 @@ def test_run_rounds_reports_regret_and_pairwise_accuracy(
         assert len(set(result.shown_product_ids)) == 5
 
 
-def test_same_seed_gives_identical_cold_start_slates(
-    catalog: ProductCatalog, tmp_path
-) -> None:
+def test_same_seed_gives_identical_cold_start_slates(catalog: ProductCatalog) -> None:
     user = SyntheticUser(
         user_id="repro-1",
         anchors=catalog.embeddings[[0]],
         profile=PROFILES["stable"],
         seed=7,
     )
-    first = build_recommender(catalog, tmp_path / "a", candidate_pool=8, seed=7)
-    second = build_recommender(catalog, tmp_path / "b", candidate_pool=8, seed=7)
+    first = build_recommender(catalog, candidate_pool=8, seed=7)
+    second = build_recommender(catalog, candidate_pool=8, seed=7)
 
     first_slate = first.recommend(user.user_id, department=None)
     second_slate = second.recommend(user.user_id, department=None)
@@ -668,7 +638,7 @@ def test_same_seed_gives_identical_cold_start_slates(
 
 
 def test_first_round_metrics_describe_the_model_before_its_update(
-    catalog: ProductCatalog, tmp_path
+    catalog: ProductCatalog,
 ) -> None:
     user = SyntheticUser(
         user_id="prior-1",
@@ -676,9 +646,7 @@ def test_first_round_metrics_describe_the_model_before_its_update(
         profile=PROFILES["stable"],
         seed=3,
     )
-    recommender = build_recommender(
-        catalog, tmp_path / "prior", candidate_pool=len(catalog), seed=3
-    )
+    recommender = build_recommender(catalog, candidate_pool=len(catalog), seed=3)
 
     (first,) = run_rounds(recommender, user, rounds=1)
 
@@ -690,9 +658,7 @@ def test_first_round_metrics_describe_the_model_before_its_update(
     assert first.round == 1
 
 
-def test_btucb_runs_rounds_through_the_recommender(
-    catalog: ProductCatalog, tmp_path
-) -> None:
+def test_btucb_runs_rounds_through_the_recommender(catalog: ProductCatalog) -> None:
     user = SyntheticUser(
         user_id="btucb-1",
         anchors=catalog.embeddings[[0]],
@@ -700,7 +666,7 @@ def test_btucb_runs_rounds_through_the_recommender(
         seed=5,
     )
     recommender = build_recommender(
-        catalog, tmp_path / "btucb", policy="btucb", candidate_pool=len(catalog), seed=5
+        catalog, policy="btucb", candidate_pool=len(catalog), seed=5
     )
 
     results = run_rounds(recommender, user, rounds=3)
@@ -711,7 +677,7 @@ def test_btucb_runs_rounds_through_the_recommender(
 
 @pytest.mark.parametrize("policy", ["random", "greedy"])
 def test_regret_uses_the_whole_catalog_reference(
-    catalog: ProductCatalog, tmp_path, policy: str
+    catalog: ProductCatalog, policy: str
 ) -> None:
     """Regret = best catalog item - best shown item, whatever the candidate pool."""
     user = SyntheticUser(
@@ -726,7 +692,6 @@ def test_regret_uses_the_whole_catalog_reference(
     )
     recommender = build_recommender(
         catalog,
-        tmp_path / policy,
         policy=policy,
         candidate_pool=6,
         seed=3,
@@ -740,9 +705,7 @@ def test_regret_uses_the_whole_catalog_reference(
     assert result.regret >= 0.0
 
 
-def test_round_metrics_populate_drift_and_retention(
-    catalog: ProductCatalog, tmp_path
-) -> None:
+def test_round_metrics_populate_drift_and_retention(catalog: ProductCatalog) -> None:
     anchor = catalog.embeddings[0]
     user = SyntheticUser(
         user_id="metrics-1",
@@ -752,7 +715,6 @@ def test_round_metrics_populate_drift_and_retention(
     )
     recommender = build_recommender(
         catalog,
-        tmp_path / "metrics",
         policy="linucb",
         candidate_pool=len(catalog),
         seed=5,
@@ -768,7 +730,7 @@ def test_round_metrics_populate_drift_and_retention(
     assert all(isinstance(r.unchanged, bool) for r in results)
 
 
-def test_retention_is_none_without_anchor(catalog: ProductCatalog, tmp_path) -> None:
+def test_retention_is_none_without_anchor(catalog: ProductCatalog) -> None:
     user = SyntheticUser(
         user_id="metrics-2",
         anchors=catalog.embeddings[[0]],
@@ -777,7 +739,6 @@ def test_retention_is_none_without_anchor(catalog: ProductCatalog, tmp_path) -> 
     )
     recommender = build_recommender(
         catalog,
-        tmp_path / "no-anchor",
         policy="linucb",
         candidate_pool=len(catalog),
         seed=6,
@@ -789,9 +750,7 @@ def test_retention_is_none_without_anchor(catalog: ProductCatalog, tmp_path) -> 
     assert all(r.anchor_retention is None for r in results)
 
 
-def test_onboard_seeds_preference_and_sets_anchor(
-    catalog: ProductCatalog, tmp_path
-) -> None:
+def test_onboard_seeds_preference_and_sets_anchor(catalog: ProductCatalog) -> None:
     user = SyntheticUser(
         user_id="onboard-1",
         anchors=catalog.embeddings[[0]],
@@ -800,7 +759,6 @@ def test_onboard_seeds_preference_and_sets_anchor(
     )
     recommender = build_recommender(
         catalog,
-        tmp_path / "onboard",
         policy="linucb",
         candidate_pool=len(catalog),
         seed=8,
@@ -814,9 +772,7 @@ def test_onboard_seeds_preference_and_sets_anchor(
     assert all(r.anchor_retention is not None for r in results)
 
 
-def test_onboard_and_explicit_anchor_are_exclusive(
-    catalog: ProductCatalog, tmp_path
-) -> None:
+def test_onboard_and_explicit_anchor_are_exclusive(catalog: ProductCatalog) -> None:
     user = SyntheticUser(
         user_id="onboard-2",
         anchors=catalog.embeddings[[0]],
@@ -825,7 +781,6 @@ def test_onboard_and_explicit_anchor_are_exclusive(
     )
     recommender = build_recommender(
         catalog,
-        tmp_path / "both",
         policy="linucb",
         candidate_pool=len(catalog),
         seed=9,

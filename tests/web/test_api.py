@@ -118,6 +118,7 @@ def test_different_ranking_for_same_slate_conflicts(client) -> None:
     response = _rank(client, session_id, slate, ranked=changed)
 
     assert response.status_code == 409
+    assert response.json()["code"] == "already_ranked"
 
 
 def test_ranking_must_contain_each_displayed_product(client) -> None:
@@ -141,7 +142,9 @@ def test_round_cap_stops_the_session(client, service) -> None:
     body = client.get(f"{SESSION_PATH}/{session_id}").json()
     assert body["state"] == "stopped"
     assert body["stop_reason"] == "round_cap"
-    assert client.post(f"{SESSION_PATH}/{session_id}/slates").status_code == 409
+    refused = client.post(f"{SESSION_PATH}/{session_id}/slates")
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "session_stopped"
 
 
 def test_picks_return_the_latest_ranked_order(client) -> None:

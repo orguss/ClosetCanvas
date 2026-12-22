@@ -23,6 +23,11 @@ from closet_canvas.evaluation.domain.personas import (
     PersonaProfile,
     SyntheticUser,
 )
+from closet_canvas.evaluation.domain.statistics import (
+    holm_adjust,
+    paired_bootstrap_ci,
+    paired_bootstrap_pvalue,
+)
 
 __all__ = [
     "PROFILES",
@@ -35,6 +40,9 @@ __all__ = [
     "UserFit",
     "build_recommender",
     "fit_calibration",
+    "holm_adjust",
+    "paired_bootstrap_ci",
+    "paired_bootstrap_pvalue",
     "register_sim_error_handlers",
     "router",
     "run_experiment",

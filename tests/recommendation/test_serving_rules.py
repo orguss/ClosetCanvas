@@ -154,10 +154,10 @@ class TestArms:
 
 class TestServingDeterminism:
     @staticmethod
-    def _play(root, policy: str, rounds: int) -> list[tuple[str, ...]]:
+    def _play(policy: str, rounds: int) -> list[tuple[str, ...]]:
         """Run rounds with a fresh recommender object, as a new process would."""
         catalog = _catalog(40)
-        recommender = build_recommender(catalog, root, policy=policy, seed=9)
+        recommender = build_recommender(catalog, policy=policy, seed=9)
         user = _user(1)
         orders = []
         for _ in range(rounds):
@@ -174,22 +174,21 @@ class TestServingDeterminism:
         return orders
 
     @pytest.mark.parametrize("policy", ["btucb", "random"])
-    def test_replay_in_a_new_process_gives_identical_slates(self, tmp_path, policy):
-        first = self._play(tmp_path / "first", policy, rounds=4)
-        second = self._play(tmp_path / "second", policy, rounds=4)
+    def test_replay_in_a_new_process_gives_identical_slates(self, policy):
+        first = self._play(policy, rounds=4)
+        second = self._play(policy, rounds=4)
 
         assert first == second
 
 
 class TestRandomArmUniformity:
-    def test_first_slot_is_uniform_over_the_catalog(self, tmp_path):
+    def test_first_slot_is_uniform_over_the_catalog(self):
         catalog = _catalog(12)
         counts: Counter[str] = Counter()
 
         for index in range(1200):
             recommender = build_recommender(
                 catalog,
-                tmp_path / f"u{index}",
                 policy="random",
                 candidate_pool=12,
                 seed=5,
@@ -206,11 +205,10 @@ class TestRandomArmUniformity:
 
 
 class TestRepeatControl:
-    def test_hard_cap_never_offers_a_product_more_than_twice(self, tmp_path):
+    def test_hard_cap_never_offers_a_product_more_than_twice(self):
         catalog = _catalog(60)
         recommender = build_recommender(
             catalog,
-            tmp_path / "cap",
             policy="btucb",
             candidate_pool=60,
             seed=2,
@@ -236,13 +234,12 @@ class TestRepeatControl:
         )
         assert max(shown.values()) <= 2
 
-    def test_repeat_penalty_reduces_repeats(self, tmp_path):
+    def test_repeat_penalty_reduces_repeats(self):
         catalog = _catalog(60)
 
         def repeats(penalty: float, label: str) -> int:
             recommender = build_recommender(
                 catalog,
-                tmp_path / label,
                 policy="btucb",
                 candidate_pool=60,
                 seed=4,

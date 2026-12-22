@@ -143,7 +143,6 @@ class BTUCBPolicy(BasePolicy):
             "schema_version": STATE_SCHEMA_VERSION,
             "policy_name": self.name,
             "policy_version": self.version,
-            "exploration_coefficient": self.config.exploration_coefficient,
             "regularization": self.config.regularization,
             "users": {
                 user_id: {"a_diagonal": diagonal.tolist()}
@@ -158,7 +157,6 @@ class BTUCBPolicy(BasePolicy):
             "schema_version",
             "policy_name",
             "policy_version",
-            "exploration_coefficient",
             "regularization",
             "users",
         }:
@@ -167,10 +165,6 @@ class BTUCBPolicy(BasePolicy):
             raise ValueError("unsupported BT-UCB state schema version")
         if state["policy_name"] != self.name or state["policy_version"] != self.version:
             raise ValueError("state belongs to a different policy or version")
-        if state["exploration_coefficient"] != self.config.exploration_coefficient:
-            raise ValueError(
-                "state exploration coefficient does not match configuration"
-            )
         if state["regularization"] != self.config.regularization:
             raise ValueError("state regularization does not match configuration")
 

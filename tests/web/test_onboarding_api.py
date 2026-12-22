@@ -1,7 +1,5 @@
 """Onboarding over HTTP: department choice, the 9-product template, 3 picks, and the gate."""
 
-from pathlib import Path
-
 SESSION_PATH = "/api/v1/sessions"
 
 
@@ -126,22 +124,3 @@ def test_department_cannot_change_mid_session(client) -> None:
     )
 
     assert response.status_code == 409
-
-
-def test_department_is_not_written_to_the_evaluation_log(client, settings) -> None:
-    session_id = _start(client, department="Men")
-    ids = [item["product_id"] for item in _template(client, session_id)]
-    _onboard(client, session_id, ids[:3])
-    slate = client.post(f"{SESSION_PATH}/{session_id}/slates").json()
-    ranking = [item["product_id"] for item in slate["items"]]
-    client.post(
-        f"{SESSION_PATH}/{session_id}/slates/{slate['recommendation_id']}/ranking",
-        json={"ranked_product_ids": ranking},
-    )
-
-    logged = "\n".join(
-        path.read_text() for path in Path(settings.evaluation_dir).rglob("*.jsonl")
-    )
-    assert logged
-    assert '"department"' not in logged
-    assert "onboard" not in logged.lower()

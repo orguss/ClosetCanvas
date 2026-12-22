@@ -24,17 +24,13 @@ RUN uv sync --locked --no-dev
 
 COPY --from=frontend /frontend/dist ./frontend/dist
 
-# Catalog is mounted read-only at /data/catalog. Session data is ephemeral (deleted on
-# Stop and at startup); the evaluation log is a bind mount at /data/local/evaluation.
+# Photos are mounted read-only at /data/images. Products and sessions are in Postgres.
 # The sizing jobs cache OCR weights in ~/.paddlex and the dataset in ~/.cache/huggingface;
 # owning them here lets the named volumes mounted over them start writable.
 RUN useradd --system --uid 10001 --home-dir /app app \
-    && mkdir -p /data/local/sessions /data/local/evaluation /app/.paddlex /app/.cache/huggingface \
-    && chown app /data/local/sessions /data/local/evaluation /app/.paddlex /app/.cache /app/.cache/huggingface
+    && mkdir -p /app/.paddlex /app/.cache/huggingface \
+    && chown app /app/.paddlex /app/.cache /app/.cache/huggingface
 ENV PYTHONUNBUFFERED=1 \
-    CC_CATALOG_DIR=/data/catalog \
-    CC_SESSION_DIR=/data/local/sessions \
-    CC_EVALUATION_DIR=/data/local/evaluation \
     CC_IMAGE_DIR=/data/images \
     CC_UI_DIST_DIR=/app/frontend/dist
 USER app

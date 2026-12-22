@@ -1,6 +1,6 @@
-"""Analyse the pilot evaluation log (method: docs/evaluation.md).
+"""Analyse the pilot sessions (method: docs/evaluation.md).
 
-Reads ``rounds.jsonl`` and ``surveys.jsonl`` and reports, per arm:
+Reads ranked rounds and survey scores from CC_DATABASE_URL and reports, per arm:
   - survey score (primary): mean with bootstrap CI, learned minus random
   - rounds to settle, among sessions that settled (secondary)
   - repeat share after round 1 (secondary)
@@ -18,7 +18,9 @@ from pathlib import Path
 import numpy as np
 import typer
 
-from closet_canvas.evaluation.domain.statistics import holm_adjust
+from closet_canvas.evaluation import holm_adjust
+from closet_canvas.platform import DatabaseSettings, connect
+from closet_canvas.recommendation import read_rounds, read_surveys
 
 app = typer.Typer(add_completion=False)
 ARMS = ("learned", "random")
@@ -38,33 +40,12 @@ class Comparison:
     n_random: int
 
 
-def read_jsonl(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line
-    ]
-
-
 def session_outcomes(rounds: list[dict]) -> dict[str, dict]:
-    """Collapse round records into one outcome row per session hash.
-
-    A round can be logged twice when the server fails between writing the log
-    and recording the round; only the first record of each round is kept.
-    """
+    """Collapse round records into one outcome row per session."""
     sessions: dict[str, dict] = {}
-    seen: set[tuple[str, int]] = set()
     for record in rounds:
-        if record.get("record_type") != "round":
-            continue
-        key = (record["session_hash"], record["round"])
-        if key in seen:
-            continue
-        seen.add(key)
         row = sessions.setdefault(
-            record["session_hash"],
+            record["session_id"],
             {"arm": record["arm"], "rounds": [], "settled_at": None},
         )
         row["rounds"].append(record)
@@ -78,12 +59,15 @@ def session_outcomes(rounds: list[dict]) -> dict[str, dict]:
 
 
 def repeat_share(rows: list[dict]) -> float | None:
+    """Share of slots after round 1 that show a product the session has seen."""
+    seen: set[str] = set()
     slots = repeats = 0
-    for record in rows:
-        if record["round"] == 1:
-            continue
-        slots += len(record["displayed_product_ids"])
-        repeats += record["repeat_count"]
+    for record in sorted(rows, key=lambda item: item["round"]):
+        displayed = record["displayed_product_ids"]
+        if record["round"] > 1:
+            slots += len(displayed)
+            repeats += sum(product_id in seen for product_id in displayed)
+        seen.update(displayed)
     return repeats / slots if slots else None
 
 
@@ -135,7 +119,7 @@ def compare(
 def carryover_share(rows: list[dict]) -> float | None:
     """Share of rounds whose displayed set holds last round's top-ranked product.
 
-    A log-only retention proxy: high values mean the user keeps seeing the product
+    A retention proxy: high values mean the user keeps seeing the product
     they ranked first. The first round has no previous round and is skipped.
     """
     ordered = sorted(rows, key=lambda item: item["round"])
@@ -155,34 +139,18 @@ def parse_timestamp(value: str) -> datetime:
     return parsed
 
 
-def before_cutoff(record: dict, since: datetime | None) -> bool:
-    """True when the record predates the pilot-start cutoff and must be excluded.
-
-    A record without a timestamp cannot be placed after the cutoff, so it is excluded.
-    """
-    if since is None:
-        return False
-    timestamp = record.get("timestamp")
-    return timestamp is None or parse_timestamp(timestamp) < since
-
-
-def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> dict:
+def analyse(
+    rounds: list[dict], surveys: list[dict], seed: int = 0, since: str | None = None
+) -> dict:
     """Summarise the pilot. Rows with a timestamp before ``since`` are excluded.
 
     ``since`` is the pilot-start cutoff, an ISO timestamp with a UTC offset.
     Dev rows predate it and are dropped.
     """
-    cutoff = None if since is None else parse_timestamp(since)
-    rounds = [
-        r
-        for r in read_jsonl(evaluation_dir / "rounds.jsonl")
-        if not before_cutoff(r, cutoff)
-    ]
-    surveys = [
-        s
-        for s in read_jsonl(evaluation_dir / "surveys.jsonl")
-        if not before_cutoff(s, cutoff)
-    ]
+    if since is not None:
+        cutoff = parse_timestamp(since)
+        rounds = [r for r in rounds if r["timestamp"] >= cutoff]
+        surveys = [s for s in surveys if s["timestamp"] >= cutoff]
     sessions = session_outcomes(rounds)
 
     survey = {arm: [s["score"] for s in surveys if s["arm"] == arm] for arm in ARMS}
@@ -202,7 +170,6 @@ def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> di
             )
 
     carryover = {arm: [] for arm in ARMS}
-    display = {"model": [], "random": []}
     display_no_change = {"model": [], "random": []}
     display_settle = {"model": [], "random": []}
     for row in sessions.values():
@@ -213,9 +180,7 @@ def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> di
         # changes nothing: the display-order contrast exists in the learned arm only.
         if not row["rounds"] or row["arm"] != "learned":
             continue
-        order = row["rounds"][0].get("display_order", "model")
-        if order not in display:
-            continue
+        order = row["rounds"][0]["display_order"]
         rate = sum(r["no_change"] for r in row["rounds"]) / len(row["rounds"])
         display_no_change[order].append(rate)
         if row["settled_at"] is not None:
@@ -228,7 +193,7 @@ def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> di
         compare("no_change_rate", no_change, seed),
         compare("favourite_carryover", carryover, seed),
     ]
-    # Display order is a separate split from arm: it is compared within the log only.
+    # Display order is a separate split from arm.
     display_comparisons = [
         compare("display_no_change_rate", display_no_change, seed, "random", "model"),
         compare("display_rounds_to_settle", display_settle, seed, "random", "model"),
@@ -264,13 +229,13 @@ def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> di
 
 @app.command()
 def main(
-    evaluation_dir: Path = Path("data/local/evaluation"),
     output: Path | None = None,
     since: str | None = typer.Option(
         None, help="Pilot-start cutoff, ISO timestamp. Earlier rows are excluded."
     ),
 ) -> None:
-    result = analyse(evaluation_dir, since=since)
+    engine = connect(DatabaseSettings().database_url)
+    result = analyse(read_rounds(engine), read_surveys(engine), since=since)
     text = json.dumps(result, indent=2)
     if output is not None:
         output.write_text(text + "\n", encoding="utf-8")
