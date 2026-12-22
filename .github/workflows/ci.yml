@@ -105,11 +105,24 @@ jobs:
     # Live-API browser flow. Needs the Python environment and the fixture catalog.
     needs: [frontend]
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      CC_E2E_DATABASE_URL: postgresql://postgres:ci@localhost:5432/postgres
+      CC_IMAGE_DIR: /tmp/fixture-images
     defaults:
       run:
         working-directory: frontend
-    env:
-      CC_CATALOG_DIR: ${{ github.workspace }}/tests/fixtures/catalog_tiny
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install uv
@@ -126,38 +139,62 @@ jobs:
         run: npm ci
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
+      - name: Load the fixture catalog
+        working-directory: .
+        env:
+          CC_DATABASE_URL: ${{ env.CC_E2E_DATABASE_URL }}
+        run: |
+          mkdir -p "$CC_IMAGE_DIR"
+          for id in $(jq -r '.[]' tests/fixtures/catalog_tiny/product_ids.json); do
+            echo photo > "$CC_IMAGE_DIR/$id.jpg"
+          done
+          uv run --no-sync python -m closet_canvas migrate
+          uv run --no-sync python -m closet_canvas load-catalog tests/fixtures/catalog_tiny "$CC_IMAGE_DIR"
       - name: End-to-end tests (live API)
         run: npm run e2e
 
   recommender-image:
-    # Build-only check: the image is not pushed. The smoke test is the /health endpoint.
+    # Starts docker-compose.yml as `make up` does, on the tiny fixture catalog.
     needs: [lint, test, frontend]
     runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci
+      API: http://127.0.0.1:8000/api/v1/sessions
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Build image
-        run: docker build -t closetcanvas-smoke:ci .
-
-      # Runs the image on the tiny fixture catalog and exercises one session over HTTP.
-      - name: Container smoke test (fixture catalog)
+      - name: Put the fixture catalog in data/
         run: |
-          docker run -d --name cc-smoke -p 127.0.0.1:8000:8000 \
-            -v "$PWD/tests/fixtures/catalog_tiny:/data/catalog:ro" \
-            closetcanvas-smoke:ci
-          for _ in $(seq 1 60); do
-            curl -fsS http://127.0.0.1:8000/health && break
-            sleep 2
+          mkdir -p data/embeddings data/images
+          cp -r tests/fixtures/catalog_tiny data/embeddings/embeddinggemma2_1k_v1
+          for id in $(jq -r '.[]' tests/fixtures/catalog_tiny/product_ids.json); do
+            echo photo > "data/images/$id.jpg"
           done
-          SESSION=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/sessions | python3 -c 'import json,sys;print(json.load(sys.stdin)["session_id"])')
-          SLATE=$(curl -fsS -X POST "http://127.0.0.1:8000/api/v1/sessions/$SESSION/slates")
-          REC=$(printf '%s' "$SLATE" | python3 -c 'import json,sys;print(json.load(sys.stdin)["recommendation_id"])')
-          ORDER=$(printf '%s' "$SLATE" | python3 -c 'import json,sys;print(json.dumps([i["product_id"] for i in json.load(sys.stdin)["items"]]))')
-          curl -fsS -X POST "http://127.0.0.1:8000/api/v1/sessions/$SESSION/slates/$REC/ranking" \
-            -H 'Content-Type: application/json' -d "{\"ranked_product_ids\": $ORDER}" | grep -q '"no_change":true'
-          curl -fsS -X POST "http://127.0.0.1:8000/api/v1/sessions/$SESSION/stop" -H 'Content-Type: application/json' -d '{}'
-          curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000/api/v1/sessions/$SESSION" | grep -q 404
-          docker logs cc-smoke | tail -5
-          docker rm -f cc-smoke
+      - name: Start the containers
+        run: docker compose up --build --detach
+      - name: One session, across a restart
+        run: |
+          wait_for_app() {
+            for _ in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:8000/health; then return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+          wait_for_app
+          curl -fsS http://127.0.0.1:8000/ | grep -q '<div id="root">'
+          SESSION=$(curl -fsS -X POST "$API" | jq -r .session_id)
+          SLATE=$(curl -fsS -X POST "$API/$SESSION/slates")
+          REC=$(jq -r .recommendation_id <<< "$SLATE")
+          RANKING=$(jq -c '{ranked_product_ids: [.items[].product_id]}' <<< "$SLATE")
+          docker compose restart closetcanvas
+          wait_for_app
+          curl -fsS -X POST "$API/$SESSION/slates/$REC/ranking" \
+            -H 'Content-Type: application/json' -d "$RANKING" | jq -e '.round_count == 1'
+          curl -fsS -X DELETE "$API/$SESSION"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$API/$SESSION")" = 404
+      - name: Container logs
+        if: failure()
+        run: docker compose logs
 
   benchmark-smoke:
     # Pipeline check on the tiny fixture catalog. Results are discarded; not evidence.
