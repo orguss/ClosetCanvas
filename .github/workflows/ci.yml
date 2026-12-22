@@ -77,18 +77,33 @@ jobs:
       - name: Run unit tests
         run: uv run --no-sync python -m pytest -q -m "not integration"
 
+      # With the whole workspace installed, any package can import any other. These steps
+      # install one side at a time, so an import across the split fails.
+      - name: Site tests with only the site installed
+        run: >-
+          uv run --isolated --locked --package closet-site --group test
+          python -m pytest -q shared/tests site/tests
+
+      - name: Pipeline tests with only the pipeline installed
+        run: >-
+          uv run --isolated --locked --package closet-pipeline --extra sizing --group test
+          python -m pytest -q -m "not integration" pipeline/tests
+
+      - name: Pipeline commands without the OCR libraries
+        run: uv run --isolated --locked --package closet-pipeline python -m closet_pipeline --help
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend
+        working-directory: site/frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: site/frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -122,7 +137,7 @@ jobs:
       CC_IMAGE_DIR: /tmp/fixture-images
     defaults:
       run:
-        working-directory: frontend
+        working-directory: site/frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install uv
@@ -134,7 +149,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: site/frontend/package-lock.json
       - name: Install dependencies
         run: npm ci
       - name: Install Playwright Chromium
@@ -145,15 +160,15 @@ jobs:
           CC_DATABASE_URL: ${{ env.CC_E2E_DATABASE_URL }}
         run: |
           mkdir -p "$CC_IMAGE_DIR"
-          for id in $(jq -r '.[]' tests/fixtures/catalog_tiny/product_ids.json); do
+          for id in $(jq -r '.[]' shared/tests/fixtures/catalog_tiny/product_ids.json); do
             echo photo > "$CC_IMAGE_DIR/$id.jpg"
           done
-          uv run --no-sync python -m closet_canvas migrate
-          uv run --no-sync python -m closet_canvas load-catalog tests/fixtures/catalog_tiny "$CC_IMAGE_DIR"
+          uv run --no-sync python -m closet_shared.db
+          uv run --no-sync python -m closet_pipeline load-catalog shared/tests/fixtures/catalog_tiny "$CC_IMAGE_DIR"
       - name: End-to-end tests (live API)
         run: npm run e2e
 
-  recommender-image:
+  containers:
     # Starts docker-compose.yml as `make up` does, on the tiny fixture catalog.
     needs: [lint, test, frontend]
     runs-on: ubuntu-latest
@@ -165,12 +180,14 @@ jobs:
       - name: Put the fixture catalog in data/
         run: |
           mkdir -p data/embeddings data/images
-          cp -r tests/fixtures/catalog_tiny data/embeddings/embeddinggemma2_1k_v1
-          for id in $(jq -r '.[]' tests/fixtures/catalog_tiny/product_ids.json); do
+          cp -r shared/tests/fixtures/catalog_tiny data/embeddings/embeddinggemma2_1k_v1
+          for id in $(jq -r '.[]' shared/tests/fixtures/catalog_tiny/product_ids.json); do
             echo photo > "data/images/$id.jpg"
           done
       - name: Start the containers
-        run: docker compose up --build --detach
+        run: |
+          docker compose run --rm --build pipeline
+          docker compose up --build --detach
       - name: One session, across a restart
         run: |
           wait_for_app() {
@@ -186,7 +203,7 @@ jobs:
           SLATE=$(curl -fsS -X POST "$API/$SESSION/slates")
           REC=$(jq -r .recommendation_id <<< "$SLATE")
           RANKING=$(jq -c '{ranked_product_ids: [.items[].product_id]}' <<< "$SLATE")
-          docker compose restart closetcanvas
+          docker compose restart site
           wait_for_app
           curl -fsS -X POST "$API/$SESSION/slates/$REC/ranking" \
             -H 'Content-Type: application/json' -d "$RANKING" | jq -e '.round_count == 1'
@@ -208,8 +225,8 @@ jobs:
         run: uv sync --locked
       - name: Run smoke benchmark
         run: |
-          uv run --no-sync python scripts/run_benchmark.py configs/benchmark-smoke.yaml \
-            --catalog tests/fixtures/catalog_tiny --out "$RUNNER_TEMP/bench-smoke" --workers 2
+          uv run --no-sync python -m closet_lab.scripts.run_benchmark lab/configs/benchmark-smoke.yaml \
+            --catalog shared/tests/fixtures/catalog_tiny --out "$RUNNER_TEMP/bench-smoke" --workers 2
 
   docker:
     needs: [lint, test, frontend]
@@ -292,6 +309,7 @@ jobs:
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: .
+          file: site/Dockerfile
           push: ${{ steps.image.outputs.push == 'true' }}
           tags: ${{ steps.image.outputs.tags }}
           cache-from: type=gha

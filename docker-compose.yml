@@ -18,30 +18,26 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # Runs once per start: updates the tables, then loads the catalog and photos in data/.
-  setup:
-    build: .
-    command:
-      - sh
-      - -c
-      - |
-        /app/.venv/bin/python -m closet_canvas migrate &&
-        /app/.venv/bin/python -m closet_canvas load-catalog /data/catalog /data/images
+  # Creates or updates the tables, then exits.
+  migrate:
+    image: closetcanvas-site
+    build: &site-build
+      context: .
+      dockerfile: site/Dockerfile
+    command: ["python", "-m", "closet_shared.db"]
     environment: &database
       CC_DATABASE_URL: postgresql://closetcanvas@db/closetcanvas
       # Read by the Postgres client library, so any character is allowed in it.
       PGPASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
-    volumes:
-      - ./data/embeddings/embeddinggemma2_1k_v1:/data/catalog:ro
-      - ./data/images:/data/images:ro
     depends_on:
       db:
         condition: service_healthy
 
-  # The web app and built UI on http://127.0.0.1:8000. Start it with `make up`.
-  # Published on loopback only: there is no login, so the host is the access boundary.
-  closetcanvas:
-    build: .
+  # The live app and built UI on http://127.0.0.1:8000. Published on loopback only: there is
+  # no login, so the host is the access boundary.
+  site:
+    image: closetcanvas-site
+    build: *site-build
     ports:
       - "127.0.0.1:8000:8000"
     environment:
@@ -51,21 +47,36 @@ services:
       CC_ARM_MODE: ${CC_ARM_MODE:-learned}
       CC_DISPLAY_ORDER: ${CC_DISPLAY_ORDER:-model}
       CC_TEMPERATURE: ${CC_TEMPERATURE:-2.0}
-      CC_SIM_ENABLED: ${CC_SIM_ENABLED:-true}
-      CC_IMAGE_DIR: /data/images
-    depends_on:
-      setup:
-        condition: service_completed_successfully
     volumes:
       - ./data/images:/data/images:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       # Duplicated from the Dockerfile HEALTHCHECK: Podman builds OCI-format images by
       # default and ignores HEALTHCHECK baked into them.
-      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 5s
       start_period: 30s
     restart: unless-stopped
+
+  # The data pipeline. `docker compose up` does not start it; `make catalog` runs it.
+  pipeline:
+    profiles: [pipeline]
+    image: closetcanvas-pipeline
+    build:
+      context: .
+      dockerfile: pipeline/Dockerfile
+    command: ["load-catalog", "/data/catalog", "/data/images"]
+    environment:
+      <<: *database
+    volumes:
+      - ./data/embeddings/embeddinggemma2_1k_v1:/data/catalog:ro
+      - ./data/images:/data/images:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   db:

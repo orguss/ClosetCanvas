@@ -35,7 +35,7 @@ src/closet_canvas/
   migrations/      # Alembic migrations
   web.py           # the web app: wires every area's routes and serves the built UI
   cli.py           # the command line (python -m closet_canvas)
-frontend/          # Vite + React UI: Play, Simulator and About pages
+site/frontend/          # Vite + React UI: Play, Simulator and About pages
 configs/           # benchmark and ablation configs
 docs/              # design doc, ADRs, evaluation method, pilot runbook, results
 scripts/           # data preparation, benchmark and sweep runners, pilot tools,
@@ -76,7 +76,7 @@ uv sync --locked              # Python dependencies (installs PaddleOCR too, so 
 uv run pre-commit install     # ruff check and format on every commit
 ```
 
-`make dev` and `make ui` run `npm ci` in `frontend/` first, so the UI dependencies install
+`make dev` and `make ui` run `npm ci` in `site/frontend/` first, so the UI dependencies install
 automatically. `make test` does not (see [Testing](#testing)).
 
 ### 2. Get the data
@@ -250,7 +250,7 @@ Do not change the bind address, or run the API behind a proxy, without adding au
   original one, or change it with `ALTER USER` in `psql`.
 - **Port 8000 or 5173 already in use:** stop the other process, or move the server. The API port
   is `--port` in the Makefile's `api` target; start the UI with `CC_API_URL` set to the new API
-  address. The UI port is `server.port` in `frontend/vite.config.ts`.
+  address. The UI port is `server.port` in `site/frontend/vite.config.ts`.
 - **The UI cannot reach the API:** check http://127.0.0.1:8000/health. The Vite dev server proxies
   `/api` and `/static` to `CC_API_URL` (default `http://127.0.0.1:8000`).
 - **Container exits on start:** run `docker compose logs closetcanvas`.
@@ -405,7 +405,7 @@ CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests:
 - **frontend-e2e:** the browser tests against a live API on the tiny fixture catalog.
 - **recommender-image:** builds the image and runs one session against the container on the
   fixture catalog.
-- **benchmark-smoke:** the smoke benchmark (`configs/benchmark-smoke.yaml`) on the fixture catalog.
+- **benchmark-smoke:** the smoke benchmark (`lab/configs/benchmark-smoke.yaml`) on the fixture catalog.
 - **docker:** builds the image. Pushes to `main` publish it to `ghcr.io/orguss/closetcanvas` as
   `latest` and `sha-<commit>`, so any run can be traced to the exact image that produced it.
 

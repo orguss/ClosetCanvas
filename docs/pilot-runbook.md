@@ -75,5 +75,5 @@ Pass the pilot-start timestamp recorded above. `--since` rejects a timestamp wit
 offset. What the script compares and excludes: `docs/evaluation.md`.
 
 ```bash
-uv run --locked python scripts/analyze_pilot.py --since <pilot-start>
+uv run --locked python -m closet_lab.scripts.analyze_pilot --since <pilot-start>
 ```

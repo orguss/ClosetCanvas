@@ -288,7 +288,7 @@ starts cold. With `onboard: true` the user first onboards with oracle picks. Sim
 users have no department filter. The repeat penalty and the showing cap apply as in serving,
 and `τ` is 0 unless the config sets it.
 
-**Calibration.** `scripts/fit_personas.py` fits one anchor per real user from the products
+**Calibration.** `lab/src/closet_lab/scripts/fit_personas.py` fits one anchor per real user from the products
 they rated 4 or higher (users with at least 3). On the `catalog_1k_v1` embeddings, not the
 current catalog, it gave 291 users, with median concentration 0.88 and half-history stability
 0.82 in the raw space. After removing the catalog's mean direction, the figures were 0.61 and

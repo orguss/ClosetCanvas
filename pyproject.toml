@@ -1,46 +1,28 @@
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
 [project]
 name = "closetcanvas"
 version = "0.1.0"
-description = "Add your description here"
+description = "Learns a shopper's taste in clothes from rankings of product photos"
 readme = "README.md"
 requires-python = ">=3.12"
+# Every workspace member, so a plain `uv sync` gives the full development environment.
 dependencies = [
-    "fastapi[standard]>=0.139.0",
-    "huggingface-hub>=1.28.0",
-    "numpy>=2.3.5",
-    "pillow>=11.0",
-    "paddleocr>=3.0",
-    # <3.3: the oneDNN PIR path raises NotImplementedError on every inference in 3.3.x.
-    # Lift the cap once https://github.com/PaddlePaddle/Paddle/issues/77340 is fixed.
-    "paddlepaddle>=3.2.2,<3.3",
-    "litellm>=1.100.0",
-    "pydantic-settings>=2.0",
-    "tqdm>=4.66",
-    "typer>=0.15",
-    "polars>=2.0.0",
-    "sqlalchemy>=2.1",
-    "alembic>=1.20",
-    "psycopg[binary]>=3.3",
+    "closet-lab",
+    "closet-pipeline[sizing]",
+    "closet-shared",
+    "closet-site",
 ]
 
-[project.optional-dependencies]
-# Data-pipeline scripts under scripts/ only. Kept out of the default dependencies so the
-# published API image does not carry torch, open-clip and the GUI stack.
-# Run them with `uv run --extra data ...`.
-data = [
-    "pyarrow>=25.0.1",
-    "duckdb>=1.5.6",
-    "gradio>=6.30.0",
-    "requests>=2.34.2",
-    "pillow>=12.3.0",
-    "torch>=2.14.1",
-    "open-clip-torch>=3.3.0",
-    "matplotlib>=3.11.2",
-]
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["lab", "pipeline", "shared", "site"]
+
+[tool.uv.sources]
+closet-lab = { workspace = true }
+closet-pipeline = { workspace = true }
+closet-shared = { workspace = true }
+closet-site = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -55,15 +37,21 @@ dev = [
 
 # `uv run alembic revision --autogenerate -m "..."` writes a migration from the tables.
 [tool.alembic]
-script_location = "closet_canvas:migrations"
+script_location = "closet_shared.db:migrations"
 
 [tool.pytest.ini_options]
+# Lets test files in different packages share a name.
+addopts = "--import-mode=importlib"
+# Some recommendation tests reuse fixtures and helpers from their siblings.
+pythonpath = ["site/tests/recommendation"]
+testpaths = ["shared/tests", "site/tests", "pipeline/tests", "lab/tests"]
 markers = [
     "integration: real OCR/LLM calls against network resources (slow, excluded by default in CI)",
 ]
 
 [tool.ruff]
 line-length = 88
+src = ["lab/src", "pipeline/src", "shared/src", "site/src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "C4", "RET", "ARG"]
@@ -72,7 +60,6 @@ ignore = ["E501"]
 [tool.ruff.lint.per-file-ignores]
 # Test doubles intentionally match the real function's signature; unused params there
 # (fixtures used only for their side effects, **kwargs sinks, unused mock args) aren't bugs.
-"tests/*" = ["ARG001", "ARG005"]
+"**/tests/*" = ["ARG001", "ARG005"]
+"conftest.py" = ["ARG001"]
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/closet_canvas"]

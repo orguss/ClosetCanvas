@@ -236,7 +236,7 @@ flowchart TD
 ## Stage 1: Source Data
 
 The source is the Amazon Reviews 2023 product metadata, reviews and image URLs.
-`scripts/source_data/` converts the JSONL files to Parquet with DuckDB and checks the
+`pipeline/scripts/source_data/` converts the JSONL files to Parquet with DuckDB and checks the
 record count and schema (`convert_source_to_parquet.py`), compares every Parquet value with
 its JSONL source (`validate_source_values.py`), and tabulates row counts and columns
 (`generate_file_inventory.py`). The JSONL files are kept unchanged.
@@ -245,16 +245,16 @@ its JSONL source (`validate_source_values.py`), and tabulates row counts and col
 
 ## Stage 2: Raw Catalog Curation
 
-- `scripts/raw_data/create_raw_metadata_v1.py` drops records without a usable HTTP(S) image
+- `pipeline/scripts/raw_data/create_raw_metadata_v1.py` drops records without a usable HTTP(S) image
   URL or without a `parent_asin`, and drops the `price`, `videos`, `bought_together`,
   `subtitle` and `author` columns.
-- `scripts/raw_data/create_raw_metadata_v2.py` classifies the remaining products. Text rules
+- `pipeline/scripts/raw_data/create_raw_metadata_v2.py` classifies the remaining products. Text rules
   decide first. When the text is unclear, it downloads the product image and scores it with
   Marqo-FashionSigLIP. Ambiguous products go to a local Gradio review page, whose accept or
   reject decisions are stored in SQLite. A failed image download sends the product to
   review. Garments are kept; shoes, jewelry, bags, hats, underwear and other accessories are
   excluded.
-- `scripts/raw_data/create_raw_review_v1.py` keeps the source reviews whose `parent_asin` is
+- `pipeline/scripts/raw_data/create_raw_review_v1.py` keeps the source reviews whose `parent_asin` is
   in the accepted metadata.
 
 **Output:** three files in `data/raw/metadata_v2/`: `raw_metadata_V2.parquet` (accepted),
@@ -266,7 +266,7 @@ and classifier version.
 
 ### Processed Metadata
 
-`scripts/processed_data/create_processed_metadata_v1.py` writes one row per `parent_asin`:
+`pipeline/scripts/processed_data/create_processed_metadata_v1.py` writes one row per `parent_asin`:
 
 `parent_asin`, `title`, `features_text`, `images`, `categories`, `clothing_type`
 
@@ -278,7 +278,7 @@ and classifier version.
 
 ### Processed Reviews
 
-`scripts/processed_data/create_processed_review_v1.py` writes one row per review:
+`pipeline/scripts/processed_data/create_processed_review_v1.py` writes one row per review:
 
 `user_id`, `parent_asin`, `rating`, `timestamp`
 
@@ -308,7 +308,7 @@ Text is not embedded. The manifest names the source as a working-set sample,
 `catalog.sample.parquet`, built outside this repository. `department` (Men or Women) comes
 with that sample; no script here writes it. The Amazon metadata holds a `Department` entry
 inside `details` (values such as `womens`, shown in
-`scripts/raw_data/view_raw_metadata_v1.ipynb`); how the sample derived its column is not
+`pipeline/scripts/raw_data/view_raw_metadata_v1.ipynb`); how the sample derived its column is not
 recorded here.
 
 `scripts/cache_images.py` downloads each product's main image to `data/images/`, which the app
@@ -324,7 +324,7 @@ utility comes from random catalog items used as anchors, the catalog's `departme
 `clothing_type`, and per-item noise. No Amazon rating enters it, and simulated feedback never
 enters the database. Results are in `docs/results/` and `docs/benchmark-results.md`.
 
-`scripts/fit_personas.py` fits one anchor per user from a ratings file and reports how
+`lab/src/closet_lab/scripts/fit_personas.py` fits one anchor per user from a ratings file and reports how
 coherent the anchors are. The benchmark does not use the fitted anchors.
 
 ## Stage 6: Online Session

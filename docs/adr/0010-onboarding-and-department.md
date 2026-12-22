@@ -26,7 +26,7 @@ user may not want.
   submission are a conflict.
 - The department and the template are session data. They are deleted with the session.
 - In the app, onboarding runs on the Play page. The simulator runs it only when a benchmark
-  config sets `onboard: true` (`configs/benchmark-onboard.yaml`, `configs/benchmark-drift.yaml`),
+  config sets `onboard: true` (`lab/configs/benchmark-onboard.yaml`, `lab/configs/benchmark-drift.yaml`),
   with oracle picks: the user's three highest true utilities. Those runs are a separate series;
   the default benchmark does not onboard.
 

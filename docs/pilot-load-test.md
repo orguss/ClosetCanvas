@@ -41,7 +41,7 @@ measurements (15 rounds, then 30), so the ratio includes a small history effect.
 
 ## Running it again
 
-`scripts/load_test_api.py` drives a running server. It adds sessions to that server's database and
+`lab/src/closet_lab/scripts/load_test_api.py` drives a running server. It adds sessions to that server's database and
 deletes each one when it finishes, so point it at a database without real sessions.
 
 The scaling probe was a short inline script (10 open sessions, then 1,000), not committed.

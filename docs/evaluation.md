@@ -17,7 +17,7 @@ utility of an item for that user is the sum of:
   scale 0.3), drawn per user;
 - a per-item nuisance term (normal, scale 0.2), fixed by `nuisance_seed` and shared by all
   users;
-- in `configs/benchmark-drift.yaml` only, a bonus of 0.3 on every `jacket`.
+- in `lab/configs/benchmark-drift.yaml` only, a bonus of 0.3 on every `jacket`.
 
 The embeddings are image-only (ADR 0001), so the metadata and nuisance terms are part of
 the truth that the learner cannot read from the embedding.
@@ -43,7 +43,7 @@ upper bound (ADR 0010). The centroid of the picks is the anchor for `anchor_rete
 
 A unit is one (seed, user index) pair within a persona. It fixes the anchors, the user's
 noise seed, the recommender seed and the per-user effects. Every policy runs every unit,
-so policy differences are paired per unit. `configs/benchmark.yaml` runs 200 users for each
+so policy differences are paired per unit. `lab/configs/benchmark.yaml` runs 200 users for each
 of 5 seeds (1,000 units per persona) for 30 rounds, with the policies random, greedy,
 linucb and btucb.
 
@@ -90,7 +90,7 @@ across every comparison in the run: 30 with four policies and five personas.
 ### Running
 
 ```bash
-uv run --locked python scripts/run_benchmark.py configs/benchmark.yaml --workers 16
+uv run --locked python -m closet_lab.scripts.run_benchmark lab/configs/benchmark.yaml --workers 16
 ```
 
 The runner writes `results/benchmark-<first 12 characters of the config digest>/`, which
@@ -108,12 +108,12 @@ The result is the same for any `--workers` value. Runs kept in the repository ar
 
 | run | command | kept in |
 |---|---|---|
-| onboarding series | `scripts/run_benchmark.py configs/benchmark-onboard.yaml` | `docs/results/onboarding-series/` |
-| learner-drift and two-mode scenarios | `scripts/run_benchmark.py configs/benchmark-drift.yaml` | `docs/results/drift-baseline/` |
-| repeat penalty | `scripts/sweep_repeat_penalty.py <catalog dir>` | `docs/results/repeat-penalty-sweep/summary.json` |
-| serving temperature | `scripts/run_temperature_sweep.py <catalog dir>` | `docs/results/temperature-sweep/summary.json` |
-| learner fixes | `scripts/run_drift_sweep.py <catalog dir>` | `docs/results/drift-sweep/summary.json` |
-| sensitivity points | `scripts/run_ablations.sh`, then `scripts/summarize_ablation.py` | `docs/results/ablation/summary.txt` |
+| onboarding series | `lab/src/closet_lab/scripts/run_benchmark.py lab/configs/benchmark-onboard.yaml` | `docs/results/onboarding-series/` |
+| learner-drift and two-mode scenarios | `lab/src/closet_lab/scripts/run_benchmark.py lab/configs/benchmark-drift.yaml` | `docs/results/drift-baseline/` |
+| repeat penalty | `lab/src/closet_lab/scripts/sweep_repeat_penalty.py <catalog dir>` | `docs/results/repeat-penalty-sweep/summary.json` |
+| serving temperature | `lab/src/closet_lab/scripts/run_temperature_sweep.py <catalog dir>` | `docs/results/temperature-sweep/summary.json` |
+| learner fixes | `lab/src/closet_lab/scripts/run_drift_sweep.py <catalog dir>` | `docs/results/drift-sweep/summary.json` |
+| sensitivity points | `lab/run_ablations.sh`, then `lab/src/closet_lab/scripts/summarize_ablation.py` | `docs/results/ablation/summary.txt` |
 
 The catalog directory is `data/embeddings/embeddinggemma2_1k_v1`. Each sweep script holds
 its selection rule:
@@ -127,7 +127,7 @@ its selection rule:
   baseline at the chosen temperature: a variant passes a scenario when its round-30
   retention gain is positive with Holm-adjusted p < 0.05 and its round-30 regret rises by
   at most 0.3. The script changes no default.
-- Sensitivity points (`configs/ablation/`) change one parameter, with 100 users, seed 1 and
+- Sensitivity points (`lab/configs/ablation/`) change one parameter, with 100 users, seed 1 and
   the personas stable, diverse and noisy. They have no intervals; differences below about
   0.3 are treated as noise.
 
@@ -183,7 +183,7 @@ Rankings and survey scores are in the database (ADR 0011); testers are told what
 ### Analysis
 
 ```bash
-uv run --locked python scripts/analyze_pilot.py --since <pilot-start>
+uv run --locked python -m closet_lab.scripts.analyze_pilot --since <pilot-start>
 ```
 
 Each comparison is a difference of means between two groups, with a percentile 95%
@@ -228,7 +228,7 @@ The output is JSON: the cutoff, the session and survey counts, each comparison w
 and Holm-adjusted p-values, and the comparisons skipped for lack of data. `--output`
 also writes it to a file.
 
-`scripts/dry_run_pilot.py` builds synthetic sessions with a known survey effect and checks
+`lab/src/closet_lab/scripts/dry_run_pilot.py` builds synthetic sessions with a known survey effect and checks
 that the analysis interval covers it.
 
 ### Limits

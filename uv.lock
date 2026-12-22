@@ -19,6 +19,15 @@ resolution-markers = [
     "python_full_version < '3.13' and ((platform_machine != 'aarch64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'))",
 ]
 
+[manifest]
+members = [
+    "closet-lab",
+    "closet-pipeline",
+    "closet-shared",
+    "closet-site",
+    "closetcanvas",
+]
+
 [[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
@@ -654,20 +663,40 @@ wheels = [
 ]
 
 [[package]]
-name = "closetcanvas"
+name = "closet-lab"
 version = "0.1.0"
-source = { editable = "." }
+source = { editable = "lab" }
 dependencies = [
-    { name = "alembic" },
+    { name = "closet-pipeline" },
+    { name = "closet-shared" },
+    { name = "closet-site" },
     { name = "fastapi", extra = ["standard"] },
-    { name = "huggingface-hub" },
-    { name = "litellm" },
     { name = "numpy" },
-    { name = "paddleocr" },
-    { name = "paddlepaddle" },
-    { name = "pillow" },
     { name = "polars" },
-    { name = "psycopg", extra = ["binary"] },
+    { name = "pyyaml" },
+    { name = "typer" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "closet-pipeline", editable = "pipeline" },
+    { name = "closet-shared", editable = "shared" },
+    { name = "closet-site", editable = "site" },
+    { name = "fastapi", extras = ["standard"], specifier = ">=0.139.0" },
+    { name = "numpy", specifier = ">=2.3.5" },
+    { name = "polars", specifier = ">=2.0.0" },
+    { name = "pyyaml", specifier = ">=6.0.2" },
+    { name = "typer", specifier = ">=0.15" },
+]
+
+[[package]]
+name = "closet-pipeline"
+version = "0.1.0"
+source = { editable = "pipeline" }
+dependencies = [
+    { name = "closet-shared" },
+    { name = "numpy" },
+    { name = "polars" },
     { name = "pydantic-settings" },
     { name = "sqlalchemy" },
     { name = "tqdm" },
@@ -685,6 +714,115 @@ data = [
     { name = "requests" },
     { name = "torch" },
 ]
+sizing = [
+    { name = "huggingface-hub" },
+    { name = "litellm" },
+    { name = "paddleocr" },
+    { name = "paddlepaddle" },
+    { name = "pillow" },
+]
+
+[package.dev-dependencies]
+test = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "closet-shared", editable = "shared" },
+    { name = "duckdb", marker = "extra == 'data'", specifier = ">=1.5.6" },
+    { name = "gradio", marker = "extra == 'data'", specifier = ">=6.30.0" },
+    { name = "huggingface-hub", marker = "extra == 'sizing'", specifier = ">=1.28.0" },
+    { name = "litellm", marker = "extra == 'sizing'", specifier = ">=1.100.0" },
+    { name = "matplotlib", marker = "extra == 'data'", specifier = ">=3.11.2" },
+    { name = "numpy", specifier = ">=2.3.5" },
+    { name = "open-clip-torch", marker = "extra == 'data'", specifier = ">=3.3.0" },
+    { name = "paddleocr", marker = "extra == 'sizing'", specifier = ">=3.0" },
+    { name = "paddlepaddle", marker = "extra == 'sizing'", specifier = ">=3.2.2,<3.3" },
+    { name = "pillow", marker = "extra == 'data'", specifier = ">=12.3.0" },
+    { name = "pillow", marker = "extra == 'sizing'", specifier = ">=11.0" },
+    { name = "polars", specifier = ">=2.0.0" },
+    { name = "pyarrow", marker = "extra == 'data'", specifier = ">=25.0.1" },
+    { name = "pydantic-settings", specifier = ">=2.0" },
+    { name = "requests", marker = "extra == 'data'", specifier = ">=2.34.2" },
+    { name = "sqlalchemy", specifier = ">=2.1" },
+    { name = "torch", marker = "extra == 'data'", specifier = ">=2.14.1" },
+    { name = "tqdm", specifier = ">=4.66" },
+    { name = "typer", specifier = ">=0.15" },
+]
+provides-extras = ["sizing", "data"]
+
+[package.metadata.requires-dev]
+test = [{ name = "pytest", specifier = ">=9.1.1" }]
+
+[[package]]
+name = "closet-shared"
+version = "0.1.0"
+source = { editable = "shared" }
+dependencies = [
+    { name = "alembic" },
+    { name = "numpy" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic-settings" },
+    { name = "sqlalchemy" },
+]
+
+[package.dev-dependencies]
+test = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", specifier = ">=1.20" },
+    { name = "numpy", specifier = ">=2.3.5" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3" },
+    { name = "pydantic-settings", specifier = ">=2.0" },
+    { name = "sqlalchemy", specifier = ">=2.1" },
+]
+
+[package.metadata.requires-dev]
+test = [{ name = "pytest", specifier = ">=9.1.1" }]
+
+[[package]]
+name = "closet-site"
+version = "0.1.0"
+source = { editable = "site" }
+dependencies = [
+    { name = "closet-shared" },
+    { name = "fastapi", extra = ["standard"] },
+    { name = "numpy" },
+    { name = "pydantic-settings" },
+    { name = "sqlalchemy" },
+]
+
+[package.dev-dependencies]
+test = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "closet-shared", editable = "shared" },
+    { name = "fastapi", extras = ["standard"], specifier = ">=0.139.0" },
+    { name = "numpy", specifier = ">=2.3.5" },
+    { name = "pydantic-settings", specifier = ">=2.0" },
+    { name = "sqlalchemy", specifier = ">=2.1" },
+]
+
+[package.metadata.requires-dev]
+test = [{ name = "pytest", specifier = ">=9.1.1" }]
+
+[[package]]
+name = "closetcanvas"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "closet-lab" },
+    { name = "closet-pipeline", extra = ["sizing"] },
+    { name = "closet-shared" },
+    { name = "closet-site" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -699,30 +837,11 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "alembic", specifier = ">=1.20" },
-    { name = "duckdb", marker = "extra == 'data'", specifier = ">=1.5.6" },
-    { name = "fastapi", extras = ["standard"], specifier = ">=0.139.0" },
-    { name = "gradio", marker = "extra == 'data'", specifier = ">=6.30.0" },
-    { name = "huggingface-hub", specifier = ">=1.28.0" },
-    { name = "litellm", specifier = ">=1.100.0" },
-    { name = "matplotlib", marker = "extra == 'data'", specifier = ">=3.11.2" },
-    { name = "numpy", specifier = ">=2.3.5" },
-    { name = "open-clip-torch", marker = "extra == 'data'", specifier = ">=3.3.0" },
-    { name = "paddleocr", specifier = ">=3.0" },
-    { name = "paddlepaddle", specifier = ">=3.2.2,<3.3" },
-    { name = "pillow", specifier = ">=11.0" },
-    { name = "pillow", marker = "extra == 'data'", specifier = ">=12.3.0" },
-    { name = "polars", specifier = ">=2.0.0" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.3" },
-    { name = "pyarrow", marker = "extra == 'data'", specifier = ">=25.0.1" },
-    { name = "pydantic-settings", specifier = ">=2.0" },
-    { name = "requests", marker = "extra == 'data'", specifier = ">=2.34.2" },
-    { name = "sqlalchemy", specifier = ">=2.1" },
-    { name = "torch", marker = "extra == 'data'", specifier = ">=2.14.1" },
-    { name = "tqdm", specifier = ">=4.66" },
-    { name = "typer", specifier = ">=0.15" },
+    { name = "closet-lab", editable = "lab" },
+    { name = "closet-pipeline", extras = ["sizing"], editable = "pipeline" },
+    { name = "closet-shared", editable = "shared" },
+    { name = "closet-site", editable = "site" },
 ]
-provides-extras = ["data"]
 
 [package.metadata.requires-dev]
 dev = [
