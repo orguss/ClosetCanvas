@@ -1,4 +1,4 @@
-# Ablation point: steps-300 (sensitivity analysis, not the pre-registered benchmark).
+# Ablation point: steps-300 (sensitivity analysis; the full benchmark is configs/benchmark.yaml).
 personas:
 - stable
 - diverse

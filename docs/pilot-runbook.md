@@ -8,10 +8,13 @@ Development (two processes, loopback only):
 make dev              # API on http://127.0.0.1:8000, UI on http://127.0.0.1:5173
 ```
 
+`make dev` runs the API with `fastapi dev`, which restarts the server when a Python file
+changes. A restart deletes every session. Do not use it for tester sessions.
+
 Container (one process, loopback only):
 
 ```bash
-make up               # docker compose --profile local up --build recommender
+make up               # docker compose up --build
 ```
 
 Check health: `curl -fsS http://127.0.0.1:8000/health` returns `{"status":"ok"}`.
@@ -20,10 +23,11 @@ Run one worker only. The server refuses to start if `WEB_CONCURRENCY` is greater
 
 ## Pilot arms
 
-For the randomized comparison, start with `make pilot` (same servers as `make dev`, with
-`CC_ARM_MODE=ab`, `CC_DISPLAY_ORDER=ab` and `CC_SIM_ENABLED=false` set for that run). Each
-session is then assigned `learned` or `random` by HMAC, and independently `model` or `random`
-display order (amendment 3). Neither assignment can be recomputed from the logs. The Simulator
+For the randomized comparison, start with `make pilot`. It runs the same UI as `make dev`,
+serves the API with `fastapi run` (no reload), and sets `CC_ARM_MODE=ab`,
+`CC_DISPLAY_ORDER=ab` and `CC_SIM_ENABLED=false` for that run. Each session is then assigned
+`learned` or `random` by HMAC, and independently `model` or `random` display order
+(`docs/evaluation.md`). Neither assignment can be recomputed from the logs. The Simulator
 page and its API are off. For normal local use, run `make dev`; the app default is `learned`,
 so no arm split happens.
 
@@ -41,14 +45,14 @@ Before the first tester session:
   a cached image is loaded from the image host (Amazon's CDN), which then sees the tester's IP
   address.
 - Record the pilot-start timestamp below, in UTC with its offset (for example
-  `2026-12-22T09:00:00+00:00`). The analysis excludes every row before it (amendment 3).
+  `2026-12-22T09:00:00+00:00`). The analysis excludes every row before it.
 
 Pilot start: not yet recorded.
 
 ## Stop
 
 - Testers press Stop: their session data is deleted.
-- Stop the server (Ctrl-C, or `docker compose --profile local down`): all session data is
+- Stop the server (Ctrl-C, or `docker compose down`): all session data is
   deleted at shutdown, and again at the next start.
 - The evaluation log is never deleted by the app.
 
@@ -77,19 +81,16 @@ uv run --locked python scripts/restore_evaluation_log.py data/local/backups/eval
 ## Reset
 
 To reset the app, stop the server and delete `data/local/sessions/`. Do not delete
-`data/local/evaluation/` during a pilot. Move it aside with the backup script first, and
-record the move in the pilot notes.
+`data/local/evaluation/` during a pilot. Move it aside with the backup script first.
 
 ## Analysis
 
-Only after the pre-registered completion count is reached (`docs/pilot-protocol.md`), with the
-pilot-start timestamp recorded above. `--since` rejects a timestamp without a UTC offset.
+Pass the pilot-start timestamp recorded above. `--since` rejects a timestamp without a UTC
+offset. What the script compares and excludes: `docs/evaluation.md`.
 
 ```bash
-uv run --locked python scripts/analyze_pilot.py data/local/evaluation --since <pilot-start>
+uv run --locked python scripts/analyze_pilot.py --evaluation-dir data/local/evaluation --since <pilot-start>
 ```
-
-Record the git commit of the code used for the run.
 
 ## Container notes
 

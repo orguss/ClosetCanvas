@@ -1,4 +1,4 @@
-"""Analyse the pilot evaluation log (pre-registered in docs/pilot-protocol.md).
+"""Analyse the pilot evaluation log (method: docs/evaluation.md).
 
 Reads ``rounds.jsonl`` and ``surveys.jsonl`` and reports, per arm:
   - survey score (primary): mean with bootstrap CI, learned minus random
@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import typer
 
-from closet_canvas.sim.statistics import holm_adjust
+from closet_canvas.evaluation.domain.statistics import holm_adjust
 
 app = typer.Typer(add_completion=False)
 ARMS = ("learned", "random")
@@ -169,7 +169,7 @@ def before_cutoff(record: dict, since: datetime | None) -> bool:
 def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> dict:
     """Summarise the pilot. Rows with a timestamp before ``since`` are excluded.
 
-    ``since`` is the pilot-start cutoff (D2), an ISO timestamp with a UTC offset.
+    ``since`` is the pilot-start cutoff, an ISO timestamp with a UTC offset.
     Dev rows predate it and are dropped.
     """
     cutoff = None if since is None else parse_timestamp(since)
@@ -251,7 +251,13 @@ def analyse(evaluation_dir: Path, seed: int = 0, since: str | None = None) -> di
             {**asdict(c), "p_holm": p} for c, p in zip(present, adjusted, strict=True)
         ],
         "skipped": [
-            name for name, c in zip(names, comparisons, strict=True) if c is None
+            name
+            for name, c in zip(
+                names + ["display_no_change_rate", "display_rounds_to_settle"],
+                comparisons + display_comparisons,
+                strict=True,
+            )
+            if c is None
         ],
     }
 

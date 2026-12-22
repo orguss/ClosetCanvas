@@ -9,114 +9,71 @@ it and creates a GitHub Release whose notes are that version's section below.
 
 ### Added
 
-- Department question at session start (Men, Women, or Prefer not to say). It filters the
-  session's slates and is not written to the evaluation log (ADR 0010, protocol amendment 1).
-- Onboarding: the user picks 3 of a fixed 9-product template before the first slate. The
-  picks seed the learned preference. The template is spread over the most typical half of
-  the section's catalog (`src/closet_canvas/rl_recommender/onboarding.py`).
-- API: `POST /api/v1/sessions` takes `department` and `onboard`. New
-  `GET` and `POST /api/v1/sessions/{id}/onboarding`. Session status returns `department` and
-  `onboarding_required`.
+- Garment recommender with a session API under `/api/v1`: sessions, onboarding, slates,
+  rankings, picks, Stop, product details and config.
+- Bradley-Terry preference learning (`CC_PREFERENCE_VARIANT`: `gradient`, `sgd_decay`,
+  `map_refit`) and four serving policies (`CC_POLICY`): BT-UCB (the default), LinUCB, Greedy
+  and Random.
+- Serving: the first slate of a session is the argmax; later slates sample from a softmax at
+  `CC_TEMPERATURE` (default 2.0, set by the temperature sweep in
+  `docs/results/temperature-sweep/`). Each earlier showing of a
+  product costs a 0.5 score penalty, and a product is shown at most twice per session.
+- Department question at session start (Men, Women or Prefer not to say). It filters the
+  session's slates and is not written to the evaluation log.
+- Onboarding: the user picks 3 of 9 products spread over the catalog before the first slate.
+  The picks seed the preference.
+- Stop rule: a session settles after two unchanged slates and ends on Stop or after 30 rankings.
+- Session data is deleted on Stop and at server start and stop. The anonymized evaluation log
+  is kept (`data/local/evaluation/`).
+- Pilot support: `make pilot`, a 50/50 learned vs random arm split (`CC_ARM_MODE=ab`), a
+  display-order split (`CC_DISPLAY_ORDER`), a 1–5 survey after Stop, analysis and dry-run
+  scripts, evaluation-log backup and restore scripts, and an HTTP load test.
+- React UI: a Play page (department question, onboarding, ranking by drag or up/down buttons,
+  Stop and survey), a Simulator page (behind `CC_SIM_ENABLED`, loaded on demand) and an About
+  page.
+- Synthetic-user simulator and paired policy benchmark: regret, pairwise accuracy and coverage,
+  paired bootstrap confidence intervals and Holm correction. Simulator runs over HTTP stream
+  their progress as server-sent events.
+- Off-policy evaluation (IPS, SNIPS, doubly robust) with simulator validation.
+- Repeat-penalty, temperature and learner-drift sweeps, and ablation configs in
+  `configs/ablation/`.
+- Data-preparation scripts (`scripts/source_data/`, `scripts/raw_data/`,
+  `scripts/processed_data/`) and a product-image cache (`scripts/cache_images.py`).
+- Size-chart extraction (`python -m closet_canvas size-extraction`): downloads listings from a
+  Hugging Face dataset, OCRs each item's last image with PaddleOCR, and has an LLM (via
+  litellm) turn the text into a JSON size chart in centimeters, with a `gender` per item.
+- Size labels are re-derived from bust (or waist) against a project-defined table; Boys, Girls
+  and Toddler rows keep the printed label. Non-clothing items and OCR text without digits are
+  dropped.
+- Batched size extraction: OCR of one batch overlaps LLM standardization of the previous one,
+  each batch is appended to a JSON-lines file, and `--overwrite` starts clean.
+- Size-extraction jobs in the web app with `CC_SIZING_ENABLED=true`: `POST /jobs/size-extraction`,
+  `GET /jobs/{job_id}`, `GET /jobs/{job_id}/results` and `GET /jobs`. Jobs run one at a time.
+- `HF_TOKEN` is needed only for size extraction: the command checks it when it starts, and the
+  web app checks it at startup when `CC_SIZING_ENABLED=true`.
+- `scripts/extract_size_chart_images.py`: finds size-chart images from their OCR text.
+- `docker-compose.yml` service on 127.0.0.1:8000, with the catalog and images mounted read-only,
+  the evaluation log mounted, and named volumes for OCR weights and the dataset cache.
+- `Makefile` targets: `dev`, `pilot`, `api`, `ui`, `test` and `up`.
+- Ruff lint and format, run by pre-commit.
+- CI on pushes to `main` and on pull requests: ruff, pytest, frontend typecheck, build, unit and
+  browser tests, a container smoke test, a smoke benchmark and an image build. Pushes to `main`
+  publish the image to GHCR as `latest` and `sha-<commit>`; a version bump adds a version tag
+  and a GitHub Release. PR titles are checked against Conventional Commits.
+- Docs: design doc, model card, data flow, ADRs 0001-0010, evaluation method
+  (`docs/evaluation.md`), pilot runbook and data notice, benchmark results.
 
 ### Changed
 
-- Recommender API is session-based (`/api/v1/sessions`). The per-user endpoints
-  (`/api/v1/users/...`, `top-picks`, `progress`, `history`) and `/api/v1/catalog/map` are removed.
-- Stop rule: a session settles after two unchanged slates and ends on Stop or after 30 rankings.
-- Serving: the first slate of a session is the argmax; later slates sample from a softmax at
-  `CC_TEMPERATURE` (default 1.0, provisional until the pre-registered sweep). Showing cap 2 and
-  repeat penalty 0.5 are unchanged (ADR 0002, revision 2; protocol amendment 2).
-- Random baseline draws its pool uniformly. The regret reference is the whole catalog
-  (benchmark protocol, Amendment 3). Earlier benchmark results are not comparable.
-- Session data is deleted on Stop and at server start and stop. The anonymized evaluation log
-  is kept (`data/local/evaluation/`).
-- Simulator page is behind `CC_SIM_ENABLED` and loaded on demand.
-- Local only: `make dev` and `make up` bind 127.0.0.1. The compose `recommender` service is
-  under profile `local`.
-- Action pins: `actions/setup-node` pinned by commit SHA.
+- The app is `closet_canvas.web` (was `main.py`) and serves the built UI at `/`.
+- `GET /health` returns `{"status": "ok"}` (was `"chilling"`).
+- The Docker image builds the UI in a first stage and runs as a non-root user (uid 10001) with a
+  health check. It no longer copies `data/`; the catalog and images are mounted at run time.
 
-### Added
+### Removed
 
-- Evaluation log writer, arm assignment (`CC_ARM_MODE=ab`), seeded per-request RNG and the
-  session stop rule. Pilot protocol, analysis and dry-run scripts. Backup and restore scripts.
-- HTTP load test and repeat-penalty sweep. Smoke benchmark and container smoke jobs in CI.
-- ADRs 0007 (stop rule), 0008 (serving and logging), 0009 (session data, local only).
-
-- Size-chart extraction pipeline: downloads product listings from a Hugging Face dataset,
-  runs PaddleOCR on each item's last/highest-res image, and uses an LLM (via litellm - Ollama,
-  Gemini, OpenAI, etc.) to standardize the raw OCR text into a structured JSON size chart
-  (`size`, `bust`, `waist`, `hip`, `shoulder`, `sleeve_length`, `length`, all in centimeters).
-- Size labels are re-derived from the bust measurement against a project-defined table
-  (loosely inspired by EN 13402-3's bust girth grouping, not a cited standard), correcting
-  mislabeled or missing sizes in the source image.
-- Product classification: uses the item's name to decide whether it's actually clothing with
-  a real size chart, dropping non-clothing items (accessories, props, etc.) instead of
-  hallucinating a chart for them; OCR text with no digits at all is rejected before ever
-  reaching the LLM.
-- `gender` field per item (`Men`, `Women`, `Boys`, `Girls`, `Toddler`, `Unisex`, `None`),
-  inferred from product name/OCR wording, with a measurement-based fallback for toddler-range
-  sizing.
-- Batched processing that overlaps OCR (next batch) with LLM standardization (previous batch)
-  on a background thread, with per-batch progress reporting.
-- Incremental output: each batch's results are appended to `results/` (as JSON-lines) as
-  soon as that batch finishes, not just at the very end; `--overwrite` starts clean instead
-  of appending onto a prior run's file (results across runs are not deduplicated or merged).
-- FastAPI app exposing the pipeline as a background job over HTTP: `POST /jobs/size-extraction`
-  to queue a run, `GET /jobs/{job_id}` to poll status/progress, `GET /jobs/{job_id}/results`
-  once done, `GET /jobs` to list jobs, and `GET /health`; plus a CLI entrypoint (`uv run main.py`).
-- `HF_TOKEN` is required and validated at startup (non-empty), rather than failing deep inside
-  the Hugging Face client; OCR engine initialization failures (e.g. a broken native dependency)
-  now fail the job instead of silently producing empty results for every item.
-- Dockerfile and `docker-compose.yml` for containerized deployment, defaulting to Qwen2.5 via
-  Ollama as a free, structured-JSON-capable model.
-- Ruff lint and format configuration (line length 88) with a pre-commit config that runs it.
-- GitHub Actions CI: ruff check/format and pytest on every push and PR, and a Docker image
-  build on every PR. Pushes to `main` publish the image to GHCR as `latest` and
-  `sha-<commit>`; bumping the version adds a version tag and a GitHub Release.
-- PR titles are validated against Conventional Commits.
-- Tests covering the dataset/OCR helpers, size standardization, the job/pipeline batching
-  logic, and the jobs API.
-
-- RL apparel recommender (`src/closet_canvas/rl_recommender/`): ranks slates of 5 products from
-  pairwise feedback. Bradley-Terry preference estimator (gradient, SGD with step decay, and MAP
-  refit variants), Greedy, LinUCB and Random policies, Plackett-Luce slate sampling with exact
-  propensities, an exploration slice of the candidate pool, and seeded display shuffling.
-- Recommender API (`app/recommender_main.py`): user, slate, ranking, history, progress and catalog
-  map endpoints under `/api/v1`, plus simulator runs with SSE progress events. Settings use the
-  `CC_` prefix and do not require `HF_TOKEN`.
-- React UI (`frontend/`): a Play page to rank slates with drag or up/down controls and a learning
-  curve, and a Simulator page with CI-banded curves.
-- Synthetic-user simulator and paired benchmark (`sim/`): regret, pairwise accuracy and coverage
-  metrics; paired bootstrap confidence intervals; Holm correction; pre-registered protocol in
-  `docs/benchmark-protocol.md`.
-- Off-policy evaluation (IPS, SNIPS, doubly robust) with simulator validation.
-- `Dockerfile.recommender` (multi-stage: UI build, then API serving the UI on one port) and
-  `docker-compose.yml` `recommender` service (profile `recommender`; read-only catalog mount, storage volume).
-- `GET /health` on the recommender API.
-- Frontend CI job (typecheck, build, Vitest, Playwright) and ADRs 0001-0004.
-
-- Simulator results: paired final-regret comparisons per persona with bootstrap CIs and Holm
-  correction, Kendall tau and recovery-cosine curves, per-persona small multiples, and a
-  live "watch one user" table.
-- `GET /api/v1/users/{id}/top-picks`: top items by the current preference and by the preference
-  after one update, backing the Play page's "Your top picks now" strip.
-- `Makefile` targets: `make dev`, `make test`, `make up`.
-- Build-only CI job for `Dockerfile.recommender`.
-
-### Fixed
-
-- Learned policies sampled uniformly when serving at temperature above 0. Their selection
-  probability marker (1.0) was used as the distribution. Slates now follow the softmax over scores.
-  Earlier serving-temperature results (tau 0.5 and 1.0) are invalid and are being re-run.
-- Random baseline now samples slates uniformly without replacement, with exact per-slot
-  propensities; it previously picked diversity-ordered items deterministically.
-- Recommender RNG is seeded from the run seed, so simulated runs reproduce.
-- Learning metrics (pairwise accuracy, recovery cosine) are computed from the decision-time state,
-  so they are held out from the round's feedback. Round numbers are 1-based.
-- Simulator runs require at least 2 users per persona, so intervals are defined.
-- Unknown simulator run IDs return 404 on the events stream (previously a broken stream).
-- Unknown or malformed user and slate IDs return 404; unknown departments return 422.
-- Benchmark runner pins BLAS to one thread per process to avoid oversubscription.
+- `data/dataset_converter.py`. `scripts/source_data/convert_source_to_parquet.py` converts the
+  source JSON-lines files to Parquet.
 
 ## [0.1.0] - 2026-09-08
 

@@ -1,6 +1,6 @@
-"""Sweep the soft repeat penalty on the simulator (plan step 1.5).
+"""Sweep the soft repeat penalty on the simulator.
 
-Pre-registered selection rule (fixed before the sweep runs): among penalties whose
+Selection rule: among penalties whose
 repeat share is at most ``--max-repeat-share`` (default 5%), choose the one with
 the lowest mean regret. If none qualifies, the script reports that and picks none.
 
@@ -27,8 +27,13 @@ from pathlib import Path
 import numpy as np
 import typer
 
-from closet_canvas.sim import PROFILES, SyntheticUser, build_recommender, run_rounds
-from closet_canvas.sim.experiment import load_catalog
+from closet_canvas.catalog import load_catalog
+from closet_canvas.evaluation import (
+    PROFILES,
+    SyntheticUser,
+    build_recommender,
+    run_rounds,
+)
 
 app = typer.Typer(add_completion=False)
 PENALTIES = (0.0, 0.05, 0.1, 0.2, 0.5, 1.0)

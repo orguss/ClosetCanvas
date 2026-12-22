@@ -6,15 +6,18 @@ from dataclasses import asdict
 import polars as pl
 import typer
 
-from closet_canvas.rl_recommender.config import validate_path
-from closet_canvas.sim.calibration import (
+from closet_canvas.catalog import (
+    DEFAULT_EMBEDDINGS_FILE,
+    load_catalog,
+)
+from closet_canvas.evaluation.application.calibration import (
     DEFAULT_CENTER,
     DEFAULT_MIN_ITEMS,
     DEFAULT_MIN_RATING,
     fit_calibration,
     summarize,
 )
-from closet_canvas.sim.experiment import DEFAULT_EMBEDDINGS_FILE, load_catalog
+from closet_canvas.kernel import validate_path
 
 app = typer.Typer(add_completion=False)
 

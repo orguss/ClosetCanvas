@@ -225,29 +225,6 @@ td {
   margin-bottom: 0.25rem;
 }
 
-.top-picks-row {
-  display: flex;
-  gap: 0.75rem;
-  list-style: none;
-  padding: 0;
-  margin: 0 0 1rem;
-  flex-wrap: wrap;
-}
-
-.top-picks-row li {
-  display: flex;
-  flex-direction: column;
-  width: 120px;
-  font-size: 0.85rem;
-}
-
-.top-picks-row img {
-  width: 120px;
-  height: 120px;
-  object-fit: cover;
-  border-radius: 6px;
-}
-
 .dev-panel {
   margin-top: 2rem;
 }

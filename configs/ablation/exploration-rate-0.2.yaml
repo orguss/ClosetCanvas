@@ -1,4 +1,4 @@
-# Ablation point: exploration-rate-0.2 (sensitivity analysis, not the pre-registered benchmark).
+# Ablation point: exploration-rate-0.2 (sensitivity analysis; the full benchmark is configs/benchmark.yaml).
 personas:
 - stable
 - diverse

@@ -1,13 +1,14 @@
 # ADR 0010: Department question and nine-product onboarding
 
-Status: accepted (pilot protocol amendment 1 applies)
+Status: Accepted
 
 ## Context
 
 A new session starts with a zero preference vector, so the first slate is effectively
-arbitrary. A slate of 5 items gives only 4 pairwise comparisons per round, so the model
-needs several rounds before it reflects the user. The catalog is split into Men and Women
-departments, and a slate that mixes them shows items the user may not want.
+arbitrary. A ranked slate of 5 items gives 10 pairwise comparisons per round, all among
+the same 5 products, so the model needs several rounds before it reflects the user. The
+catalog is split into Men and Women departments, and a slate that mixes them shows items the
+user may not want.
 
 ## Decision
 
@@ -25,8 +26,10 @@ departments, and a slate that mixes them shows items the user may not want.
   submission are a conflict.
 - The department and the template are session data. They are deleted with the session.
   They are not written to the evaluation log (no `department` or onboarding field).
-- Onboarding runs for the Play page only. The simulator and benchmark do not run it, so
-  their results do not change.
+- In the app, onboarding runs on the Play page. The simulator runs it only when a benchmark
+  config sets `onboard: true` (`configs/benchmark-onboard.yaml`, `configs/benchmark-drift.yaml`),
+  with oracle picks: the user's three highest true utilities. Those runs are a separate series;
+  the default benchmark does not onboard.
 
 ## Consequences
 
@@ -36,4 +39,5 @@ departments, and a slate that mixes them shows items the user may not want.
   with an unfiltered run.
 - The department answer is personal data. It exists only in session storage and is not
   linked to the survey. The pilot data notice says so.
-- Effect size: one simulator scratch check only (60 users, two personas, oracle picks). The pilot is the real test.
+- Effect size: the simulator's onboarding series (`docs/results/onboarding-series/`) uses
+  oracle picks, so it bounds onboarding quality from above. The pilot is the test with people.

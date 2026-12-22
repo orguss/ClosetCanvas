@@ -1,43 +1,16 @@
 services:
+  # The web app and built UI on http://127.0.0.1:8000. Start it with `make up`.
+  # Published on loopback only: there is no login, so the host is the access boundary.
   closetcanvas:
     build: .
     ports:
-      - "8000:8000"
-    env_file:
-      - .env
-    environment:
-      # If SIZE_PARSER_MODEL is an ollama/* model, point it at Ollama running on the
-      # Docker host (Ollama itself is not containerized here). The default itself lives
-      # in app/config.py (SIZE_PARSER_MODEL) - override it in .env, not here, so the CLI
-      # and this compose file always agree on what "default model" means.
-      - OLLAMA_API_BASE=${OLLAMA_API_BASE:-http://host.docker.internal:11434}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    volumes:
-      # Persist downloaded PaddleOCR model weights across container recreations.
-      - paddlex-models:/root/.paddlex
-      # Persist the downloaded HF dataset file too, so it isn't re-downloaded every
-      # time the container is recreated.
-      - hf-cache:/root/.cache/huggingface
-    healthcheck:
-      # Duplicated from the Dockerfile HEALTHCHECK: Podman builds OCI-format images by
-      # default and silently ignores HEALTHCHECK baked into the image, so this is needed
-      # here too for anyone running Podman locally. --no-sync avoids re-syncing (and
-      # installing) the dev dependency group into the image's venv on every check.
-      test: ["CMD", "uv", "run", "--no-sync", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 30s
-      timeout: 5s
-      start_period: 30s
-
-  # Local pilot: the recommender API and web UI. Opt-in with `make up` (profile "local").
-  # Published on loopback only: there is no login, so the host is the access boundary.
-  recommender:
-    profiles: ["local"]
-    build:
-      context: .
-      dockerfile: Dockerfile.recommender
-    ports:
       - "127.0.0.1:8000:8000"
+    env_file:
+      # HF_TOKEN and the other sizing settings (closet_canvas.sizing.application.settings).
+      # They are read only when CC_SIZING_ENABLED is true. Do not repeat them under
+      # `environment`: an entry there overrides this file even when it is empty.
+      - path: .env
+        required: false
     environment:
       CC_POLICY: ${CC_POLICY:-btucb}
       CC_PREFERENCE_VARIANT: ${CC_PREFERENCE_VARIANT:-gradient}
@@ -45,19 +18,28 @@ services:
       CC_DISPLAY_ORDER: ${CC_DISPLAY_ORDER:-model}
       CC_TEMPERATURE: ${CC_TEMPERATURE:-2.0}
       CC_SIM_ENABLED: ${CC_SIM_ENABLED:-true}
+      CC_SIZING_ENABLED: ${CC_SIZING_ENABLED:-false}
       CC_CATALOG_DIR: /data/catalog
       CC_IMAGE_DIR: /data/images
       CC_SESSION_DIR: /data/local/sessions
       CC_EVALUATION_DIR: /data/local/evaluation
+      # An ollama/* SIZE_PARSER_MODEL reaches Ollama running on the Docker host (Ollama
+      # itself is not containerized here).
+      OLLAMA_API_BASE: ${OLLAMA_API_BASE:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       # Embeddings are read-only input; the service never writes to the catalog.
       - ./data/embeddings/embeddinggemma2_1k_v1:/data/catalog:ro
       - ./data/images:/data/images:ro
       # Anonymized pilot log persists. Session data is deleted on Stop and at startup.
       - ./data/local/evaluation:/data/local/evaluation
+      # Sizing caches persist across container recreations: OCR weights and the dataset.
+      - paddlex-models:/app/.paddlex
+      - hf-cache:/app/.cache/huggingface
     healthcheck:
-      # Duplicated from the Dockerfile HEALTHCHECK so Podman (which ignores image
-      # HEALTHCHECK for OCI images) reports health too.
+      # Duplicated from the Dockerfile HEALTHCHECK: Podman builds OCI-format images by
+      # default and ignores HEALTHCHECK baked into them.
       test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 5s

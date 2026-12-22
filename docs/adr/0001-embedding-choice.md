@@ -1,6 +1,6 @@
 # ADR 0001: Image-only EmbeddingGemma-2 embeddings for a 1,000-item catalog
 
-Status: accepted
+Status: Accepted
 
 ## Context
 
@@ -18,7 +18,7 @@ later, but it needs a second model and a fusion design.
 
 ## Consequences
 
-- Everything runs on 1,000 items, so the candidate pool covers much of the catalog.
-  Scaling needs approximate nearest-neighbour retrieval (deferred).
+- Everything runs on 1,000 items, so exact retrieval is cheap and the 100-item candidate pool
+  is a tenth of the catalog. Scaling needs approximate nearest-neighbour retrieval (deferred).
 - Image-only embeddings cannot see text attributes. The simulator's metadata terms
   (`department`, `clothing_type`) are therefore outside what the embedding captures.

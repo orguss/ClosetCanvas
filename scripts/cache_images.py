@@ -10,7 +10,7 @@ from pathlib import Path
 
 import polars as pl
 
-from closet_canvas.rl_recommender.image_cache import cache_images, items_from_metadata
+from closet_canvas.catalog import cache_images, items_from_metadata
 
 DEFAULT_CATALOG = Path("data/embeddings/embeddinggemma2_1k_v1/product_catalog.parquet")
 DEFAULT_OUT = Path("data/images")

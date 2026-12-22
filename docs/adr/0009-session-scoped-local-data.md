@@ -1,6 +1,6 @@
 # ADR 0009: Session-scoped local data, no login, loopback only
 
-Status: accepted
+Status: Accepted
 
 ## Context
 
@@ -15,11 +15,13 @@ profiles, data lives only for a session, and nothing is hosted.
   Deletion uses `rmtree`, which removes files but is not a secure erase.
 - Per-request cost does not depend on other sessions, because no request reads another
   session's directory.
-- The server refuses to start with more than one worker, because session state is
-  process-local.
-- The app binds `127.0.0.1` (`make api`, `make up`). There is no authentication. Do not
-  change the bind address without adding authentication first.
-- Simulation routes are on by default for local use. `CC_SIM_ENABLED=false` removes them.
+- The app refuses to start when the `WEB_CONCURRENCY` environment variable is above 1,
+  because the request lock and the salt (ADR 0008) live in one process's memory.
+- `make dev`, `make pilot` and `make api` bind `127.0.0.1`; `make up` publishes the
+  container's port on `127.0.0.1` only. There is no authentication. Do not change the bind
+  address without adding authentication first.
+- Simulation routes are on by default for local use. `CC_SIM_ENABLED=false` removes them,
+  and `make pilot` sets it.
 
 ## Consequences
 

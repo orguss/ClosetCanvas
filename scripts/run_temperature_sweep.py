@@ -1,6 +1,6 @@
-"""Serving-temperature sweep under gate S0 (benchmark protocol, amendment 4).
+"""Serving-temperature sweep.
 
-Pre-registered rule, fixed before any run: over the grid, choose the largest tau whose
+Rule: over the grid, choose the largest tau whose
 paired round-30 regret is within 0.3 of tau = 0 (point estimate) and whose paired
 round-30 anchor retention is not lower than at tau = 0 (point estimate). If none
 qualifies, the smallest positive grid value is reported and the owner must decide.
@@ -28,9 +28,12 @@ import numpy as np
 import typer
 import yaml
 
-from closet_canvas.sim.benchmark import BenchmarkConfig, run_benchmark
-from closet_canvas.sim.experiment import load_catalog
-from closet_canvas.sim.statistics import (
+from closet_canvas.catalog import load_catalog
+from closet_canvas.evaluation.application.benchmark import (
+    BenchmarkConfig,
+    run_benchmark,
+)
+from closet_canvas.evaluation.domain.statistics import (
     holm_adjust,
     paired_bootstrap_ci,
     paired_bootstrap_pvalue,
@@ -62,7 +65,7 @@ def main(
     base = BenchmarkConfig.from_mapping(yaml.safe_load(config_path.read_text()))
     if not base.onboard:
         raise typer.BadParameter(
-            "S0 uses onboarding on; set onboard: true in the config."
+            "The temperature sweep runs with onboarding on; set onboard: true in the config."
         )
     catalog = load_catalog(catalog_dir)
 

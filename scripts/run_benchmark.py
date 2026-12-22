@@ -20,14 +20,13 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from closet_canvas.rl_recommender.catalog import ProductCatalog
-from closet_canvas.sim.benchmark import (
+from closet_canvas.catalog import ProductCatalog, load_catalog
+from closet_canvas.evaluation.application.benchmark import (
     BenchmarkConfig,
     manifest,
     run_benchmark,
     summarize,
 )
-from closet_canvas.sim.experiment import load_catalog
 
 DEFAULT_CATALOG = Path("data/embeddings/embeddinggemma2_1k_v1")
 DEFAULT_OUT = Path("results")

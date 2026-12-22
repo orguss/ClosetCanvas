@@ -17,7 +17,7 @@ import numpy as np
 import polars as pl
 import typer
 
-from closet_canvas.rl_recommender.attributes import (
+from closet_canvas.catalog import (
     ItemAttributes,
     accuracy,
     coverage,

@@ -1,6 +1,6 @@
 # ADR 0003: Bradley-Terry preference estimator with selectable update variants
 
-Status: accepted. Default variant: `gradient` (chosen by the ablation in `docs/benchmark-results.md`).
+Status: Accepted. Default variant: `gradient`, kept after the ablation (`docs/results/ablation/summary.txt`).
 
 ## Context
 
@@ -20,6 +20,7 @@ them. Three variants share that input (`PreferenceConfig.variant`):
 
 ## Consequences
 
-- Variant choice came from the ablation: `gradient` has the lowest regret for Greedy, LinUCB and
-  BT-UCB. `map_refit` and `sgd_decay` were both worse (single-run sensitivity points, no CIs).
+- In the ablation (one seed, 100 users per persona, no CIs), `map_refit` and `sgd_decay` are
+  within 0.3 of `gradient` in mean regret for Greedy, LinUCB and BT-UCB, which is below the
+  ablation's noise level. `gradient` stays the default.
 - `map_refit` reads storage on every round and grows linearly with history.

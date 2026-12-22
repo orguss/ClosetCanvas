@@ -1,4 +1,4 @@
-# Ablation point: variant-sgd-decay (sensitivity analysis, not the pre-registered benchmark).
+# Ablation point: variant-sgd-decay (sensitivity analysis; the full benchmark is configs/benchmark.yaml).
 personas:
 - stable
 - diverse

@@ -1,578 +1,334 @@
-# Closet Canvas RL Recommender: Algorithm Design
+# Closet Canvas recommender: design
 
-## 1. Overview
+This document describes how the recommender behaves: the session flow, the models, their
+formulas and the settings. The reasons behind each choice are in the decision records
+(`docs/adr/`, listed in §17). How the benchmark and the pilot are measured and analysed is in
+`docs/evaluation.md`.
 
-Closet Canvas uses product embeddings, learned user preferences, and contextual bandit policies to generate personalized fashion recommendation slates.
+## 1. Session flow
 
-The recommender operates as an iterative feedback system:
+A session is one visit to the Play page. It moves through four stages:
 
-1. Retrieve eligible products from the catalog.
-2. Construct a recommendation context using the user's current preference state and candidate product embeddings.
-3. Score candidates using a recommendation policy.
-4. Construct a slate that balances relevance and diversity.
-5. Present the slate to the user and record the displayed products and their positions.
-6. Collect the user's ranking feedback.
-7. Process the feedback into pairwise preferences and reward signals.
-8. Update the user's preference representation and, when supported, the recommendation policy.
+1. **Start.** The user answers a department question (Men, Women, or Prefer not to say). The
+   server creates a session with a random 32-character hex ID, assigns it an arm (learned or
+   random, §5) and a display order (model or shuffled, §9), and stores a zero preference vector.
+2. **Onboarding.** The user picks 3 of a fixed 9-product template (§6). The picks run one
+   preference and policy update.
+3. **Rounds.** The server builds a slate of 5 (§7, §8) and shows it in the session's display
+   order. The user ranks all 5; the server learns from the ranking (§10) and updates the stop
+   rule (§11). One slate is pending at a time: asking again returns the pending slate.
+4. **Stop.** On Stop or at the round cap, the server appends a stop record and the optional
+   survey score to the evaluation log and deletes the session's data (§12).
 
-The primary objective is to learn user preferences from interactions while balancing recommendation relevance, exploration, and product diversity.
+The routes are under `/api/v1/sessions`: create, status, `onboarding` (get and submit),
+`slates`, `slates/{id}/ranking`, `picks` (the latest ranking) and `stop`.
 
-## 2. System Architecture
+## 2. Catalog and embeddings
 
-The recommender separates product data, preference estimation, policy decisions, slate construction, feedback processing, and persistence.
+The catalog has 1,000 products, 500 Men and 500 Women, keyed by `parent_asin`. Each product
+has one image embedding from EmbeddingGemma-2 (`embeddinggemma2_1k_v1`): 768-d and unit-norm,
+with a 256-d Matryoshka truncation (ADR 0001). Metadata (title, department, clothing type)
+drives the department filter and the product cards. Every similarity search is exact.
 
-| Component | Responsibility |
-|---|---|
-| ProductCatalog | Loads product metadata and embeddings, validates product identity and embedding consistency, and provides candidate products. |
-| PreferenceEstimator | Learns a user preference vector from ordinal product rankings. |
-| FeedbackProcessor | Validates submitted rankings and converts them into pairwise comparisons and reward signals. |
-| BasePolicy | Defines the common interface for recommendation policies. |
-| RandomPolicy | Provides a non-personalized random baseline. |
-| GreedyPolicy | Ranks candidates using the user's current preference vector. |
-| LinUCBPolicy | Scores candidates with per-user diagonal linear UCB exploration. |
-| SlateBuilder | Selects a slate using relevance and embedding-based diversity. |
-| RecommenderStorage | Persists user preference states, slates, interactions, feedback, and policy states as JSON. |
-| Recommender | Coordinates slate generation, feedback validation, learning updates, and storage. |
-| evaluation | Computes offline ranking metrics, catalog coverage, and intra-list diversity. |
+## 3. Preference model
 
-The architecture separates policy scoring from slate construction. A policy evaluates individual candidates, while the slate builder determines which candidates appear together and in what order.
+Each session has a preference vector `p` with the embedding's dimension. The utility of
+product `i` is `p · e_i`. A ranking yields pairs `(i, j)` with `i` preferred, and the estimator
+fits the Bradley-Terry logistic loss with L2 regularization (ADR 0003):
 
-## 3. Product Representation
+```text
+L(p) = (1/|P|) Σ_{(i,j) ∈ P} log(1 + exp(-p · (e_i - e_j)))  +  (λ_p / 2) ‖p‖²
+```
 
-Each product has a unique `product_id` and an `embedding_index`.
+The variant is `CC_PREFERENCE_VARIANT`:
 
-The embedding index identifies the corresponding row in the product embedding matrix. This mapping must remain consistent across catalog metadata, product identifiers, and embedding files.
+- `gradient` (default): 100 gradient steps at learning rate 0.1 with `λ_p = 0.01`, starting
+  from the stored vector and using this ranking's pairs only.
+- `sgd_decay`: one pass of per-pair SGD with step `learning_rate / (1 + decay · n)`, where `n`
+  is the session's interaction count.
+- `map_refit`: a refit from zero on every stored pair of the session plus the new ones.
 
-For a product \(i\), let:
+The vector after onboarding is stored as the session's prior. Three more estimator options
+are set only by benchmark configs (with the prefix `preference_`); serving leaves each at the
+default that switches it off:
 
-\[
-e_i \in \mathbb{R}^{d}
-\]
+- `prior_strength` (default 0, `gradient` only): the ridge term becomes
+  `prior_strength · ‖p - prior‖² / 2`, pulling toward the prior instead of zero.
+- `max_step` (default 0, no cap): the largest L2 change of `p` per ranking after onboarding.
+- `no_change_weight` (default 1): scales the pairs of a ranking that equals the displayed
+  order; 0 skips the update.
 
-represent its embedding, where \(d\) is the embedding dimension.
+## 4. Feedback
 
-Closet Canvas represents product images using fixed pretrained visual or multimodal embeddings (currently EmbeddingGemma-2, image-only; see `docs/adr/0001-embedding-choice.md`); `ProductCatalog` is model-agnostic and accepts any finite float32 embedding matrix. These embeddings provide a shared feature space for comparing products and estimating user preferences.
+The user ranks every displayed product, best first. A ranking that is not a permutation of the
+displayed products is rejected. A ranking of `n` products yields two signals:
 
-The catalog also maintains product metadata, which supports filtering and candidate retrieval.
+- **Pairs.** Every product beats every product ranked below it: `n(n-1)/2` pairs, 10 for a
+  slate of 5. The preference estimator and BT-UCB learn from these.
+- **Rewards.** Rank `r` (0 is best) gets `1 - r/(n-1)`: 1, 0.75, 0.5, 0.25 and 0 for a slate of
+  5. LinUCB learns from these. They are ordinal positions, not calibrated satisfaction.
 
-Product embeddings serve two purposes:
+The interaction stores the displayed order and the feedback stores the ranked order, so a
+display position is never read as a preference rank.
 
-- Preference estimation uses them to learn which product characteristics a user prefers.
-- Slate construction uses them to measure similarity between selected and remaining candidates.
+## 5. Policies and arms
 
-The current catalog implementation performs exact similarity calculations. Large-scale candidate retrieval for the full catalog may require an approximate nearest-neighbor index or another retrieval strategy.
+`CC_POLICY` chooses the learned arm's policy (default `btucb`). A policy gives each candidate an
+expected reward and an uncertainty:
 
-## 4. User Preference Estimation
-
-### 4.1 Preference representation
-
-Represent a user's preferences with a vector:
-
-\[
-p_u \in \mathbb{R}^{d}
-\]
-
-The preference vector has the same dimension as the product embeddings.
-
-The estimated relevance of product \(i\) for user \(u\) is:
-
-\[
-s(u,i)=p_u^\top e_i
-\]
-
-A higher score indicates that the product aligns more closely with the user's learned preference representation.
-
-The preference estimator stores the following state:
-
-- `user_id`
-- `preference`
-- `interaction_count`
-- `updated_at`
-
-### 4.2 Learning from ordinal rankings
-
-Users rank displayed products from best to worst.
-
-These rankings provide ordinal information. They establish relative preferences but do not establish equal numerical differences between consecutive products.
-
-For example, a ranking:
-
-\[
-A \succ B \succ C
-\]
-
-establishes:
-
-\[
-s(u,A)>s(u,B)>s(u,C)
-\]
-
-It does not establish that the preference difference between A and B equals the difference between B and C.
-
-The preference estimator therefore uses pairwise logistic ranking.
-
-For a preferred product \(i\) and a less-preferred product \(j\), define:
-
-\[
-\Delta_{ij}=p_u^\top e_i-p_u^\top e_j
-\]
-
-The pairwise loss is:
-
-\[
-L_{ij}=
-\log\left(1+\exp(-\Delta_{ij})\right)
-\]
-
-For a set of pairwise comparisons \(\mathcal{P}\), the regularized objective is:
-
-\[
-L(p_u)=
-\frac{1}{|\mathcal{P}|}
-\sum_{(i,j)\in\mathcal{P}}
-\log\left(1+\exp\left(
--p_u^\top(e_i-e_j)
-\right)\right)
-+
-\frac{\lambda_p}{2}\|p_u\|_2^2
-\]
-
-where:
-
-- \(\mathcal{P}\) contains preferred and less-preferred product pairs.
-- \(\lambda_p\) controls L2 regularization.
-- \(p_u\) is the user preference vector.
-
-The estimator optimizes this objective using gradient-based updates.
-
-### 4.3 Initialization and updates
-
-The preference estimator supports two initialization strategies:
-
-- `zero`: initialize the preference vector with zeros.
-- `weighted_average`: initialize it using a weighted combination of product embeddings from the observed ranking.
-
-After receiving new feedback, the estimator updates the existing preference state rather than treating each interaction as an independent user profile.
-
-The interaction count increases after a successful update.
-
-The weighted-average initialization is a baseline representation. Pairwise optimization remains the primary learning method.
-
-## 5. Recommendation Policy Interface
-
-Recommendation policies implement a shared interface through `BasePolicy`.
-
-A policy receives a `PolicyContext` containing:
-
-- The current user preference state.
-- The candidate product embeddings.
-
-It returns a `PolicyScore` for every candidate.
-
-Each score contains:
-
-| Field | Meaning |
-|---|---|
-| `product_id` | Candidate product identifier. |
-| `expected_reward` | Policy estimate of the candidate's expected reward. |
-| `uncertainty` | Policy estimate of uncertainty. |
-| `selection_probability` | Optional probability associated with the policy's selection mechanism. |
-
-The policy interface separates candidate scoring, action selection, learning updates, and policy-state serialization.
-
-### 5.1 Random baseline
-
-`RandomPolicy` assigns equal selection probabilities to candidates and selects uniformly at random.
-
-It provides a non-personalized baseline against which personalized policies can be compared.
-
-The policy supports seeded random-number generation for reproducible experiments. Its random state can also be serialized and restored.
-
-### 5.2 Greedy baseline
-
-`GreedyPolicy` scores each candidate using the dot product between the user preference vector and product embedding:
-
-\[
-Q(u,i)=p_u^\top e_i
-\]
-
-It selects the candidate with the highest score.
-
-When multiple candidates have equal scores, it uses the lexicographically smallest product identifier as a deterministic tie-breaker.
-
-Greedy selection provides a preference-based baseline without explicit exploration.
-
-### 5.3 Diagonal LinUCB contextual bandit policy
-
-`LinUCBPolicy` implements a per-user diagonal linear contextual bandit over product embeddings \(e_i \in \mathbb{R}^d\). For each user \(u\), it maintains a diagonal precision vector \(A_u\) initialized to the positive regularization parameter \(\lambda_r > 0\) (`PolicyConfig.regularization`) and a reward-weighted feature sum \(b_u\), estimating parameters as \(\theta_u = b_u / A_u\) and standard deviation as \(\sqrt{\sum_k e_{i,k}^2 / A_{u,k}}\). Candidate scores combine expected reward \(e_i^\top \theta_u\) with an uncertainty bonus scaled by `exploration_coefficient`, and `update()` increments \(A_u\) by \(e_i^2\) and \(b_u\) by \(r e_i\) from normalized ranking rewards.
-
-## 6. Diversity-Aware Slate Construction
-
-### 6.1 Motivation
-
-Selecting the highest-scoring products independently can produce a slate containing several visually similar items.
-
-Closet Canvas therefore applies a diversity-aware selection procedure after policy scoring.
-
-The slate builder uses a greedy Maximum Marginal Relevance (MMR)-style objective.
-
-Let:
-
-- \(C\) be the candidate set.
-- \(S\) be the set of products already selected.
-- \(R(i)\) be the normalized relevance of candidate \(i\).
-- \(D(i,S)\) be its maximum positive cosine similarity to an already selected product.
-- \(\lambda_d\) be the configured diversity weight.
-
-Normalize relevance across the complete candidate set:
-
-\[
-R(i)\in[0,1]
-\]
-
-If every candidate has the same expected reward, assign all candidates a relevance value of 1.
-
-### 6.2 Diversity penalty
-
-For a candidate \(i\) and selected set \(S\), define:
-
-\[
-D(i,S)=
-\begin{cases}
-0 & \text{if }S=\emptyset\\
-\max\left(0,\max_{j\in S}\cos(e_i,e_j)\right)
-& \text{otherwise}
-\end{cases}
-\]
-
-Cosine similarity is calculated from the candidate embeddings.
-
-Negative similarities do not provide an additional diversity reward. They simply produce no similarity penalty.
-
-### 6.3 MMR selection score
-
-The selection score is:
-
-\[
-MMR(i,S)=
-(1-\lambda_d)R(i)-\lambda_dD(i,S)
-\]
-
-The slate builder repeatedly:
-
-1. Calculates the MMR score for every remaining candidate.
-2. Selects the candidate with the highest MMR score.
-3. Adds the selected product to the slate.
-4. Recalculates diversity relative to the updated selected set.
-5. Continues until the configured slate size is reached or no candidates remain.
-
-The diversity weight controls the relevance-diversity trade-off:
-
-- \(\lambda_d=0\): selection depends entirely on normalized relevance.
-- Larger values increase the diversity penalty.
-- \(\lambda_d=1\): selection depends entirely on the diversity penalty after the first selection.
-
-The configured value must be validated by experiments rather than assumed to be optimal.
-
-### 6.4 Slate constraints
-
-The current implementation enforces the following rules:
-
-- A product cannot appear more than once in a slate.
-- The candidate count cannot exceed the configured candidate pool size.
-- The slate contains at most the configured number of products.
-- If fewer candidates are available than the requested slate size, all available candidates are returned.
-- Product positions begin at zero and remain contiguous.
-
-The current `RecommendationSlate` data structure requires unique product identifiers. Consequently, enabling duplicate products through the slate configuration is rejected.
-
-### 6.5 Decision metadata
-
-Each selected product receives a `PolicyDecision` containing:
-
-- Product identifier.
-- Slate position.
-- Original policy expected reward.
-- Original policy uncertainty.
-- Selection probability.
-
-The expected reward and uncertainty remain the original policy outputs. They are not replaced with the MMR score.
-
-The recorded selection probability represents the conditional probability of selecting that product at its particular position, given the candidates remaining at that step.
-
-It is not the joint probability of generating the complete slate.
-
-For deterministic selection, the selected candidate has probability 1.0. When the builder resolves a tie using available policy probabilities, it normalizes those probabilities across the tied candidates.
-
-This distinction matters when evaluating recommendation policies using logged interaction data.
-
-## 7. Feedback Processing
-
-### 7.1 Interaction and ranking records
-
-The recommender distinguishes between the order in which products were displayed and the order in which the user ranked them.
-
-`Interaction` records:
-
-- Recommendation identifier.
-- User identifier.
-- Displayed product identifiers in display order.
-- Policy name and version.
-- Display timestamp.
-
-`RankingFeedback` records:
-
-- Recommendation identifier.
-- User identifier.
-- Product identifiers ranked from best to worst.
-- Submission timestamp.
-
-Display position must not be confused with preference rank.
-
-For example, a product displayed at position 0 may receive the user's third-place ranking.
-
-### 7.2 Feedback validation
-
-`FeedbackProcessor` validates submitted feedback against the corresponding interaction.
-
-Validation includes:
-
-- Matching recommendation and user identifiers.
-- Unique product identifiers.
-- Valid product identifiers.
-- Minimum ranking length.
-- Partial-ranking configuration.
-- Compatibility between submitted products and displayed products.
-
-Empty rankings and invalid or unknown products must not enter the preference update process.
-
-### 7.3 Pairwise preference comparisons
-
-A ranking of:
-
-\[
-A \succ B \succ C
-\]
-
-produces the pairwise comparisons:
-
-\[
-A\succ B,\quad A\succ C,\quad B\succ C
-\]
-
-These comparisons become the primary input to the preference estimator.
-
-The estimator therefore learns relative product preferences directly from the submitted ordering.
-
-### 7.4 Scalar reward signals
-
-The feedback processor also generates normalized ordinal reward proxies for bandit learning.
-
-For a ranking of \(n\) products, the reward for rank \(r\), where \(r=0\) is the best rank, is:
-
-\[
-reward(r)=1-\frac{r}{n-1}
-\]
-
-For example, a three-product ranking produces:
-
-| Preference rank | Reward |
-|---|---:|
-| Best | 1.0 |
-| Second | 0.5 |
-| Third | 0.0 |
-
-These rewards represent relative ranking positions within the submitted ranking.
-
-They are not calibrated probabilities of satisfaction or absolute measures of user utility.
-
-Pairwise comparisons remain the primary preference-learning signal.
-
-## 8. Recommendation Lifecycle
-
-The intended end-to-end lifecycle is:
-
-### Step 1: Candidate retrieval
-
-Retrieve eligible products from `ProductCatalog`.
-
-The catalog supplies product metadata and the corresponding embeddings.
-
-### Step 2: Context construction
-
-Construct a `PolicyContext` containing the current user preference state and candidate embeddings.
-
-### Step 3: Policy scoring
-
-Call `score_candidates()` on the selected policy.
-
-The policy returns one `PolicyScore` for each candidate.
-
-The slate builder validates that the returned product identifiers match the candidate set exactly.
-
-### Step 4: Slate construction
-
-Pass the policy scores and context to `SlateBuilder`.
-
-The builder applies the configured relevance-diversity objective and returns a `RecommendationSlate`.
-
-### Step 5: Interaction logging
-
-Record the recommendation and the exact order in which products were displayed.
-
-Preserve the policy name, policy version, decision metadata, and timestamps.
-
-### Step 6: Feedback collection
-
-Collect the user's ranking of the displayed products.
-
-### Step 7: Feedback processing
-
-Use `FeedbackProcessor` to validate the ranking and generate pairwise comparisons and reward proxies.
-
-### Step 8: Preference update
-
-Update the user's preference vector using the pairwise ranking comparisons.
-
-### Step 9: Policy update
-
-Pass the appropriate feedback and decision-time context to policies that support learning updates.
-
-The policy update must use the context associated with the recommendation decision. It must not silently substitute a preference state that was updated after the feedback arrived.
-
-## 9. Reproducibility and Experimentation
-
-Recommendation experiments must preserve enough information to reconstruct the decisions made during an interaction.
-
-The intended records include:
-
-- User identifier.
-- Recommendation identifier.
-- Displayed product identifiers and positions.
-- Policy name and version.
-- Policy decision scores.
-- Selection probabilities.
-- User ranking feedback.
-- Feedback-derived rewards.
-- Interaction timestamps.
-- Relevant configuration and experiment metadata.
-
-Randomized components should support explicit seeds.
-
-Policy state should support serialization and restoration so experiments can resume from saved states.
-
-The evaluation framework should compare learned policies against the Random and Greedy baselines under consistent candidate sets, interaction conditions, and evaluation procedures.
-
-Selection probabilities should be retained for future off-policy evaluation. Their interpretation must account for the conditional nature of the recorded probabilities and the complete slate-generation procedure.
-
-## 10. Current Implementation Status
-
-The recommender is being implemented incrementally.
-
-| Capability | Status |
-|---|---|
-| Shared recommendation data structures | Implemented |
-| Configuration and validation | Implemented |
-| Product catalog and embedding access | Implemented |
-| Pairwise preference estimation | Implemented |
-| Feedback processing | Implemented |
-| Base policy interface | Implemented |
-| Random baseline | Implemented |
-| Greedy baseline | Implemented |
-| Diversity-aware slate construction | Implemented |
-| Algorithm design documentation | Implemented |
-| LinUCB policy | Implemented |
-| State and interaction persistence | Implemented |
-| Recommender integration | Implemented |
-| Evaluation framework | Implemented |
-| Synthetic-user simulator and persona calibration | Implemented |
-
-## 11. Design Limitations and Future Considerations
-
-The current design has several limitations that require evaluation.
-
-### Candidate retrieval scalability
-
-Exact similarity calculations are appropriate for initial development and testing. They may become expensive when operating over millions of products.
-
-An approximate nearest-neighbor retrieval system or another scalable candidate-generation strategy may be required.
-
-### Preference representation
-
-A single preference vector may not capture changing interests, contextual preferences, or different preferences across clothing categories.
-
-Future experiments can investigate richer user representations.
-
-### Ordinal reward interpretation
-
-Normalized ranking rewards provide convenient scalar feedback, but they do not represent absolute satisfaction.
-
-Experiments should distinguish pairwise preference learning from scalar-reward policy learning.
-
-### Exploration versus exploitation
-
-Greedy selection exploits the current preference estimate. LinUCB introduces uncertainty-aware exploration.
-
-The benefit of exploration must be established empirically. A more complex policy should not be assumed to outperform Greedy.
-
-### Slate-level objectives
-
-The current MMR procedure uses individual candidate relevance and pairwise embedding similarity.
-
-It does not directly optimize long-term user satisfaction, outfit compatibility, category coverage, or other slate-level objectives.
-
-These objectives can be investigated as separate extensions.
-
-### Evaluation validity
-
-Offline evaluation must account for how products were selected and displayed, what feedback was observed, and whether the logged selection probabilities support the chosen estimator.
-
-Online evaluation should measure both recommendation quality and the effect of exploration on subsequent user feedback.
-
-## 12. Core Design Principles
-
-The recommender follows these principles:
-
-1. Learn preferences from ordinal feedback rather than assuming ranking positions are equally spaced measurements of utility.
-2. Keep preference estimation separate from recommendation policy selection.
-3. Compare contextual bandit methods against simple baselines.
-4. Balance relevance and diversity during slate construction.
-5. Preserve the distinction between display order and preference rank.
-6. Record decision metadata needed for reproducibility and evaluation.
-7. Keep implemented behavior separate from proposed extensions.
-8. Validate algorithmic improvements through controlled experiments.
-
-## 13. Simulated Users
-
-`src/closet_canvas/sim/` drives the recommender with a simulated user for development and integration testing.
-
-A `SyntheticUser` holds one or more latent anchors in the catalog's embedding space and ranks a displayed slate by cosine utility, with temperature and adjacent-swap noise. Drift moves an anchor between rounds. Profiles are parameter presets over anchors, drift, temperature and noise:
-
-| Profile | Anchors | Drift | Noise |
+| Policy | Expected reward | Uncertainty | Update |
 |---|---|---|---|
-| Stable | 1 | 0 | low |
-| Evolving | 1 | 0.1 | low |
-| Narrow | 1 | 0 | very low |
-| Diverse | 3 | 0 | medium |
-| Noisy | 1 | 0 | high, with swaps |
+| `btucb` | `p · e_i` | `α √(Σ_k e_ik² / A_k)` | per pair: `A_k += s(1 - s) d_k²`, `d = e_preferred - e_less`, `s = σ(p · d)` |
+| `linucb` | `θ · e_i`, `θ_k = b_k / A_k` | `α √(Σ_k e_ik² / A_k)` | per product: `A_k += e_ik²`, `b += r · e_i` |
+| `greedy` | `p · e_i` | 0 | none (the preference estimator still learns) |
+| `random` | 0 | 0 | none |
 
-`run_rounds` calls `recommend`, turns the persona's order into `RankingFeedback`, calls `process_feedback`, and records per-round within-slate NDCG, Kendall tau and the maximum cosine between the learned state and the user's latent anchors. Episodes share one user state, so a preference persists across sessions as in §4.3.
+`α` is `CC_EXPLORATION` (default 1.0). `A` starts at `λ_r = 1.0` in every coordinate. BT-UCB
+and LinUCB keep only the diagonal of their matrices (ADR 0006). BT-UCB uses the estimator's
+`p` at decision time; LinUCB keeps its own `θ`.
 
-Two properties of the metrics matter. Within-slate NDCG (scoring the displayed order against the utilities of the displayed items) saturates on five-item slates; Kendall tau is the order-sensitive policy metric. Preference recovery is slow in 768 dimensions at five items per round; compare the 256-dimensional matrix before drawing conclusions about learning speed.
+`CC_ARM_MODE` decides the arm: `learned` (default) gives every session the learned policy; `ab`
+assigns `learned` or `random` 50/50 by HMAC-SHA256 over the session ID, keyed with a salt that
+is created at server start and held in memory (ADR 0008). The preference estimator runs in both
+arms.
 
-The simulator validates the loop, the feedback budget and the metrics. Its utility is embedding similarity, so a policy trained on it learns to imitate Greedy; evaluating visual-preference accuracy still requires real user choices (§11, Evaluation validity).
+## 6. Onboarding
 
-### Calibration on real data
+The Play page starts every session with onboarding (ADR 0010). The template holds 9 products
+with images from the session's department, or from the whole catalog when there is none.
+Selection keeps the most typical half of those products (highest cosine to their mean
+direction), starts from the most central one and adds products by farthest-point sampling:
+each step takes the product whose highest cosine to the products already chosen is lowest.
+The template is the same for every session in a department.
 
-`scripts/fit_personas.py` fits one anchor per user from positively rated items in `working_set/v1`. On `catalog_1k_v1` with at least three items rated 4 or higher it yields 291 users. In the raw embedding space, median concentration is 0.88 and half-history stability is 0.82. Centering by removing the catalog's mean normalized embedding drops concentration to 0.61 and stability to 0.14 across 66 users with four or more items, showing that raw-space coherence is inflated by a common component across items.
+The user picks exactly 3. Each pick beats each of the other 6 products (18 pairs; reward 1 for
+a pick, 0 otherwise). One policy update and one preference update run on these pairs, and the
+result becomes the prior (§3). Slates are refused until the picks arrive.
 
-## Current design (pilot baseline)
+## 7. Candidate pool
 
-- Session flow and stop rule: `docs/adr/0007-stop-rule-and-repeat-control.md`.
-- Serving, arms and the evaluation log: `docs/adr/0008-logging-and-serving.md`.
-- Session data lifetime, loopback binding, no login: `docs/adr/0009-session-scoped-local-data.md`.
-- Seeded per-request randomness (`rl_recommender/seeding.py`): the pool and slate draws for
-  a request depend only on the seed, session, interaction count and purpose, so they replay
-  after a restart.
-- Regret in the simulator is measured against the best item in the whole catalog, so it is
-  comparable across policies (benchmark protocol, Amendment 3).
+For each slate:
+
+1. **Eligibility.** A product is eligible if it has been shown fewer than `CC_MAX_SHOWINGS`
+   (default 2) times in the session and, when the session has a department, matches it (a
+   whole-token match on the department, main category or categories field). With fewer
+   eligible products than the slate size, the slate request fails with 409.
+2. **Pool.** `CC_CANDIDATE_POOL_SIZE` (default 100) eligible products:
+   - learned arm: those with the highest cosine to `p`. A zero `p` gives a uniform sample;
+   - random arm: a uniform sample;
+   - `CC_EXPLORATION_RATE` `ρ` (default 0): `round(ρ · pool size)` slots are drawn uniformly,
+     and the rest are the top matches;
+   - `pool_strata` (benchmark only, default 1): cosine k-means splits the catalog into that many
+     clusters, each contributes its top `ceil(pool size / pool_strata)` matches, and the lists
+     are interleaved by rank. It cannot be combined with `ρ > 0`.
+
+## 8. Slate construction
+
+**Relevance.** For each pool candidate, with penalty `pen_i`:
+
+```text
+v_i = expected_reward_i + uncertainty_i - pen_i
+R_i = (v_i - min v) / (max v - min v)        (R_i = 1 for all when every v_i is equal)
+```
+
+`pen_i = CC_REPEAT_PENALTY · shows_i`, where `shows_i` counts earlier showings in the session
+(default penalty 0.5, ADR 0007). The benchmark-only `exposure_penalty` adds
+`exposure_penalty · (share of the session's showings in i's cluster)`, using the `pool_strata`
+clusters, and needs `pool_strata ≥ 2`.
+
+**Diversity.** Slots are filled one at a time. With `S` the products already chosen and
+`λ_d = CC_DIVERSITY_WEIGHT` (default 0.15):
+
+```text
+MMR(i, S) = R_i                                                     if S is empty
+MMR(i, S) = (1 - λ_d) R_i - λ_d · max(0, max_{j ∈ S} cos(e_i, e_j))   otherwise
+```
+
+MMR is recomputed for every remaining candidate after each pick.
+
+**Selection.** Each slot is chosen and recorded as follows:
+
+- Learned arm, first slate of a session (nothing shown yet), or `τ = 0`: the candidate with the
+  highest MMR. Ties go to the smallest product ID. The slot records probability 1.
+- Learned arm, later slates, with `τ = CC_TEMPERATURE > 0` (default 2.0): a draw from
+  `P(i) = exp(MMR(i, S) / τ) / Σ_j exp(MMR(j, S) / τ)` over the remaining candidates. The slot
+  records `P(i)` (ADR 0002, Revision 2).
+- Random arm: a uniform draw without replacement from the pool, ignoring relevance, penalties
+  and diversity. Slot `k` (from 0) records `1 / (pool size - k)`.
+- `slate_method: dpp` (benchmark only, needs `τ = 0`): greedy MAP for a determinantal point
+  process with kernel `diag(q) S diag(q)`, `q_i = exp(R_i)` and `S` the cosine Gram matrix of
+  the pool (Chen, Zhang and Zhou, NeurIPS 2018).
+
+Each slot probability is conditional on the products chosen before it; the slate propensity
+is their product. The slate also records, for each chosen product, the policy's expected reward
+and uncertainty before MMR, and the slate's temperature: 0 for an argmax slate, none for the
+random arm.
+
+`R_i` lies in [0, 1] and the diversity term in [0, `λ_d`], so the MMR scores in one slot span
+at most 1. At `τ = 2.0` two candidates in the same slot therefore differ in probability by a
+factor of at most `e^0.5 ≈ 1.65`, and slates after the first are close to a uniform draw from
+the pool.
+
+## 9. Display order
+
+`CC_DISPLAY_ORDER` sets how a slate is shown (ADR 0005):
+
+- `model` (default): the selection order, best first.
+- `random`: a seeded permutation of the slate (§13).
+- `ab`: each session gets `model` or `random` 50/50, by an HMAC over the session ID with its
+  own key prefix, so the split is independent of the arm.
+
+The slate keeps the selection order. The interaction stores the displayed order, and
+validation, "no change" and the evaluation log all use the displayed order.
+
+## 10. Learning from a ranking
+
+The slate stores the preference state it was built from (the decision-time state) and its
+candidate pool. A ranking is processed as follows:
+
+1. A non-blocking file lock on the session, the slate and the policy state rejects a concurrent
+   submission for the same slate.
+2. The server rejects a ranking for a slate of another session or of a different policy or
+   policy version. A second ranking for a slate is a conflict unless it repeats the first, and
+   a repeat does not learn again.
+3. The policy updates with the decision-time state and pool. Feedback on a slate is never
+   scored against preferences learned after it, and replaying a ranking gives the same policy
+   state.
+4. The preference estimator updates from the stored vector. With one pending slate at a time,
+   that vector is the decision-time state.
+5. Feedback, preference state and policy state are written together. On a failure the files
+   are restored and the policy reloads its previous state.
+
+## 11. Settling and stopping
+
+A ranking is "no change" when it equals the displayed order (ADR 0007). In a shuffled session
+it therefore means the user kept the shuffle.
+
+- **Settled.** After 2 consecutive "no change" rankings the session is settled, and the UI shows
+  a banner. Any change resets the count. Slate building and learning carry on unchanged, and
+  the user can keep ranking or press Stop.
+- **Stopped.** Stop, or the 30th ranking (the round cap), stops the session. A stopped session
+  accepts no slates or rankings.
+
+The server keeps the counters; the client only displays them. `GET /api/v1/config` returns the
+round cap and the settle threshold.
+
+## 12. Storage and the evaluation log
+
+**Session data** lives in `CC_SESSION_DIR` (default `data/local/sessions`), one directory per
+session named by the SHA-256 of its ID (ADR 0009). It holds JSON records for the session meta
+(arm, display order, department, onboarding template and picks, stop-rule counters), the
+preference state (vector, interaction count, prior), slates (selection order, per-slot
+decisions, propensity, temperature, decision-time state, pool), interactions (displayed order),
+feedback and policy state. Each record is written to a temporary file, synced and renamed into
+place, and carries `schema_version` 2; version 1 records still load (ADR 0004). Stop deletes the
+session's directory, and server start and stop clear every session directory.
+
+**The evaluation log** lives in `CC_EVALUATION_DIR` (default `data/local/evaluation`). It is
+append-only JSON Lines, and the app never deletes it (ADR 0008). `rounds.jsonl` holds one
+record per ranked slate and one per stopped session, keyed by a session hash (an HMAC with the
+per-run salt); `surveys.jsonl` holds the survey score and arm, with no session hash. The fields
+are listed in `docs/evaluation.md`.
+
+The log holds no slot probabilities or propensities, no selection order for shuffled sessions,
+no department, no onboarding template or picks, and no preference vector. Pilot data therefore
+does not support off-policy evaluation. A round is logged after its feedback is saved; if the
+log write fails, the session's next slate, ranking or stop logs it.
+
+## 13. Reproducibility
+
+Every random draw in a request comes from a generator seeded with the SHA-256 of
+(`CC_SEED`, session ID, interaction count, purpose). The interaction count is the number of
+learning steps so far, onboarding included, and the purpose is `pool`, `slate` or `display`.
+A draw depends only on these inputs, and the three purposes never share a stream. The
+`pool_strata` clusters use the recommender seed. The arm salt is new at every server start
+(ADR 0008).
+
+## 14. Settings
+
+The app reads `CC_`-prefixed environment variables at startup. An unknown policy, arm mode,
+display order or variant stops it there.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `CC_POLICY` | `btucb` | Learned-arm policy: `btucb`, `linucb`, `greedy` or `random` (§5). |
+| `CC_ARM_MODE` | `learned` | `learned` for every session, or `ab` (§5). |
+| `CC_DISPLAY_ORDER` | `model` | `model`, `random` or `ab` (§9). |
+| `CC_SLATE_SIZE` | 5 | Products per slate. |
+| `CC_CANDIDATE_POOL_SIZE` | 100 | Pool size (§7). |
+| `CC_EXPLORATION` | 1.0 | `α`, the weight of the UCB bonus (§5). |
+| `CC_TEMPERATURE` | 2.0 | `τ` for slates after the first (§8). |
+| `CC_EXPLORATION_RATE` | 0.0 | Share of the pool drawn uniformly (§7). |
+| `CC_DIVERSITY_WEIGHT` | 0.15 | `λ_d` in MMR (§8). |
+| `CC_REPEAT_PENALTY` | 0.5 | Relevance penalty per earlier showing (§8). |
+| `CC_MAX_SHOWINGS` | 2 | Showings after which a product is ineligible (§7). |
+| `CC_PREFERENCE_VARIANT` | `gradient` | Estimator variant (§3). |
+| `CC_SEED` | 0 | Seed of every per-request draw (§13). |
+| `CC_SIM_ENABLED` | true | Simulator routes under `/api/v1/sim` (§15). |
+| `CC_SIZING_ENABLED` | false | Size-extraction job routes. |
+
+`CC_CATALOG_DIR`, `CC_IMAGE_DIR`, `CC_SESSION_DIR`, `CC_EVALUATION_DIR` and `CC_UI_DIST_DIR`
+set paths, and `CC_CORS_ORIGINS` the allowed browser origins. `make pilot` sets
+`CC_ARM_MODE=ab`, `CC_DISPLAY_ORDER=ab` and `CC_SIM_ENABLED=false`.
+
+`HF_TOKEN` is needed only for size extraction. The app checks it at startup when
+`CC_SIZING_ENABLED` is true, and the `size-extraction` command checks it when it starts.
+
+Fixed in serving: settling after 2 unchanged rankings, the round cap of 30, a 9-product template
+with 3 picks, `λ_r = 1.0`, and the estimator's learning rate 0.1, 100 steps and `λ_p = 0.01`.
+
+Benchmark only: `slate_method`, `pool_strata`, `exposure_penalty`, `prior_strength`,
+`max_step`, `no_change_weight`, `decay`, and the estimator's learning rate, steps and `λ_p`.
+
+## 15. Simulator
+
+Synthetic users drive the same `Recommender` that serves sessions, both in the benchmark and
+behind the simulator routes. A user's true utility for a product is the largest cosine between
+the product's embedding and the user's anchors, plus per-user effects of its department and
+clothing type, plus a per-product nuisance shared by all users; the embedding cannot see the
+last two parts (ADR 0001). The personas are stable, evolving, narrow, diverse, noisy,
+learner_drift and two_mode. Their parameters, the ranking noise, the benchmark units and the
+metrics are in `docs/evaluation.md`.
+
+Each benchmark unit runs in a fresh storage directory, so every simulated user is one session
+that starts cold. With `onboard: true` the user first onboards with oracle picks. Simulated
+users have no department filter. The repeat penalty and the showing cap apply as in serving,
+and `τ` is 0 unless the config sets it.
+
+**Calibration.** `scripts/fit_personas.py` fits one anchor per real user from the products
+they rated 4 or higher (users with at least 3). On the `catalog_1k_v1` embeddings, not the
+current catalog, it gave 291 users, with median concentration 0.88 and half-history stability
+0.82 in the raw space. After removing the catalog's mean direction, the figures were 0.61 and
+0.14 across the 66 users with 4 or more items: a component common to all items inflates
+raw-space coherence. Centring is the fit's default. Benchmark anchors are random catalog
+products, not fitted ones.
+
+## 16. Limitations
+
+- All evidence is from the simulator. Its ground truth is a modelling choice, and no pilot
+  result exists yet.
+- One linear preference vector per session cannot hold two separate tastes; the `two_mode`
+  persona measures that cost.
+- The image-only embedding cannot see size, fabric, price or other text attributes.
+- BT-UCB and LinUCB keep diagonal approximations of their matrices.
+- Retrieval is an exact search over 1,000 products; a larger catalog needs approximate
+  nearest-neighbour retrieval.
+- Serving is one process: requests share one in-memory lock, and the app refuses to start when
+  `WEB_CONCURRENCY` is above 1 (ADR 0009).
+- Every session starts cold, and nothing but the evaluation log outlives Stop.
+- The evaluation log has no propensities, so the learned arm has no off-policy estimate; the
+  randomized arm comparison is the evidence.
+
+## 17. Decision records
+
+- ADR 0001: image-only EmbeddingGemma-2 embeddings for the 1,000-item catalog.
+- ADR 0002: softmax slate sampling with recorded propensities; Revision 2 sets the first slate to
+  argmax and later slates to sampling at `CC_TEMPERATURE`.
+- ADR 0003: Bradley-Terry estimator and its three variants.
+- ADR 0004: JSON record storage, one directory per session.
+- ADR 0005: shuffled display order, now the `random` value of `CC_DISPLAY_ORDER`.
+- ADR 0006: diagonal BT-UCB, the default policy.
+- ADR 0007: stop rule, showing cap and repeat penalty.
+- ADR 0008: pilot arms, display-order split and the anonymized evaluation log.
+- ADR 0009: session-scoped data, no login, loopback only.
+- ADR 0010: department question and nine-product onboarding.

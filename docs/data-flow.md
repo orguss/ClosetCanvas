@@ -2,11 +2,10 @@
 
 ## Overview
 
-This document describes how data moves through Closet Canvas, from the original Amazon product and review datasets to the curated clothing catalog, processed product data, multimodal embeddings, category discovery, personalized recommendations, and preference learning. It is deliberately limited to the **data lifecycle** and does not describe the full project architecture, deployment topology, or model implementation.
-
-Closet Canvas primarily uses product metadata and images to represent clothing items, combining this information with users’ ranked preferences to generate personalized recommendations. The data flow covers the key stages of ingestion, processing, storage, training, and serving, ensuring that product information and user preferences are effectively utilized to support recommendation requests.
-
-User interactions and feedback are captured and fed back into the system to support continuous improvement and adapt recommendations to evolving preferences. The flowchart provides a clear visual representation of how data moves between these stages, illustrating how Closet Canvas manages data efficiently to deliver relevant, personalized recommendations over time.
+This document follows data from the Amazon Reviews 2023 product and review files to the
+processed datasets, then from the 1,000-item catalog the app serves through a recommendation
+session to the evaluation log. It covers the data lifecycle only, and leaves out
+architecture, deployment and model internals.
 
 ## Data Pipeline Diagram
 
@@ -29,22 +28,23 @@ flowchart TD
     subgraph RAW["02  RAW DATA PREPARATION"]
         direction TB
 
-        META --> INGEST["Ingest and Profile Metadata<br/>Validate fields, IDs and duplicates"]
+        META --> INGEST["Filter Metadata<br/>Usable image URL and parent_asin"]
 
-        INGEST --> CLASSIFY["Classify Clothing Products<br/>Titles, descriptions, features,<br/>attributes and image evidence"]
+        INGEST --> CLASSIFY["Classify Clothing Products<br/>Text rules, then an image model<br/>when the text is unclear"]
 
         URLS --> DOWNLOAD["Download and Validate Images"]
         DOWNLOAD --> CLASSIFY
 
-        CLASSIFY -->|Accepted| CATALOG["Raw Clothing Catalog"]
+        CLASSIFY -->|Accepted| CATALOG["Accepted<br/>raw_metadata_V2.parquet"]
+        CLASSIFY -->|Excluded| REJECT["Rejected<br/>rejected_metadata_V2.parquet"]
         CLASSIFY -->|Ambiguous or conflicting| REVIEW["Manual Review"]
         DOWNLOAD -->|Failed or corrupt| REVIEW
 
         REVIEW -->|Accepted| CATALOG
-        REVIEW -->|Rejected| REJECT["Exclude Product"]
-        REVIEW -->|Unresolved| QUEUE["Unresolved Review Queue"]
+        REVIEW -->|Rejected| REJECT
+        REVIEW -->|Unresolved| QUEUE["Unresolved<br/>review_metadata_V2.parquet"]
 
-        CLASSIFY --> AUDIT["Classification Audit"]
+        CLASSIFY --> AUDIT["Classification Evidence<br/>Columns on every output row"]
         REVIEW --> AUDIT
     end
 
@@ -54,81 +54,69 @@ flowchart TD
     subgraph PROCESSED["03  PROCESSED DATASETS"]
         direction TB
 
-        CATALOG --> PRODUCTS["processed_products_v1.parquet<br/><br/>parent_asin · title · features_text<br/>images · categories · clothing_type"]
+        CATALOG --> PRODUCTS["processed_metadata_v1.parquet<br/><br/>parent_asin · title · features_text<br/>images · categories · clothing_type"]
 
-        REV --> FILTER["Filter Reviews<br/>Match accepted parent_asin"]
+        REV --> FILTER["Filter Reviews<br/>Keep accepted parent_asin"]
 
         CATALOG --> FILTER
 
-        FILTER --> JOIN["Validate Product-Review Join<br/>Check unmatched IDs and coverage"]
+        FILTER --> JOIN["Validate Product-Review Join<br/>Every parent_asin in processed metadata"]
+        PRODUCTS --> JOIN
 
-        JOIN --> INTERACTIONS["processed_interactions_v1.parquet<br/><br/>user_id · parent_asin<br/>rating · timestamp"]
+        JOIN --> INTERACTIONS["processed_reviews_v1.parquet<br/><br/>user_id · parent_asin<br/>rating · timestamp"]
     end
 
     %% =================================================
-    %% 4. EMBEDDING GENERATION
+    %% 4. SERVED CATALOG
     %% =================================================
-    subgraph EMBEDDINGS["04  EMBEDDING GENERATION"]
+    subgraph EMBEDDINGS["04  SERVED CATALOG (built outside this repository)"]
         direction TB
 
-        PRODUCTS --> TEXT["Prepare Text<br/>title + features_text"]
-        PRODUCTS --> IMAGES["Prepare Product Images"]
+        SAMPLE["Working-Set Sample<br/>catalog.sample.parquet"]
 
-        TEXT --> TEXTENC["Text fusion (deferred, ADR 0001)"]
-        IMAGES --> IMAGEENC["EmbeddingGemma-2 Image Encoder"]
+        SAMPLE --> IMAGEENC["EmbeddingGemma-2<br/>Image input only"]
 
-        TEXTENC --> TEXTVEC["Text Embeddings"]
-        IMAGEENC --> IMAGEVEC["Image Embeddings"]
-
-        TEXTVEC --> STORE["Embedding Store<br/>Aligned by parent_asin"]
-        IMAGEVEC --> STORE
+        IMAGEENC --> STORE["1,000-Item Catalog<br/>embeddinggemma2_1k_v1<br/>768-d and 256-d vectors by parent_asin"]
     end
 
     %% =================================================
-    %% 5. OFFLINE DATA AND EVALUATION
+    %% 5. OFFLINE EVALUATION
     %% =================================================
-    subgraph OFFLINE["05  OFFLINE PREFERENCE DATA"]
+    subgraph OFFLINE["05  OFFLINE EVALUATION"]
         direction TB
 
-        INTERACTIONS --> HIST["Historical User Interactions"]
-        HIST --> PREP["Prepare Preference Data<br/>Ratings as historical preference proxies"]
+        STORE --> SIM["Simulated Users<br/>Known utility per persona"]
 
-        STORE --> EVAL["Offline Recommendation Evaluation"]
-        PREP --> EVAL
+        SIM --> BENCH["Benchmark and Sweeps<br/>Regret, retention, coverage"]
 
-        EVAL --> METRICS["Evaluate Recommendation Quality<br/>Compare models and parameters"]
-
-        PREP -.-> SIM["Optional Preference Simulation"]
-        SIM -.-> EVAL
+        BENCH --> METRICS["Run Summaries<br/>docs/results/"]
     end
 
     %% =================================================
-    %% 6. ONLINE RECOMMENDATION
+    %% 6. ONLINE SESSION
     %% =================================================
-    subgraph ONLINE["06  ONLINE RECOMMENDATION"]
+    subgraph ONLINE["06  ONLINE SESSION"]
         direction TB
 
-        USER["User Request and Preference State"]
+        USER["Department Answer and<br/>Onboarding Picks"]
 
-        USER --> FILTERING["Candidate Filtering<br/>Use clothing_type"]
+        USER --> FILTERING["Candidate Filtering<br/>department, showing cap"]
 
-        STORE --> SCORING["Recommendation Scoring<br/>Product representations + preferences"]
+        STORE --> FILTERING
 
-        FILTERING --> SCORING
+        FILTERING --> SCORING["Score and Build Slate<br/>Learned or uniform random arm"]
 
-        SCORING --> SLATE["Rank and Display Recommendation Slate"]
-
-        SLATE --> IMPRESSION["Record Recommendation Impression<br/>Item IDs, display order, timestamp,<br/>context and model version"]
+        SCORING --> SLATE["Show Slate<br/>Model or shuffled order"]
 
         SLATE --> FEEDBACK["Capture User Ranking"]
 
-        FEEDBACK --> UPDATE["Update Session Preference State"]
+        FEEDBACK --> UPDATE["Update Session Preference"]
         UPDATE --> SCORING
 
-        FEEDBACK --> PROFILE["Update Persistent User Preference"]
+        SLATE --> SESSION["Session Data<br/>Deleted at Stop"]
+        UPDATE --> SESSION
 
-        IMPRESSION --> LOGS["Online Interaction Logs"]
-        FEEDBACK --> LOGS
+        FEEDBACK --> LOGS["Evaluation Log<br/>rounds.jsonl · surveys.jsonl"]
     end
 
     %% =================================================
@@ -137,12 +125,12 @@ flowchart TD
     subgraph LEARNING["07  FUTURE POLICY LEARNING"]
         direction TB
 
-        LOGS --> TRAJECTORIES["Construct Learning Trajectories<br/>State, slate, ranking/reward,<br/>next state and policy metadata"]
+        LOGS --> TRAJECTORIES["Construct Learning Records<br/>Slate, ranking, preference hash<br/>and policy version"]
 
         TRAJECTORIES --> POLICY["Offline Policy Evaluation<br/>RL / Contextual-Bandit Training"]
 
         POLICY --> UPDATED["Updated Recommendation Policy"]
-        UPDATED --> SCORING
+        UPDATED -.-> SCORING
     end
 
     %% =================================================
@@ -151,9 +139,9 @@ flowchart TD
     subgraph QUALITY["08  DATA QUALITY AND VERSIONING"]
         direction TB
 
-        CHECKS["Validate Data and Processing<br/>Classification, images, joins,<br/>embeddings and interaction logs"]
+        CHECKS["Validate in Each Script<br/>Counts, IDs, joins"]
 
-        VERSION["Track Dataset, Model and<br/>Preprocessing Versions"]
+        VERSION["Versions<br/>File names, catalog manifest,<br/>run manifests, policy_version"]
 
         CHECKS --> VERSION
     end
@@ -166,8 +154,9 @@ flowchart TD
     JOIN -.-> CHECKS
     PRODUCTS -.-> CHECKS
     INTERACTIONS -.-> CHECKS
-    STORE -.-> CHECKS
-    LOGS -.-> CHECKS
+    STORE -.-> VERSION
+    METRICS -.-> VERSION
+    LOGS -.-> VERSION
 
     %% =================================================
     %% NODE COLORS
@@ -186,9 +175,9 @@ flowchart TD
     class INGEST,CLASSIFY,DOWNLOAD raw
     class CATALOG,AUDIT,REVIEW,REJECT,QUEUE review
     class FILTER,JOIN,PRODUCTS,INTERACTIONS processed
-    class TEXT,IMAGES,TEXTENC,IMAGEENC,TEXTVEC,IMAGEVEC,STORE embedding
-    class HIST,PREP,EVAL,METRICS,SIM offline
-    class USER,FILTERING,SCORING,SLATE,IMPRESSION,FEEDBACK,UPDATE,PROFILE,LOGS online
+    class SAMPLE,IMAGEENC,STORE embedding
+    class SIM,BENCH,METRICS offline
+    class USER,FILTERING,SCORING,SLATE,FEEDBACK,UPDATE,SESSION,LOGS online
     class TRAJECTORIES,POLICY,UPDATED learning
     class CHECKS,VERSION quality
 
@@ -233,146 +222,145 @@ flowchart TD
     }}%%
 ```
 
-## Components and Stages:
+## Components
 
-Closet Canvas consists of three primary components:
-
-- **Offline:** Data preparation, from source datasets through raw curation, four-way catalog partitioning, processed datasets, and embeddings.
-
-- **Online:** Recommendation, from user profile and clothing-category selection through size eligibility, ranked recommendation slates, and session-level preference learning.
-
-- **Feedback and learning:** Preserves user interactions, updates persistent preferences at session end, and feeds offline evaluation and future reinforcement-learning or contextual-bandit experiments.
+- **Data preparation:** source files, raw curation into three outputs (accepted, rejected,
+  unresolved), and the processed metadata and review datasets.
+- **Served catalog:** the 1,000-item catalog with its image embeddings, built outside this
+  repository.
+- **Session:** the department question and onboarding, ranked slates, and a preference that
+  lives only as long as the session.
+- **Evaluation:** the offline benchmark on simulated users, and the evaluation log of ranked
+  rounds and survey answers (`docs/evaluation.md`).
 
 ## Stage 1: Source Data
 
-Acquire the source product metadata, review records, and product image references from the Amazon Reviews 2023 dataset.
+The source is the Amazon Reviews 2023 product metadata, reviews and image URLs.
+`scripts/source_data/` converts the JSONL files to Parquet with DuckDB and checks the
+record count and schema (`convert_source_to_parquet.py`), compares every Parquet value with
+its JSONL source (`validate_source_values.py`), and tabulates row counts and columns
+(`generate_file_inventory.py`). The JSONL files are kept unchanged.
 
-- Preserve the original JSONL files as immutable source data.
-- Use Parquet as the primary format for downstream processing.
-- Validate schemas, identifiers, record counts, and duplicate records.
-- Track source files, processing batches, and checkpoints to support resumable ingestion.
-
-**Output:** Validated source records ready for curation.
+**Output:** source metadata and reviews in Parquet.
 
 ## Stage 2: Raw Catalog Curation
 
-Identify products that belong to the target clothing catalog using product titles, descriptions, features, structured details, category information, and images.
+- `scripts/raw_data/create_raw_metadata_v1.py` drops records without a usable HTTP(S) image
+  URL or without a `parent_asin`, and drops the `price`, `videos`, `bought_together`,
+  `subtitle` and `author` columns.
+- `scripts/raw_data/create_raw_metadata_v2.py` classifies the remaining products. Text rules
+  decide first. When the text is unclear, it downloads the product image and scores it with
+  Marqo-FashionSigLIP. Ambiguous products go to a local Gradio review page, whose accept or
+  reject decisions are stored in SQLite. A failed image download sends the product to
+  review. Garments are kept; shoes, jewelry, bags, hats, underwear and other accessories are
+  excluded.
+- `scripts/raw_data/create_raw_review_v1.py` keeps the source reviews whose `parent_asin` is
+  in the accepted metadata.
 
-- Include supported garments across genders and age groups.
-- Exclude shoes, jewelry, bags, and other non-target accessories.
-- Do not rely exclusively on category labels for classification.
-- Route ambiguous or insufficiently supported products to manual review.
-- Keep technical failures separate from classification decisions. An image download failure must not automatically reject a product.
-- Record classification outcomes, reasons, evidence, and processing versions for traceability.
+**Output:** three files in `data/raw/metadata_v2/`: `raw_metadata_V2.parquet` (accepted),
+`rejected_metadata_V2.parquet` and `review_metadata_V2.parquet` (unresolved). Every row
+carries its classification evidence: `clothing_type`, method, reason, score, image status
+and classifier version.
 
-**Output:** An accepted raw clothing catalog, with rejected and unresolved products tracked separately.
+## Stage 3: Processed Datasets
 
-## Stage 3: Image Retrieval and Validation
+### Processed Metadata
 
-Retrieve product images when required for classification, visual processing, or embedding generation.
-
-- Prefer valid high-resolution images when available.
-- Validate downloads for availability, readability, format, dimensions, and completeness.
-- Retry transient failures and record persistent failures.
-- Preserve the association between each image and its product identifier.
-- Route products to manual review when unavailable or unusable images prevent reliable classification.
-
-**Output:** Validated product images and image-status records linked to product identifiers.
-
-## Stage 4: Processed Datasets
-
-Transform accepted raw products and their associated reviews into compact, versioned datasets for downstream processing.
-
-### Processed Products
-
-One row per `parent_asin`, containing:
+`scripts/processed_data/create_processed_metadata_v1.py` writes one row per `parent_asin`:
 
 `parent_asin`, `title`, `features_text`, `images`, `categories`, `clothing_type`
 
-- Normalize product titles and feature text.
-- Retain the original category hierarchy.
-- Use `clothing_type` for product classification and candidate filtering.
-- Keep classification audit information in the raw layer.
+- `features_text` joins the non-empty `features` values with newlines; the text itself is
+  unchanged.
+- `categories` and `images` keep their source values.
+- A duplicate `parent_asin` fails the run.
+- Classification evidence stays in the raw layer.
 
-### Processed Interactions
+### Processed Reviews
 
-One row per review or interaction, containing:
+`scripts/processed_data/create_processed_review_v1.py` writes one row per review:
 
 `user_id`, `parent_asin`, `rating`, `timestamp`
 
-- Retain interactions associated with products in the curated catalog.
-- Validate identifier coverage and join integrity using `parent_asin`.
-- Keep product and interaction datasets separate, linked through `parent_asin`.
+- Every `parent_asin` must exist in the processed metadata, or the run fails.
+- Repeated user-product reviews and users with one review are kept.
+- Ratings and timestamps keep their source values.
 
 **Output:**
-- `processed_products_v1.parquet`
-- `processed_interactions_v1.parquet`
+- `data/processed/processed_metadata_v1.parquet`
+- `data/processed/processed_reviews_v1.parquet`
 
-## Stage 5: Embedding Generation
+No code in this repository reads the processed files.
 
-Generate one image embedding per processed product using EmbeddingGemma-2 (768-d, Matryoshka 256-d truncation). Text fusion is deferred; see `docs/adr/0001-embedding-choice.md`.
+## Stage 4: Served Catalog and Embeddings
 
-- Encode `title` and `features_text` to generate text embeddings.
-- Encode available product images to generate image embeddings.
-- Keep text and image embeddings separate and align them through `parent_asin`.
-- Maintain product-to-vector mappings.
-- Record model, preprocessing, and dataset versions.
-- Track missing images and failed embedding jobs.
+No code in this repository builds embeddings. The app and the benchmark read the 1,000-item
+catalog in `data/embeddings/embeddinggemma2_1k_v1/` (ADR 0001):
 
-**Output:** Versioned text and image embedding stores linked to the processed product catalog.
+- `product_catalog.parquet`: product metadata, including `parent_asin`, `title`,
+  `features_text`, `categories`, `clothing_type`, `department` and `main_image_url`;
+- `product_embeddings.npy`: one 768-d image embedding per product from EmbeddingGemma-2;
+- `product_embeddings_256.npy`: the 256-d Matryoshka truncation;
+- `product_ids.json`: the `parent_asin` of each embedding row;
+- `manifest.json`: model snapshot, input format and counts (500 Men, 500 Women).
 
-## Stage 6: Offline Preference Data and Evaluation
+Text is not embedded. The manifest names the source as a working-set sample,
+`catalog.sample.parquet`, built outside this repository. `department` (Men or Women) comes
+with that sample; no script here writes it. The Amazon metadata holds a `Department` entry
+inside `details` (values such as `womens`, shown in
+`scripts/raw_data/view_raw_metadata_v1.ipynb`); how the sample derived its column is not
+recorded here.
 
-Use historical product interactions to support initial preference analysis and offline recommender evaluation.
+`scripts/cache_images.py` downloads each product's main image to `data/images/`, so the app
+can serve images locally.
 
-- Match historical ratings to curated products through `parent_asin`.
-- Treat Amazon ratings as historical preference proxies, not explicit rankings or logged recommendation actions.
-- Validate interaction coverage and preserve signal provenance.
-- Prepare suitable user-level data splits for training and evaluation.
-- Use preference simulation where necessary for early experiments, while keeping simulated feedback separate from real user interactions.
+## Stage 5: Offline Evaluation
 
-**Output:** Validated offline interaction data and evaluation datasets.
+The benchmark runs simulated users against the served catalog (`docs/evaluation.md`). Their
+utility comes from random catalog items used as anchors, the catalog's `department` and
+`clothing_type`, and per-item noise. No Amazon rating enters it, and simulated feedback never
+enters the evaluation log. Results are in `docs/results/` and `docs/benchmark-results.md`.
 
-## Stage 7: Online Recommendations and User Feedback
+`scripts/fit_personas.py` fits one anchor per user from a ratings file and reports how
+coherent the anchors are. The benchmark does not use the fitted anchors.
 
-Generate personalized recommendation slates using the processed catalog, embedding stores, and current user preferences.
+## Stage 6: Online Session
 
-1. Receive the user's request and load the relevant preference state.
-2. Retrieve eligible candidates using `clothing_type` and configured constraints.
-3. Score and rank candidates using product embeddings and the current preference representation.
-4. Display a recommendation slate and record its products, display order, timestamp, and model or policy version.
-5. Capture the user's ranking of the displayed products.
-6. Validate the ranking and update the session preference representation.
-7. Persist eligible preference updates and retain the complete impression and feedback history.
+1. The tester answers Men, Women or Prefer not to say. Men or Women filters every slate of
+   the session.
+2. The tester picks 3 of 9 products from a fixed template. The picks seed the session's
+   preference.
+3. Candidates are the products of the session's department (matched against a product's
+   `department`, `main_category` and `categories`) shown fewer than twice. The learned arm
+   takes the 100 closest to the preference; the random arm draws uniformly.
+4. The policy scores the candidates and builds a slate of five, stored in session data with
+   its selection probabilities. The tester sees it in model order or shuffled.
+5. The tester's ranking updates the session's preference and policy state, and one line is
+   appended to `data/local/evaluation/rounds.jsonl`.
+6. Stop appends a stop line and, if given, the survey answer to `surveys.jsonl`, then deletes
+   the session directory.
 
-Maintain separate records for persistent user preferences, temporary session preferences, recommendation impressions, and explicit ranking events.
+Session data (preference, slates, rankings) lives in one directory per session under
+`data/local/sessions/`. Stop deletes it, and so does starting or stopping the server
+(`docs/adr/0009-session-scoped-local-data.md`). No preference outlives its session. The
+evaluation log is kept; `docs/pilot-data-notice.md` lists its fields.
 
-**Output:** Recommendation impressions, validated ranking events, and updated user preference states.
+**Output:** the evaluation log: anonymized ranked rounds, stops and survey answers.
 
-## Stage 8: Future Learning and Policy Improvement
+## Stage 7: Future Learning and Policy Improvement
 
-Use validated online interaction logs to support future contextual bandit and reinforcement learning experiments.
-
-- Construct learning records from recommendation context, displayed slates, user rankings or derived rewards, subsequent states, and policy versions.
-- Preserve impression details and propensity information where available.
-- Use the resulting data for offline policy evaluation and future policy training.
-- Validate updated policies before integrating them into the online recommendation system.
-
-This stage represents a future extension. The initial system uses embedding-based recommendation and preference updates. Historical Amazon ratings alone do not provide the logged actions and feedback required for genuine online reinforcement learning.
+A later extension can build learning records from the evaluation log (displayed slate,
+ranking, preference hash, policy version) for contextual-bandit or reinforcement
+learning experiments, and validate updated policies before serving them. The log holds no
+selection probabilities, so off-policy evaluation from it would need them logged first.
+Historical Amazon ratings do not provide the logged actions and feedback that online
+learning needs.
 
 ## Cross-Cutting: Data Quality and Versioning
 
-Apply validation and version tracking throughout the pipeline.
-
-- Validate record counts, identifier integrity, classification quality, image availability, join coverage, and embedding completeness.
-- Track dataset, model, preprocessing, and policy versions.
-- Maintain audit records for rejected, unresolved, unmatched, and failed records.
-- Monitor data quality and consistency between offline processing and online recommendations.
-## Session data and the evaluation log (current)
-
-Session data (preference state, slates, interactions, feedback) lives in one directory per
-session under `data/local/sessions/`. Stop deletes it, and so does starting or stopping the
-server (`docs/adr/0009-session-scoped-local-data.md`). The anonymized evaluation log
-(`data/local/evaluation/rounds.jsonl`, `surveys.jsonl`) is kept; its fields are listed in
-`docs/pilot-data-notice.md`. Earlier references to a per-user storage directory describe the
-previous layout.
+- The pipeline scripts validate their input and output (record counts, identifiers, joins)
+  and print a report to the terminal.
+- Dataset versions are in the file names (`_v1`, `_V2`).
+- The catalog manifest records the embedding model snapshot. Each benchmark run's manifest
+  records the git SHA and the config and catalog digests. Each evaluation-log round records
+  `policy_name` and `policy_version`.
