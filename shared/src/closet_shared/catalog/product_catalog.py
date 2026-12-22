@@ -3,9 +3,7 @@
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from numbers import Integral
-from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 import numpy as np
 from numpy.typing import NDArray
@@ -605,96 +603,6 @@ class ProductCatalog:
                     return True
 
         return False
-
-    def get_image_reference(
-        self,
-        product_id: str,
-        image_directory: str | Path | None = None,
-    ) -> str | Path | None:
-        """Return a local image path when available, otherwise an image URL.
-
-        Prefers a local ``{product_id}.jpg`` file under ``image_directory``, then
-        the highest-resolution HTTP(S) URL in ``images``, and finally ``main_image_url``.
-        """
-        metadata = self.get_metadata(product_id)
-
-        if image_directory is not None:
-            image_path = Path(image_directory) / f"{product_id}.jpg"
-            if image_path.is_file():
-                return image_path
-
-        image_urls = self.extract_image_urls(metadata.get("images"))
-        if not image_urls:
-            image_urls = self.extract_image_urls(
-                {"hi_res": metadata.get("main_image_url")}
-            )
-
-        if not image_urls:
-            return None
-
-        return image_urls[0]
-
-    @staticmethod
-    def extract_image_urls(images: Any) -> tuple[str, ...]:
-        """Extract unique HTTP(S) image URLs, preferring higher resolutions."""
-        if images is None:
-            return ()
-
-        priority = ("hi_res", "large", "thumb")
-        urls_by_priority: dict[str, list[str]] = {key: [] for key in priority}
-
-        def add_url(value: Any, variant: str = "large") -> None:
-            if not isinstance(value, str):
-                return
-
-            url = value.strip()
-            if not url:
-                return
-
-            parsed_url = urlparse(url)
-
-            if parsed_url.scheme not in {"http", "https"}:
-                return
-
-            if not parsed_url.netloc:
-                return
-
-            target_variant = variant if variant in urls_by_priority else "large"
-            urls_by_priority[target_variant].append(url)
-
-        if isinstance(images, Mapping):
-            for variant in priority:
-                value = images.get(variant)
-
-                if isinstance(value, str):
-                    add_url(value, variant)
-                elif isinstance(value, Sequence) and not isinstance(
-                    value, (str, bytes)
-                ):
-                    for item in value:
-                        add_url(item, variant)
-
-        elif isinstance(images, Sequence) and not isinstance(images, (str, bytes)):
-            for image_record in images:
-                if not isinstance(image_record, Mapping):
-                    continue
-
-                for variant in priority:
-                    value = image_record.get(variant)
-
-                    if isinstance(value, str):
-                        add_url(value, variant)
-
-        ordered_urls: list[str] = []
-        seen_urls: set[str] = set()
-
-        for variant in priority:
-            for url in urls_by_priority[variant]:
-                if url not in seen_urls:
-                    seen_urls.add(url)
-                    ordered_urls.append(url)
-
-        return tuple(ordered_urls)
 
     def calculate_similarity(
         self,

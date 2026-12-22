@@ -17,7 +17,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from closet_shared.catalog import ProductCatalog, active_ids
+from closet_shared.catalog import ProductCatalog, active_ids, photo_path
 from closet_site.recommendation.application.factory import (
     build_recommender_from_configs,
 )
@@ -469,9 +469,8 @@ class RecommenderService:
         }
 
     def image_url(self, product_id: str) -> str | None:
-        if not (self.image_dir / f"{product_id}.jpg").is_file():
-            return None
-        return f"{IMAGE_URL_PREFIX}/{product_id}.jpg"
+        photo = photo_path(self.image_dir, product_id)
+        return f"{IMAGE_URL_PREFIX}/{photo.name}" if photo.is_file() else None
 
 
 def _slate_view(opened: OpenSession, interaction: Interaction) -> SlateView:

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from closet_lab.evaluation.application.benchmark import BenchmarkConfig
+from closet_lab.evaluation import BenchmarkConfig
 
 POLICIES = ("random", "greedy", "linucb", "btucb")
 

@@ -34,9 +34,9 @@ def test_random_display_shuffles_the_model_order(
 ) -> None:
     # The shuffle is seeded by the session ID. This one's differs from the model order.
     fixed = uuid.UUID(int=1)
-    monkeypatch.setattr(recommender_service.uuid, "uuid4", lambda: fixed)
-    session_id = _ready_session(client, service, settings, RANDOM_ORDER)
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(recommender_service.uuid, "uuid4", lambda: fixed)
+        session_id = _ready_session(client, service, settings, RANDOM_ORDER)
 
     slate = client.post(f"{SESSION_PATH}/{session_id}/slates").json()
 

@@ -20,11 +20,11 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from closet_lab.evaluation.application.benchmark import (
+from closet_lab.evaluation import (
     BenchmarkConfig,
     manifest,
     run_benchmark,
-    summarize,
+    summarize_benchmark,
 )
 from closet_pipeline.catalog_files import load_catalog
 from closet_shared.catalog import ProductCatalog
@@ -75,7 +75,7 @@ def write_run(
             print(f"progress {done}/{total} tasks", file=sys.stderr, flush=True)
 
     result = run_benchmark(catalog, config, workers=workers, progress=report)
-    summary = summarize(result)
+    summary = summarize_benchmark(result)
     run_dir = out_dir / f"benchmark-{config.digest()[:12]}"
     run_dir.mkdir(parents=True, exist_ok=True)
 

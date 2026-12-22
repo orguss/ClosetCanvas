@@ -40,7 +40,7 @@ export interface SessionStatus {
   pending_slate: Slate | null;
   department: Department | null;
   onboarding_required: boolean;
-  /** False at the round cap until the survey is sent or skipped. */
+  /** Session.ended in closet_site.recommendation.domain.session. */
   ended: boolean;
 }
 

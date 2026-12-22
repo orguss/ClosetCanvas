@@ -29,12 +29,10 @@ import typer
 import yaml
 
 from closet_lab.evaluation import (
+    BenchmarkConfig,
     holm_adjust,
     paired_bootstrap_ci,
     paired_bootstrap_pvalue,
-)
-from closet_lab.evaluation.application.benchmark import (
-    BenchmarkConfig,
     run_benchmark,
 )
 from closet_pipeline.catalog_files import load_catalog

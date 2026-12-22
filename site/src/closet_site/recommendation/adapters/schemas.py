@@ -70,7 +70,6 @@ class SessionStatus(BaseModel):
     pending_slate: SlateResponse | None
     department: str | None = None
     onboarding_required: bool = False
-    # Stopped and ended differ at the round cap, where the survey is still open.
     ended: bool = False
 
 
@@ -95,7 +94,7 @@ class StopRequest(BaseModel):
         default=None,
         ge=LOWEST_SURVEY_SCORE,
         le=HIGHEST_SURVEY_SCORE,
-        description="How well the picks match taste, 1 to 5. Omit to skip.",
+        description="How well the picks match taste. Omit to skip.",
     )
 
 

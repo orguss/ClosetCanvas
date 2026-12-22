@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from closet_shared.catalog import photo_path
 from closet_shared.kernel import validate_id
 
 USER_AGENT = "ClosetCanvasImageCache/0.1"
@@ -55,7 +56,7 @@ def cache_images(
 
     for product_id, url in items:
         validate_id(product_id, "product_id")
-        destination = directory / f"{product_id}.jpg"
+        destination = photo_path(directory, product_id)
 
         if destination.is_file() and destination.stat().st_size > 0:
             report.reused.append(product_id)

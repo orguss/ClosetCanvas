@@ -10,7 +10,7 @@ from sqlalchemy import ARRAY, Engine, Text, all_, func, literal, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from closet_pipeline.catalog_files import load_catalog
-from closet_shared.catalog import EMBEDDING_DTYPE
+from closet_shared.catalog import EMBEDDING_DTYPE, photo_path
 from closet_shared.db import products
 
 # The "No image available" picture Amazon serves for a listing without a photo.
@@ -45,7 +45,7 @@ def save_products(engine: Engine, catalog_dir: Path, image_dir: Path) -> LoadRep
         for product_id, vector in zip(
             catalog.product_ids, catalog.embeddings, strict=True
         )
-        if _has_photo(image_dir / f"{product_id}.jpg")
+        if _has_photo(photo_path(image_dir, product_id))
         for item in [catalog.get_metadata(product_id)]
     ]
     loaded = [row["product_id"] for row in rows]
