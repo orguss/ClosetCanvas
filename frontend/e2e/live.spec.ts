@@ -21,7 +21,7 @@ async function confirmUnchanged(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "Confirm ranking" }).click();
 }
 
-test("two unchanged slates settle the session; Stop deletes it", async ({ page, request }) => {
+test("two unchanged slates settle the session; Stop keeps it until the user deletes it", async ({ page, request }) => {
   await startSession(page);
 
   const sessionId = await page.evaluate(() => sessionStorage.getItem("cc.session_id"));
@@ -42,6 +42,11 @@ test("two unchanged slates settle the session; Stop deletes it", async ({ page, 
   await expect(page.getByRole("heading", { name: "Session ended" })).toBeVisible();
 
   expect(await page.evaluate(() => sessionStorage.getItem("cc.session_id"))).toBeNull();
+  const kept = await request.get(`/api/v1/sessions/${sessionId}`);
+  expect((await kept.json()).state).toBe("stopped");
+
+  await page.getByRole("button", { name: "Delete my rankings" }).click();
+  await expect(page.getByText("Your rankings were deleted.")).toBeVisible();
   const gone = await request.get(`/api/v1/sessions/${sessionId}`);
   expect(gone.status()).toBe(404);
 });

@@ -1,8 +1,8 @@
 """HTTP load test: synthetic sessions against a running local server.
 
 Each synthetic session creates a session, then loops: slate, ranking (unchanged
-order), and finally Stop. Latency is recorded per request type. The server must
-already be running (make dev). Results are written as JSON for docs/pilot-load-test.md.
+order), then Stop and delete. Latency is recorded per request type. The server must
+already be running (make dev). Results are written as JSON to --output.
 
 Run: uv run --locked python scripts/load_test_api.py --sessions 200 --concurrency 8
 """
@@ -60,6 +60,7 @@ def run_session(base_url: str, rounds: int) -> tuple[dict[str, list[float]], int
                     json={"ranked_product_ids": order},
                 )
             _timed(client, samples, "stop", "POST", f"{API}/{session_id}/stop", json={})
+            _timed(client, samples, "delete", "DELETE", f"{API}/{session_id}")
         except httpx.HTTPError:
             errors += 1
     return samples, errors
@@ -81,7 +82,7 @@ def main(
     sessions: int = 200,
     rounds: int = 5,
     concurrency: int = 8,
-    output: Path = Path("docs/results/pilot-load-test/summary.json"),
+    output: Path = Path("results/load-test.json"),
 ) -> None:
     started = time.perf_counter()
     merged: dict[str, list[float]] = {}

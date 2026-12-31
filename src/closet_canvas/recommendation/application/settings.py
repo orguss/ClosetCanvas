@@ -14,13 +14,8 @@ class RecommenderSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="CC_", env_file=None, extra="ignore")
 
-    catalog_dir: Path = Path("data/embeddings/embeddinggemma2_1k_v1")
     image_dir: Path = Path("data/images")
     ui_dist_dir: Path = Path("frontend/dist")
-    # Session data lives here and is deleted on Stop and at server start and stop.
-    session_dir: Path = Path("data/local/sessions")
-    # Anonymized pilot log. Append-only, never deleted by the app.
-    evaluation_dir: Path = Path("data/local/evaluation")
     policy: str = "btucb"
     # "learned": every session gets the learned policy. "ab": 50/50 learned vs random.
     arm_mode: str = "learned"

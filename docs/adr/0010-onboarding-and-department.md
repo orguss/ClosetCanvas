@@ -25,7 +25,6 @@ user may not want.
 - Slates start only after the picks. Repeating the same picks is a no-op. Other picks after
   submission are a conflict.
 - The department and the template are session data. They are deleted with the session.
-  They are not written to the evaluation log (no `department` or onboarding field).
 - In the app, onboarding runs on the Play page. The simulator runs it only when a benchmark
   config sets `onboard: true` (`configs/benchmark-onboard.yaml`, `configs/benchmark-drift.yaml`),
   with oracle picks: the user's three highest true utilities. Those runs are a separate series;
@@ -37,7 +36,7 @@ user may not want.
 - The department filter removes about half the catalog from every slate. The simulator's
   regret reference stays the whole catalog, so regret from a filtered run is not comparable
   with an unfiltered run.
-- The department answer is personal data. It exists only in session storage and is not
-  linked to the survey. The pilot data notice says so.
+- The department answer is personal data. It is stored with the session, like
+  the survey score, and deleted with it. The pilot data notice says so.
 - Effect size: the simulator's onboarding series (`docs/results/onboarding-series/`) uses
   oracle picks, so it bounds onboarding quality from above. The pilot is the test with people.

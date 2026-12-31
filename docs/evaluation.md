@@ -147,7 +147,7 @@ Start the app with `make pilot` (`docs/pilot-runbook.md`). It sets, for that run
 
 - `CC_ARM_MODE=ab`: each session is `learned` or `random`, from an HMAC-SHA256 of the
   session ID keyed by a salt that lives only in server memory. The split is about 50/50,
-  and an assignment cannot be recomputed from the log or after a restart.
+  and the session keeps the arm it was given.
 - `CC_DISPLAY_ORDER=ab`: independently, each session shows its slates in `model` order
   (the policy's rank) or `random` order (a seeded shuffle of the same five products). The
   hash input is `display:` plus the session ID, so this split is independent of the arm.
@@ -171,29 +171,19 @@ five. A session settles after two consecutive rankings that keep the displayed o
 ends on Stop or after 30 rankings. At the end the tester sees their latest ranking and answers "How
 well do these 5 match your taste?" (1 to 5), or skips.
 
-### Evaluation log
+### Stored data
 
-The app appends to `data/local/evaluation/`; testers are told what it holds in
-`docs/pilot-data-notice.md`.
+Rankings and survey scores are in the database (ADR 0011); testers are told what it holds in
+`docs/pilot-data-notice.md`. The analysis reads:
 
-- `rounds.jsonl` has one `round` line per ranked slate: a keyed session hash, arm, policy
-  name and version, round number, displayed and ranked product IDs (in displayed order),
-  predicted scores, `no_change`, pool size, repeat count, a hash of the preference vector,
-  stop reason, display order, temperature (0 for the argmax first slate, the configured
-  value for a sampled slate, null for the random arm) and timestamp.
-- `rounds.jsonl` also has one `stop` line per stopped session: session hash, arm, rounds,
-  reason and timestamp.
-- `surveys.jsonl` has score, arm and timestamp. It has no session hash, so a survey answer
-  cannot be joined to its session's rounds or display order.
-
-The session hash uses a per-run salt, so sessions cannot be linked across server runs. The
-log holds no selection probabilities: each slate stores them in session data, which Stop
-deletes. It holds no department and no onboarding picks.
+- per ranked slate: session, arm, display order, round number, displayed and ranked product
+  IDs, whether the ranking kept the displayed order, and the time of the ranking;
+- per survey: score, arm and the time the session ended.
 
 ### Analysis
 
 ```bash
-uv run --locked python scripts/analyze_pilot.py --evaluation-dir data/local/evaluation --since <pilot-start>
+uv run --locked python scripts/analyze_pilot.py --since <pilot-start>
 ```
 
 Each comparison is a difference of means between two groups, with a percentile 95%
@@ -220,11 +210,9 @@ measure that effect, and the survey does not depend on it.
 
 The script applies these exclusions:
 
-- With `--since`, rows timestamped before it and rows with no timestamp are dropped. The
+- With `--since`, rows timestamped before it are dropped. The
   value needs a UTC offset (`2026-12-22T09:00:00+00:00`); without one the script stops with
   an error. Without `--since`, every row counts.
-- A round logged twice, which happens when the server fails between the log write and the
-  session update, counts once.
 - `rounds_to_settle` leaves out sessions that never settled; `repeat_share` and
   `favourite_carryover` leave out round 1.
 
@@ -232,24 +220,20 @@ It does not:
 
 - require a minimum number of sessions or surveys;
 - count skipped surveys, which leave no record;
-- leave out surveys from sessions with no ranked round, or sessions that never stopped;
-- adjust for department, which is not logged;
-- skip malformed records: a survey whose arm is not `learned` or `random` is ignored, and a
-  round record with another arm, or without a field an outcome reads, stops the script
-  with an error.
+- leave out surveys from sessions with no ranked round;
+- include sessions their owners deleted;
+- adjust for department.
 
 The output is JSON: the cutoff, the session and survey counts, each comparison with its raw
 and Holm-adjusted p-values, and the comparisons skipped for lack of data. `--output`
 also writes it to a file.
 
-`scripts/dry_run_pilot.py` writes a synthetic log with a known survey effect and checks
+`scripts/dry_run_pilot.py` builds synthetic sessions with a known survey effect and checks
 that the analysis interval covers it.
 
 ### Limits
 
 - Simulator results say nothing about people; only the pilot does.
-- The log has no propensities, so the learned arm has no off-policy estimate. The
-  randomized learned-versus-random comparison is the evidence.
-- Session data is deleted at Stop, so every tester starts cold and early rounds carry the
-  cold-start cost.
-- The department filter is not logged, so results cannot be split by it.
+- No off-policy estimate is computed for the learned arm. The randomized
+  learned-versus-random comparison is the evidence.
+- Every session starts cold, so early rounds carry the cold-start cost.

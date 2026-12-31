@@ -1,12 +1,13 @@
-"""Build the recommender API on a tiny in-memory catalog, with dependency overrides."""
+"""Build the recommender API on a tiny catalog and a real database."""
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
-from closet_canvas.recommendation.adapters.evaluation_log import EvaluationLog
+from closet_canvas.catalog import load_products
+from closet_canvas.catalog.adapters.products_table import products
 from closet_canvas.recommendation.adapters.http import get_service
+from closet_canvas.recommendation.adapters.postgres import PostgresSessions
 from closet_canvas.recommendation.application.recommender_service import (
     RecommenderService,
 )
@@ -17,34 +18,14 @@ SIZE = 120
 SALT = b"t" * 32
 
 
-def _catalog() -> ProductCatalog:
-    rng = np.random.default_rng(0)
-    embeddings = rng.normal(size=(SIZE, 8)).astype(np.float32)
-    embeddings /= np.linalg.norm(embeddings, axis=1, keepdims=True)
-    product_ids = [f"B{index:09d}" for index in range(SIZE)]
-    metadata = [
-        {
-            "parent_asin": product_id,
-            "title": f"Item {index}",
-            "department": "Men" if index % 2 == 0 else "Women",
-            "clothing_type": "shirt" if index % 3 else "dress",
-            "main_image_url": f"https://example.com/{index}.jpg",
-        }
-        for index, product_id in enumerate(product_ids)
-    ]
-    return ProductCatalog(
-        embeddings=embeddings,
-        product_ids=product_ids,
-        metadata_records=metadata,
-    )
-
-
 @pytest.fixture
 def settings(tmp_path) -> RecommenderSettings:
+    image_dir = tmp_path / "images"
+    image_dir.mkdir()
+    for index in range(SIZE):
+        (image_dir / f"B{index:09d}.jpg").touch()
     return RecommenderSettings(
-        session_dir=tmp_path / "sessions",
-        evaluation_dir=tmp_path / "evaluation",
-        image_dir=tmp_path / "no-images",
+        image_dir=image_dir,
         ui_dist_dir=tmp_path / "no-ui",
         candidate_pool_size=SIZE,
         slate_size=5,
@@ -53,15 +34,46 @@ def settings(tmp_path) -> RecommenderSettings:
 
 
 @pytest.fixture
-def service(settings) -> RecommenderService:
-    instance = RecommenderService(
-        catalog=_catalog(),
-        settings=settings,
-        evaluation=EvaluationLog(settings.evaluation_dir, salt=SALT),
-        arm_salt=SALT,
-    )
-    instance.clear_sessions()
-    return instance
+def stocked(database):
+    """The database holding SIZE products, half Men and half Women."""
+    vectors = np.random.default_rng(0).normal(size=(SIZE, 8)).astype("<f4")
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    rows = [
+        {
+            "product_id": f"B{index:09d}",
+            "title": f"Item {index}",
+            "department": "Men" if index % 2 == 0 else "Women",
+            "clothing_type": "shirt" if index % 3 else "dress",
+            "categories": [],
+            "embedding": vector.tobytes(),
+            "embedding_model": "test",
+            "active": True,
+        }
+        for index, vector in enumerate(vectors)
+    ]
+    with database.begin() as connection:
+        connection.execute(products.insert(), rows)
+    return database
+
+
+@pytest.fixture
+def start_service(settings, stocked):
+    """Start a service on the stored data, as a server start does."""
+
+    def start() -> RecommenderService:
+        return RecommenderService(
+            catalog=load_products(stocked),
+            settings=settings,
+            sessions=PostgresSessions(stocked),
+            salt=SALT,
+        )
+
+    return start
+
+
+@pytest.fixture
+def service(start_service) -> RecommenderService:
+    return start_service()
 
 
 @pytest.fixture

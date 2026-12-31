@@ -1,4 +1,43 @@
 services:
+  # Postgres on 127.0.0.1:5432, so `make dev` can use it from the host too.
+  db:
+    image: postgres:18
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: closetcanvas
+      POSTGRES_DB: closetcanvas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes:
+      # From version 18 on, the image keeps its data in a subdirectory of this path.
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "closetcanvas"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # Runs once per start: updates the tables, then loads the catalog and photos in data/.
+  setup:
+    build: .
+    command:
+      - sh
+      - -c
+      - |
+        /app/.venv/bin/python -m closet_canvas migrate &&
+        /app/.venv/bin/python -m closet_canvas load-catalog /data/catalog /data/images
+    environment: &database
+      CC_DATABASE_URL: postgresql://closetcanvas@db/closetcanvas
+      # Read by the Postgres client library, so any character is allowed in it.
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes:
+      - ./data/embeddings/embeddinggemma2_1k_v1:/data/catalog:ro
+      - ./data/images:/data/images:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
   # The web app and built UI on http://127.0.0.1:8000. Start it with `make up`.
   # Published on loopback only: there is no login, so the host is the access boundary.
   closetcanvas:
@@ -12,6 +51,7 @@ services:
       - path: .env
         required: false
     environment:
+      <<: *database
       CC_POLICY: ${CC_POLICY:-btucb}
       CC_PREFERENCE_VARIANT: ${CC_PREFERENCE_VARIANT:-gradient}
       CC_ARM_MODE: ${CC_ARM_MODE:-learned}
@@ -19,21 +59,17 @@ services:
       CC_TEMPERATURE: ${CC_TEMPERATURE:-2.0}
       CC_SIM_ENABLED: ${CC_SIM_ENABLED:-true}
       CC_SIZING_ENABLED: ${CC_SIZING_ENABLED:-false}
-      CC_CATALOG_DIR: /data/catalog
       CC_IMAGE_DIR: /data/images
-      CC_SESSION_DIR: /data/local/sessions
-      CC_EVALUATION_DIR: /data/local/evaluation
       # An ollama/* SIZE_PARSER_MODEL reaches Ollama running on the Docker host (Ollama
       # itself is not containerized here).
       OLLAMA_API_BASE: ${OLLAMA_API_BASE:-http://host.docker.internal:11434}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
     volumes:
-      # Embeddings are read-only input; the service never writes to the catalog.
-      - ./data/embeddings/embeddinggemma2_1k_v1:/data/catalog:ro
       - ./data/images:/data/images:ro
-      # Anonymized pilot log persists. Session data is deleted on Stop and at startup.
-      - ./data/local/evaluation:/data/local/evaluation
       # Sizing caches persist across container recreations: OCR weights and the dataset.
       - paddlex-models:/app/.paddlex
       - hf-cache:/app/.cache/huggingface
@@ -47,5 +83,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  db:
   paddlex-models:
   hf-cache:

@@ -31,14 +31,14 @@ import typer
 import yaml
 
 from closet_canvas.catalog import load_catalog
-from closet_canvas.evaluation.application.benchmark import (
-    BenchmarkConfig,
-    run_benchmark,
-)
-from closet_canvas.evaluation.domain.statistics import (
+from closet_canvas.evaluation import (
     holm_adjust,
     paired_bootstrap_ci,
     paired_bootstrap_pvalue,
+)
+from closet_canvas.evaluation.application.benchmark import (
+    BenchmarkConfig,
+    run_benchmark,
 )
 
 app = typer.Typer(add_completion=False)

@@ -20,7 +20,6 @@ for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_var, "1")
 
 import json
-import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -56,17 +55,15 @@ def _run_unit(task: tuple[str, float, int, int, str, int]) -> dict:
             profile=PROFILES[persona],
             seed=int(rng.integers(0, 2**31)),
         )
-        with tempfile.TemporaryDirectory() as storage:
-            recommender = build_recommender(
-                catalog,
-                Path(storage),
-                policy="btucb",
-                candidate_pool=100,
-                seed=int(rng.integers(0, 2**31)),
-                repeat_penalty=penalty,
-                max_showings=max_showings,
-            )
-            results = run_rounds(recommender, user, rounds=30)
+        recommender = build_recommender(
+            catalog,
+            policy="btucb",
+            candidate_pool=100,
+            seed=int(rng.integers(0, 2**31)),
+            repeat_penalty=penalty,
+            max_showings=max_showings,
+        )
+        results = run_rounds(recommender, user, rounds=30)
         seen: set[str] = set(results[0].shown_product_ids)
         for result in results[1:]:
             for product_id in result.shown_product_ids:

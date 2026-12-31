@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from closet_canvas.catalog import ProductCatalog
-from closet_canvas.recommendation.adapters.storage import RecommenderStorage
+from closet_canvas.recommendation.application.ports import RecommenderStorage
 from closet_canvas.recommendation.domain.feedback import (
     FeedbackProcessor,
     ProcessedFeedback,
@@ -316,8 +316,7 @@ class Recommender:
         )
 
         self.storage.save_preference_state(user_state)
-        self.storage.save_recommendation_slate(slate)
-        self.storage.save_interaction(interaction)
+        self.storage.save_slate(slate, interaction)
 
         return slate
 
@@ -424,18 +423,121 @@ class Recommender:
         self,
         feedback: RankingFeedback,
     ) -> UserPreferenceState:
-        """Process feedback under exclusive user and recommendation locks."""
+        """Learn from one ranking and save it. A slate can be ranked once.
+
+        Two calls for one user must not overlap. The live app keeps the session open,
+        and so locked, for the whole call.
+        """
 
         if not isinstance(feedback, RankingFeedback):
             raise TypeError("feedback must be a RankingFeedback.")
 
-        with self.storage.feedback_claim(
-            user_id=feedback.user_id,
-            recommendation_id=feedback.recommendation_id,
+        existing_feedback = self.storage.load_feedback(feedback.recommendation_id)
+
+        if existing_feedback is not None:
+            raise ValueError(
+                "Feedback has already been submitted for this recommendation."
+            )
+
+        interaction = self.storage.load_interaction(feedback.recommendation_id)
+
+        if interaction is None:
+            raise ValueError("No stored interaction exists for this recommendation.")
+
+        if interaction.user_id != feedback.user_id:
+            raise ValueError("Feedback user does not match the recommendation user.")
+
+        slate = self.storage.load_recommendation_slate(feedback.recommendation_id)
+
+        if slate is None:
+            raise ValueError("No stored recommendation slate exists for this feedback.")
+
+        if (
+            slate.user_id != interaction.user_id
+            or slate.policy_name != interaction.policy_name
+            or slate.policy_version != interaction.policy_version
+        ):
+            raise ValueError("Stored recommendation and interaction records disagree.")
+
+        if (
+            self.policy.name != interaction.policy_name
+            or self.policy.version != interaction.policy_version
+        ):
+            raise ValueError(
+                "The active policy does not match the policy "
+                "that generated this recommendation."
+            )
+
+        processed_feedback = self.feedback_processor.process(
+            feedback=feedback,
+            interaction=interaction,
+        )
+
+        history = (
+            self._stored_history(feedback.user_id)
+            if self.preference_estimator.config.variant == "map_refit"
+            else ()
+        )
+
+        user_state = self.storage.load_preference_state(feedback.user_id)
+
+        if user_state is None:
+            raise ValueError("No stored preference state exists for this user.")
+
+        if slate.decision_state is None:
+            raise ValueError("The slate does not say what taste it was built from.")
+
+        # Policy updates use the state and pool recorded at decision time, so
+        # feedback on an older slate is not scored against later preferences.
+        context = self.create_policy_context(
+            user_state=slate.decision_state,
+            product_ids=slate.candidate_product_ids,
+        )
+
+        latest_policy_state = self.storage.load_policy_state(
             policy_name=self.policy.name,
             policy_version=self.policy.version,
-        ):
-            return self._process_feedback_locked(feedback)
+        )
+
+        if latest_policy_state is not None:
+            self.policy.load_state_dict(latest_policy_state)
+
+        previous_policy_state = self.policy.state_dict()
+
+        try:
+            self.policy.update(
+                feedback=processed_feedback,
+                context=context,
+            )
+
+            displayed_unchanged = (
+                tuple(feedback.ranked_product_ids) == interaction.displayed_product_ids
+            )
+            updated_state = self.preference_estimator.update(
+                state=user_state,
+                feedback=processed_feedback,
+                catalog=self.catalog,
+                history=history,
+                pair_weight=(
+                    self.preference_estimator.config.no_change_weight
+                    if displayed_unchanged
+                    else 1.0
+                ),
+            )
+
+            self.storage.save_feedback_update(
+                feedback=feedback,
+                preference_state=updated_state,
+                policy_name=self.policy.name,
+                policy_version=self.policy.version,
+                policy_state=self.policy.state_dict(),
+            )
+
+        except Exception:
+            self.policy.load_state_dict(previous_policy_state)
+            raise
+
+        return updated_state
 
     def onboard(
         self,
@@ -513,120 +615,3 @@ class Recommender:
             )
 
         return tuple(history)
-
-    def _process_feedback_locked(
-        self,
-        feedback: RankingFeedback,
-    ) -> UserPreferenceState:
-        """Validate, learn from, and persist feedback while holding its lock."""
-
-        existing_feedback = self.storage.load_feedback(feedback.recommendation_id)
-
-        if existing_feedback is not None:
-            raise ValueError(
-                "Feedback has already been submitted for this recommendation."
-            )
-
-        interaction = self.storage.load_interaction(feedback.recommendation_id)
-
-        if interaction is None:
-            raise ValueError("No stored interaction exists for this recommendation.")
-
-        if interaction.user_id != feedback.user_id:
-            raise ValueError("Feedback user does not match the recommendation user.")
-
-        slate = self.storage.load_recommendation_slate(feedback.recommendation_id)
-
-        if slate is None:
-            raise ValueError("No stored recommendation slate exists for this feedback.")
-
-        if (
-            slate.user_id != interaction.user_id
-            or slate.policy_name != interaction.policy_name
-            or slate.policy_version != interaction.policy_version
-        ):
-            raise ValueError("Stored recommendation and interaction records disagree.")
-
-        if (
-            self.policy.name != interaction.policy_name
-            or self.policy.version != interaction.policy_version
-        ):
-            raise ValueError(
-                "The active policy does not match the policy "
-                "that generated this recommendation."
-            )
-
-        processed_feedback = self.feedback_processor.process(
-            feedback=feedback,
-            interaction=interaction,
-        )
-
-        history = (
-            self._stored_history(feedback.user_id)
-            if self.preference_estimator.config.variant == "map_refit"
-            else ()
-        )
-
-        user_state = self.storage.load_preference_state(feedback.user_id)
-
-        if user_state is None:
-            raise ValueError("No stored preference state exists for this user.")
-
-        # Policy updates use the state and pool recorded at decision time, so
-        # feedback on an older slate is not scored against later preferences.
-        if slate.decision_state is not None:
-            decision_state = slate.decision_state
-            pool_ids = slate.candidate_product_ids or interaction.displayed_product_ids
-        else:
-            decision_state = user_state
-            pool_ids = interaction.displayed_product_ids
-
-        context = self.create_policy_context(
-            user_state=decision_state,
-            product_ids=pool_ids,
-        )
-
-        latest_policy_state = self.storage.load_policy_state(
-            policy_name=self.policy.name,
-            policy_version=self.policy.version,
-        )
-
-        if latest_policy_state is not None:
-            self.policy.load_state_dict(latest_policy_state)
-
-        previous_policy_state = self.policy.state_dict()
-
-        try:
-            self.policy.update(
-                feedback=processed_feedback,
-                context=context,
-            )
-
-            displayed_unchanged = (
-                tuple(feedback.ranked_product_ids) == interaction.displayed_product_ids
-            )
-            updated_state = self.preference_estimator.update(
-                state=user_state,
-                feedback=processed_feedback,
-                catalog=self.catalog,
-                history=history,
-                pair_weight=(
-                    self.preference_estimator.config.no_change_weight
-                    if displayed_unchanged
-                    else 1.0
-                ),
-            )
-
-            self.storage.save_feedback_update(
-                feedback=feedback,
-                preference_state=updated_state,
-                policy_name=self.policy.name,
-                policy_version=self.policy.version,
-                policy_state=self.policy.state_dict(),
-            )
-
-        except Exception:
-            self.policy.load_state_dict(previous_policy_state)
-            raise
-
-        return updated_state

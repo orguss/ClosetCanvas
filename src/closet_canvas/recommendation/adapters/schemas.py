@@ -2,6 +2,11 @@
 
 from pydantic import BaseModel, Field
 
+from closet_canvas.recommendation.domain.session import (
+    HIGHEST_SURVEY_SCORE,
+    LOWEST_SURVEY_SCORE,
+)
+
 
 class ConfigResponse(BaseModel):
     sim_enabled: bool
@@ -69,6 +74,8 @@ class SessionStatus(BaseModel):
     pending_slate: SlateResponse | None
     department: str | None = None
     onboarding_required: bool = False
+    # Stopped and ended differ at the round cap, where the survey is still open.
+    ended: bool = False
 
 
 class OnboardingResponse(BaseModel):
@@ -90,8 +97,8 @@ class PicksResponse(BaseModel):
 class StopRequest(BaseModel):
     survey_score: int | None = Field(
         default=None,
-        ge=1,
-        le=5,
+        ge=LOWEST_SURVEY_SCORE,
+        le=HIGHEST_SURVEY_SCORE,
         description="How well the picks match taste, 1 to 5. Omit to skip.",
     )
 

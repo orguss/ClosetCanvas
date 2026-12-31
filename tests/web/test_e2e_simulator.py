@@ -43,4 +43,4 @@ def test_simulated_user_completes_a_session_over_http(client, service) -> None:
     assert (
         client.post(f"/api/v1/sessions/{session_id}/stop", json={}).status_code == 200
     )
-    assert client.get(f"/api/v1/sessions/{session_id}").status_code == 404
+    assert client.get(f"/api/v1/sessions/{session_id}").json()["state"] == "stopped"

@@ -1,48 +1,33 @@
-# Pilot data notice
+# Data notice
 
 Shown to testers before they start.
 
-## What the app does with your ranks
+## What the app stores
 
-- Your rankings and the slates you see are kept only for this session. The app stores
-  them on the host machine, in `data/local/sessions/`.
-- Stop deletes everything about the session. Stopping the local server deletes it too,
-  and so does starting the server again.
-- The app keeps no account, no name, no contact details and no saved profile.
-- Before the first slate, you choose Men, Women, or Prefer not to say. This limits your
-  session's slates to that section. The answer is kept only in the session and is deleted
-  with it. It is not written to the evaluation log.
-- You then pick 3 of 9 products. Your picks are kept only in the session.
-- If you answer the survey, the score and the arm you were tested under are kept. The
-  survey has no link to your session.
+The app stores each session in its database:
 
-## What the anonymized evaluation log holds
+- the section you chose (Men, Women, or none) and the 3 products you picked at the start
+- the products it showed you, in what order, how you ranked them, and when
+- what it learned from your rankings: a set of numbers that describes your taste
+- your survey score, if you gave one
+- which version of the recommender you were shown
 
-The log is `data/local/evaluation/rounds.jsonl` and `surveys.jsonl`. For each ranked round it
-holds:
+It has no account, name or contact details. The server's request logs hold a keyed hash of
+the session ID, and the key is lost when the server restarts.
 
-- a keyed hash of the session ID (the key lives only in server memory and is lost on restart)
-- the arm, the policy name and version
-- the round number, the products shown and their ranking
-- the model's predicted scores, whether the slate was unchanged, the pool size and the repeat count
-- a hash of the model state and a timestamp
+## How long it is kept
 
-It does not hold names, contact details, free text, the section you chose, or your onboarding picks.
+A session is kept until you delete it. Pressing Stop ends the session and keeps it. "Delete
+my rankings", on the page after Stop, removes everything listed above. If you have left that
+page, ask the operator to delete the session.
 
 ## Catalog data
 
-Product titles and categories come from the Amazon Reviews 2023 dataset (product metadata),
-cached on the host. Product images are served from the host when the operator has downloaded
-them (`scripts/cache_images.py`); otherwise your browser loads them from the image host
-(Amazon's CDN), which then sees your IP address. The dataset terms are not reproduced in this
-repository. Before the pilot, confirm that the terms allow this use; the project owner has
-stated that the data is open-source and may be used for this project.
+Product titles, categories and photos come from the Amazon Reviews 2023 dataset and are served
+from the host. The dataset terms are not reproduced in this repository. Before the pilot,
+confirm that the terms allow this use; the project owner has stated that the data is
+open-source and may be used for this project.
 
 ## Your choices
 
-You may skip the survey. You may stop at any time. You may ask the operator to delete the
-evaluation log (the operator should check with the protocol before doing this, since the
-analysis depends on it).
-
-Each ranked round also records how the slate was shown (model or shuffled order) and the
-serving temperature. Neither identifies anyone.
+You may skip the survey. You may stop at any time.

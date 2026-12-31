@@ -1,6 +1,6 @@
 # ADR 0009: Session-scoped local data, no login, loopback only
 
-Status: Accepted
+Status: Superseded by ADR 0011.
 
 ## Context
 

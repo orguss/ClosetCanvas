@@ -25,6 +25,7 @@ export function PlayPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
   const started = useRef(false);
 
   const acceptSlate = useCallback((next: Slate) => {
@@ -33,7 +34,7 @@ export function PlayPage() {
   }, []);
 
   /** Create a session for the chosen section, then show the nine-product onboarding. */
-  const startNewSession = useCallback(async (department: Department | null, reason: string | null) => {
+  const startNewSession = useCallback(async (department: Department | null) => {
     setBusy(true);
     setError(null);
     setSettled(false);
@@ -43,7 +44,7 @@ export function PlayPage() {
       sessionStorage.setItem(SESSION_KEY, created.session_id);
       setSessionId(created.session_id);
       setOnboardingItems((await api.onboardingTemplate(created.session_id)).items);
-      setNotice(reason);
+      setNotice(null);
       setPhase("onboarding");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "could not start a session");
@@ -52,17 +53,17 @@ export function PlayPage() {
     }
   }, []);
 
-  /** The server forgot this session (restart or Stop elsewhere): ask again and say so. */
+  /** The session was deleted: ask again and say so. */
   const lost = useCallback(async () => {
     sessionStorage.removeItem(SESSION_KEY);
     setSessionId(null);
     setSlate(null);
     setError(null);
-    setNotice("Your previous session ended because the local server restarted. Starting a new one.");
+    setNotice("Your previous session no longer exists. Starting a new one.");
     setPhase("department");
   }, []);
 
-  // Resume the stored session on load; start one if none exists or the server forgot it.
+  // Resume the stored session on load; start one if none exists or it was deleted.
   useEffect(() => {
     if (started.current) return;
     started.current = true;
@@ -80,9 +81,14 @@ export function PlayPage() {
     api
       .session(stored)
       .then(async (status) => {
-        if (status.state === "stopped") {
+        if (status.ended) {
           sessionStorage.removeItem(SESSION_KEY);
           setPhase("department");
+          return;
+        }
+        if (status.state === "stopped") {
+          setPicks((await api.picks(stored)).items);
+          setPhase("survey");
           return;
         }
         if (status.onboarding_required) {
@@ -98,6 +104,11 @@ export function PlayPage() {
       .catch(async (cause: unknown) => {
         if (cause instanceof ApiError && cause.status === 404) {
           await lost();
+          return;
+        }
+        if (cause instanceof ApiError && cause.code === "no_products_left") {
+          setPicks((await api.picks(stored)).items);
+          setPhase("survey");
           return;
         }
         setError(cause instanceof Error ? cause.message : "could not resume the session");
@@ -124,30 +135,48 @@ export function PlayPage() {
     }
   }
 
-  async function confirm() {
-    if (!slate || !sessionId) return;
-    setBusy(true);
-    setError(null);
+  async function showPicksAndSurvey(id: string) {
+    setPicks((await api.picks(id)).items);
+    setPhase("survey");
+  }
+
+  async function submitOrder(current: Slate, id: string) {
     try {
-      const result = await api.submitRanking(sessionId, slate.recommendation_id, order);
+      const result = await api.submitRanking(id, current.recommendation_id, order);
       if (result.state === "stopped") {
-        setPicks((await api.picks(sessionId)).items);
-        setPhase("survey");
+        await showPicksAndSurvey(id);
         return;
       }
       setSettled(result.state === "settled");
       if (result.state === "settled") {
-        setPicks((await api.picks(sessionId)).items);
+        setPicks((await api.picks(id)).items);
         setBannerOpen(true);
       }
-      acceptSlate(await api.createSlate(sessionId));
+      acceptSlate(await api.createSlate(id));
+    } catch (cause) {
+      const code = cause instanceof ApiError ? cause.code : undefined;
+      if (code === "slate_replaced" || code === "already_ranked") {
+        acceptSlate(await api.createSlate(id));
+        setNotice("That slate had changed. This is the current one.");
+      } else if (code === "session_stopped" || code === "no_products_left") {
+        if (code === "no_products_left") setNotice("You have ranked everything in this section.");
+        await showPicksAndSurvey(id);
+      } else {
+        throw cause;
+      }
+    }
+  }
+
+  async function confirm() {
+    if (!slate || !sessionId) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await submitOrder(slate, sessionId);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 404) {
         await lost();
-      } else if (cause instanceof ApiError && cause.status === 409) {
-        setError("That slate changed. Loading the current one.");
-        const status = await api.session(sessionId);
-        if (status.pending_slate) acceptSlate(status.pending_slate);
       } else {
         setError(cause instanceof Error ? cause.message : "submit failed");
       }
@@ -161,8 +190,7 @@ export function PlayPage() {
     setBusy(true);
     setError(null);
     try {
-      setPicks((await api.picks(sessionId)).items);
-      setPhase("survey");
+      await showPicksAndSurvey(sessionId);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 404) {
         await lost();
@@ -181,11 +209,35 @@ export function PlayPage() {
     try {
       await api.stop(sessionId, score);
       sessionStorage.removeItem(SESSION_KEY);
-      setSessionId(null);
       setSlate(null);
+      setDeleted(false);
+      setNotice(null);
       setPhase("ended");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "could not end the session");
+      if (cause instanceof ApiError && cause.status === 404) {
+        await lost();
+      } else {
+        setError(cause instanceof Error ? cause.message : "could not end the session");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteRankings() {
+    if (!sessionId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteSession(sessionId);
+      setDeleted(true);
+    } catch (cause) {
+      // An earlier attempt got through and only its answer was lost.
+      if (cause instanceof ApiError && cause.status === 404) {
+        setDeleted(true);
+      } else {
+        setError(cause instanceof Error ? cause.message : "could not delete your rankings");
+      }
     } finally {
       setBusy(false);
     }
@@ -210,10 +262,29 @@ export function PlayPage() {
     return (
       <section className="page">
         <h1>Session ended</h1>
-        <p>Your rankings were deleted. Only the anonymized evaluation log remains.</p>
-        <button type="button" onClick={() => setPhase("department")} disabled={busy}>
-          Start a new session
-        </button>
+        <p role="status">{deleted ? "Your rankings were deleted." : "Your rankings are saved."}</p>
+        {error ? (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        ) : null}
+        <div className="actions">
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setPhase("department");
+            }}
+            disabled={busy}
+          >
+            Start a new session
+          </button>
+          {deleted ? null : (
+            <button type="button" className="secondary" onClick={() => void deleteRankings()} disabled={busy}>
+              Delete my rankings
+            </button>
+          )}
+        </div>
       </section>
     );
   }
@@ -223,7 +294,7 @@ export function PlayPage() {
       <section className="page">
         <h1>Play</h1>
         {notice ? <p className="notice">{notice}</p> : null}
-        <DepartmentQuestion busy={busy} onChoose={(department) => void startNewSession(department, null)} />
+        <DepartmentQuestion busy={busy} onChoose={(department) => void startNewSession(department)} />
         {error ? (
           <p role="alert" className="error">
             {error}
@@ -250,6 +321,7 @@ export function PlayPage() {
     return (
       <section className="page">
         <h1>Your picks</h1>
+        {notice ? <p className="notice">{notice}</p> : null}
         <ol className="picks" aria-label="your picks, most to least preferred">
           {picks.map((item) => (
             <li key={item.product_id}>{item.title ?? item.product_id}</li>
@@ -279,7 +351,7 @@ export function PlayPage() {
       </header>
 
       <p className="notice">
-        Your rankings are kept only for this session. Stop deletes them, and so does stopping the local server.
+        Your rankings are saved. You can delete them after you press Stop.
       </p>
 
       {notice ? <p className="notice">{notice}</p> : null}

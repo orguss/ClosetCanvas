@@ -272,7 +272,6 @@ class LinUCBPolicy(BasePolicy):
             "schema_version": 2,
             "policy_name": self.name,
             "policy_version": self.version,
-            "exploration_coefficient": self.config.exploration_coefficient,
             "regularization": self.config.regularization,
             "users": users,
         }
@@ -289,7 +288,6 @@ class LinUCBPolicy(BasePolicy):
             "schema_version",
             "policy_name",
             "policy_version",
-            "exploration_coefficient",
             "regularization",
             "users",
         }
@@ -305,11 +303,6 @@ class LinUCBPolicy(BasePolicy):
 
         if state["policy_version"] != self.version:
             raise ValueError("unsupported LinUCB policy version")
-
-        if state["exploration_coefficient"] != self.config.exploration_coefficient:
-            raise ValueError(
-                "state exploration coefficient does not match configuration"
-            )
 
         if state["regularization"] != self.config.regularization:
             raise ValueError("state regularization does not match configuration")

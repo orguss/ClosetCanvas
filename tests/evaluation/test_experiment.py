@@ -13,14 +13,11 @@ from closet_canvas.catalog import load_catalog
 from closet_canvas.catalog.adapters.product_catalog import ProductCatalog
 from closet_canvas.evaluation import (
     PROFILES,
-    PersonaProfile,
     run_experiment,
     run_profile,
 )
-from closet_canvas.recommendation.adapters.storage import (
-    RecommenderStorage,
-    StorageConfig,
-)
+from closet_canvas.evaluation.application import experiment
+from closet_canvas.recommendation import Recommender
 
 EMBEDDINGS = np.array(
     [
@@ -92,7 +89,56 @@ def test_load_catalog_rejects_invalid_embeddings_file(
         load_catalog(catalog_dir, embeddings_file=embeddings_file)
 
 
-def test_run_profile_uses_temp_storage_and_computes_metrics(
+@pytest.fixture
+def built(monkeypatch) -> list[Recommender]:
+    """Collect the real recommenders that run_profile builds, one per user."""
+    recommenders: list[Recommender] = []
+    build = experiment.build_recommender_from_configs
+
+    def record(*args, **kwargs) -> Recommender:
+        recommenders.append(build(*args, **kwargs))
+        return recommenders[-1]
+
+    monkeypatch.setattr(experiment, "build_recommender_from_configs", record)
+    return recommenders
+
+
+def test_department_limits_every_simulated_slate(
+    catalog_dir: Path, built: list[Recommender]
+) -> None:
+    run_profile(
+        load_catalog(catalog_dir),
+        PROFILES["stable"],
+        users=1,
+        rounds=2,
+        candidate_pool=6,
+        slate_size=4,
+        department="Men",
+    )
+
+    first, second = built[0].storage.list_interactions(user_id="sim-stable-000")
+    men = {"p00", "p01", "p02", "p03", "p04", "p05"}
+    assert set(first.displayed_product_ids) <= men
+    assert set(second.displayed_product_ids) <= men
+
+
+def test_run_profile_forwards_exploration_coefficient(
+    catalog_dir: Path, built: list[Recommender]
+) -> None:
+    run_profile(
+        load_catalog(catalog_dir),
+        PROFILES["stable"],
+        users=1,
+        rounds=1,
+        candidate_pool=6,
+        slate_size=4,
+        exploration=0.5,
+    )
+
+    assert built[0].policy.config.exploration_coefficient == 0.5
+
+
+def test_run_profile_computes_metrics(
     catalog_dir: Path,
 ) -> None:
     catalog = load_catalog(catalog_dir)
@@ -116,95 +162,9 @@ def test_run_profile_uses_temp_storage_and_computes_metrics(
     assert result.final_recovery > 0.5
 
 
-def test_run_profile_persists_department_filtered_slates(
-    catalog_dir: Path, tmp_path: Path
-) -> None:
-    catalog = load_catalog(catalog_dir)
-    explicit_store = tmp_path / "persisted"
-
-    explicit_result = run_profile(
-        catalog,
-        PROFILES["stable"],
-        users=2,
-        rounds=2,
-        candidate_pool=6,
-        exploration=0.5,
-        slate_size=4,
-        department="Men",
-        storage_root=explicit_store,
-    )
-
-    assert explicit_result.interaction_count == 2
-    store = RecommenderStorage(
-        StorageConfig(directory=explicit_store / "stable" / "user-000")
-    )
-    stored_interactions = store.list_interactions(user_id="sim-stable-000")
-    assert len(stored_interactions) == 2
-    slate = store.load_recommendation_slate(stored_interactions[0].recommendation_id)
-    assert slate is not None
-    assert len(slate.items) == 4
-    assert set(stored_interactions[0].displayed_product_ids).issubset(
-        {"p00", "p01", "p02", "p03", "p04", "p05"}
-    )
-
-
-def test_run_profile_forwards_exploration_coefficient(
-    catalog_dir: Path, tmp_path: Path
-) -> None:
-    catalog = load_catalog(catalog_dir)
-    with_exp_store = tmp_path / "with_exp"
-    zero_exp_store = tmp_path / "zero_exp"
-
-    run_profile(
-        catalog,
-        PROFILES["stable"],
-        users=1,
-        rounds=1,
-        candidate_pool=6,
-        exploration=0.5,
-        slate_size=4,
-        department="Men",
-        storage_root=with_exp_store,
-    )
-    run_profile(
-        catalog,
-        PROFILES["stable"],
-        users=1,
-        rounds=1,
-        candidate_pool=6,
-        exploration=0.0,
-        slate_size=4,
-        department="Men",
-        storage_root=zero_exp_store,
-    )
-
-    with_store = RecommenderStorage(
-        StorageConfig(directory=with_exp_store / "stable" / "user-000")
-    )
-    with_interactions = with_store.list_interactions(user_id="sim-stable-000")
-    with_slate = with_store.load_recommendation_slate(
-        with_interactions[0].recommendation_id
-    )
-    assert with_slate is not None
-    assert with_slate.decisions[0].uncertainty is not None
-    assert with_slate.decisions[0].uncertainty > 0.0
-
-    zero_store = RecommenderStorage(
-        StorageConfig(directory=zero_exp_store / "stable" / "user-000")
-    )
-    zero_interactions = zero_store.list_interactions(user_id="sim-stable-000")
-    zero_slate = zero_store.load_recommendation_slate(
-        zero_interactions[0].recommendation_id
-    )
-    assert zero_slate is not None
-    assert zero_slate.decisions[0].uncertainty == 0.0
-
-
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
-        ({"users": 1, "rounds": 1, "storage_root": ""}, "storage_root"),
-        ({"users": 1, "rounds": 1, "storage_root": "   "}, "storage_root"),
         ({"users": True, "rounds": 1}, "users"),
         ({"users": 1, "rounds": 0}, "rounds"),
     ],
@@ -216,13 +176,6 @@ def test_run_profile_rejects_invalid_inputs(
 
     with pytest.raises(ValueError, match=match):
         run_profile(catalog, PROFILES["stable"], **kwargs)  # type: ignore[arg-type]
-
-
-def test_run_profile_rejects_path_traversal_profile_name(catalog_dir: Path) -> None:
-    catalog = load_catalog(catalog_dir)
-
-    with pytest.raises(ValueError, match="profile.name"):
-        run_profile(catalog, PersonaProfile(name="../escape"), users=1, rounds=1)
 
 
 def test_run_profile_rejects_insufficient_eligible_items() -> None:
@@ -280,73 +233,11 @@ def test_run_experiment_runs_selected_profiles(catalog_dir: Path) -> None:
     assert results[0].final_recovery > 0.5
 
 
-def test_run_experiment_validates_all_profiles_before_writing_storage(
-    tmp_path: Path,
-) -> None:
-    tiny_catalog = ProductCatalog(
-        embeddings=EMBEDDINGS[:2],
-        product_ids=PRODUCT_IDS[:2],
-        metadata_records=[
-            {"parent_asin": "p00", "title": "p00"},
-            {"parent_asin": "p01", "title": "p01"},
-        ],
-    )
-    store_root = tmp_path / "atomic"
-
-    with pytest.raises(ValueError, match="catalog"):
-        run_experiment(
-            tiny_catalog,
-            users=1,
-            rounds=1,
-            profiles={"ok": PROFILES["stable"], "too_many": PROFILES["diverse"]},
-            storage_root=store_root,
-        )
-
-    assert not store_root.exists()
-
-
 def test_run_experiment_rejects_non_mapping_profiles(catalog_dir: Path) -> None:
     catalog = load_catalog(catalog_dir)
 
     with pytest.raises(TypeError, match="profiles"):
         run_experiment(catalog, profiles=[PROFILES["stable"]])  # type: ignore[arg-type]
-
-
-def test_run_experiment_rejects_duplicate_profile_names_with_storage_root(
-    catalog_dir: Path, tmp_path: Path
-) -> None:
-    catalog = load_catalog(catalog_dir)
-    store_root = tmp_path / "dup"
-
-    with pytest.raises(ValueError, match="unique"):
-        run_experiment(
-            catalog,
-            users=1,
-            rounds=1,
-            profiles={"a": PersonaProfile(name="dup"), "b": PersonaProfile(name="dup")},
-            storage_root=store_root,
-        )
-
-    assert not store_root.exists()
-
-
-def test_run_experiment_persists_per_profile_storage(
-    catalog_dir: Path, tmp_path: Path
-) -> None:
-    catalog = load_catalog(catalog_dir)
-    store_root = tmp_path / "exp"
-
-    results = run_experiment(
-        catalog,
-        users=1,
-        rounds=1,
-        profiles={"stable": PROFILES["stable"]},
-        candidate_pool=12,
-        storage_root=store_root,
-    )
-
-    assert len(results) == 1
-    assert (store_root / "stable" / "user-000").exists()
 
 
 @pytest.mark.parametrize(

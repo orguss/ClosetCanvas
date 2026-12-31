@@ -17,6 +17,7 @@ vi.mock("../lib/api", async (importOriginal) => {
       submitRanking: vi.fn(),
       picks: vi.fn(),
       stop: vi.fn(),
+      deleteSession: vi.fn(),
     },
   };
 });
@@ -53,7 +54,13 @@ const ranked = (state: "active" | "settled" | "stopped", noChange = false) => ({
   duplicate: false,
 });
 
-const idle = { consecutive_no_change: 0, stop_reason: null, department: null, onboarding_required: false };
+const idle = {
+  consecutive_no_change: 0,
+  stop_reason: null,
+  department: null,
+  onboarding_required: false,
+  ended: false,
+};
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -121,11 +128,11 @@ describe("PlayPage", () => {
     expect(cards[3]).toBeDisabled();
   });
 
-  it("states that data is deleted on Stop or server stop", async () => {
+  it("states that rankings are saved and can be deleted", async () => {
     render(<PlayPage />);
 
     await startFresh();
-    expect(await screen.findByText(/Stop deletes them, and so does stopping the local server/)).toBeInTheDocument();
+    expect(screen.getByText(/rankings are saved.*delete them/i)).toBeInTheDocument();
   });
 
   it("submits the order as the user arranged it", async () => {
@@ -160,7 +167,7 @@ describe("PlayPage", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Keep ranking" })).toBeNull());
   });
 
-  it("Stop shows picks and the survey, then deletes the session", async () => {
+  it("Stop shows picks and the survey, then ends the session", async () => {
     vi.mocked(api.stop).mockResolvedValue({ state: "stopped" });
     render(<PlayPage />);
     await startFresh();
@@ -174,6 +181,158 @@ describe("PlayPage", () => {
     await waitFor(() => expect(api.stop).toHaveBeenCalledWith("s1", 5));
     expect(sessionStorage.getItem("cc.session_id")).toBeNull();
     expect(await screen.findByText("Session ended")).toBeInTheDocument();
+  });
+
+  it("deletes the session's data on request once it has ended", async () => {
+    vi.mocked(api.stop).mockResolvedValue({ state: "stopped" });
+    vi.mocked(api.deleteSession).mockResolvedValue(undefined);
+    render(<PlayPage />);
+    await startFresh();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip and finish" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete my rankings" }));
+
+    expect(await screen.findByText(/rankings were deleted/i)).toBeInTheDocument();
+    expect(api.deleteSession).toHaveBeenCalledWith("s1");
+    expect(screen.queryByRole("button", { name: "Delete my rankings" })).toBeNull();
+  });
+
+  it("says so when deleting fails and lets the user try again", async () => {
+    vi.mocked(api.stop).mockResolvedValue({ state: "stopped" });
+    vi.mocked(api.deleteSession).mockRejectedValue(new ApiError(500, "server error"));
+    render(<PlayPage />);
+    await startFresh();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip and finish" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete my rankings" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("server error");
+    expect(screen.getByRole("button", { name: "Delete my rankings" })).toBeEnabled();
+  });
+
+  it.each(["slate_replaced", "already_ranked"] as const)("loads the current slate when refused with %s", async (code) => {
+    vi.mocked(api.submitRanking).mockRejectedValue(new ApiError(409, "refused", code));
+    vi.mocked(api.createSlate).mockResolvedValueOnce(slate(1)).mockResolvedValueOnce(slate(7));
+    render(<PlayPage />);
+    await startFresh();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm ranking" }));
+
+    expect(await screen.findByText("Round 7 of 30")).toBeInTheDocument();
+  });
+
+  it("goes to the picks and the survey when no products are left", async () => {
+    vi.mocked(api.submitRanking).mockResolvedValue(ranked("active"));
+    vi.mocked(api.createSlate)
+      .mockResolvedValueOnce(slate(1))
+      .mockRejectedValue(new ApiError(409, "refused", "no_products_left"));
+    render(<PlayPage />);
+    await startFresh();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm ranking" }));
+
+    expect(await screen.findByText("How well do these 5 match your taste?")).toBeInTheDocument();
+    expect(screen.getByText(/ranked everything/)).toBeInTheDocument();
+  });
+
+  it("a reload with no products left resumes at the picks and the survey", async () => {
+    sessionStorage.setItem("cc.session_id", "s1");
+    vi.mocked(api.session).mockResolvedValue({
+      session_id: "s1",
+      state: "active",
+      round_count: 3,
+      ...idle,
+      pending_slate: null,
+    });
+    vi.mocked(api.createSlate).mockRejectedValue(new ApiError(409, "refused", "no_products_left"));
+    render(<PlayPage />);
+
+    expect(await screen.findByText("How well do these 5 match your taste?")).toBeInTheDocument();
+  });
+
+  it("a reload after the last round resumes at the picks and the survey", async () => {
+    sessionStorage.setItem("cc.session_id", "s1");
+    vi.mocked(api.session).mockResolvedValue({
+      ...idle,
+      session_id: "s1",
+      state: "stopped",
+      round_count: 30,
+      stop_reason: "round_cap",
+      pending_slate: null,
+    });
+    render(<PlayPage />);
+
+    expect(await screen.findByText("How well do these 5 match your taste?")).toBeInTheDocument();
+    expect(sessionStorage.getItem("cc.session_id")).toBe("s1");
+  });
+
+  it("a reload of an ended session starts over", async () => {
+    sessionStorage.setItem("cc.session_id", "s1");
+    vi.mocked(api.session).mockResolvedValue({
+      ...idle,
+      session_id: "s1",
+      state: "stopped",
+      round_count: 4,
+      stop_reason: "user_stop",
+      ended: true,
+      pending_slate: null,
+    });
+    render(<PlayPage />);
+
+    expect(await screen.findByText("Which section should we show you?")).toBeInTheDocument();
+    expect(sessionStorage.getItem("cc.session_id")).toBeNull();
+  });
+
+  it("a delete that already went through counts as deleted", async () => {
+    vi.mocked(api.stop).mockResolvedValue({ state: "stopped" });
+    vi.mocked(api.deleteSession).mockRejectedValue(new ApiError(404, "unknown session"));
+    render(<PlayPage />);
+    await startFresh();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip and finish" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete my rankings" }));
+
+    expect(await screen.findByText(/rankings were deleted/i)).toBeInTheDocument();
+  });
+
+  it("a failed delete's error does not follow the user to a new session", async () => {
+    vi.mocked(api.stop).mockResolvedValue({ state: "stopped" });
+    vi.mocked(api.deleteSession).mockRejectedValue(new ApiError(500, "server error"));
+    render(<PlayPage />);
+    await startFresh();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip and finish" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete my rankings" }));
+    await screen.findByRole("alert");
+
+    fireEvent.click(screen.getByRole("button", { name: "Start a new session" }));
+
+    expect(await screen.findByText("Which section should we show you?")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("asks again when the session was deleted before the survey was sent", async () => {
+    vi.mocked(api.stop).mockRejectedValue(new ApiError(404, "unknown session"));
+    render(<PlayPage />);
+    await startFresh();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Skip and finish" }));
+
+    expect(await screen.findByText(/session no longer exists/)).toBeInTheDocument();
+  });
+
+  it("goes to the picks and the survey when the session was stopped elsewhere", async () => {
+    vi.mocked(api.submitRanking).mockRejectedValue(new ApiError(409, "refused", "session_stopped"));
+    render(<PlayPage />);
+    await startFresh();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm ranking" }));
+
+    expect(await screen.findByText("How well do these 5 match your taste?")).toBeInTheDocument();
   });
 
   it("a round-cap stop goes straight to picks and the survey", async () => {
@@ -191,7 +350,7 @@ describe("PlayPage", () => {
     vi.mocked(api.session).mockRejectedValue(new ApiError(404, "unknown session"));
     render(<PlayPage />);
 
-    expect(await screen.findByText(/local server restarted/)).toBeInTheDocument();
+    expect(await screen.findByText(/session no longer exists/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Men" })).toBeInTheDocument();
     expect(sessionStorage.getItem("cc.session_id")).toBeNull();
   });

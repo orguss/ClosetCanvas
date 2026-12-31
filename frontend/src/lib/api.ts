@@ -40,6 +40,8 @@ export interface SessionStatus {
   pending_slate: Slate | null;
   department: Department | null;
   onboarding_required: boolean;
+  /** False at the round cap until the survey is sent or skipped. */
+  ended: boolean;
 }
 
 /** The catalog section chosen at the start. "null" means no filter. */
@@ -60,10 +62,22 @@ export interface AppConfig {
   no_change_to_settle: number;
 }
 
+/** Why the server refuses a request with a 409: ConflictCode in recommender_service.py. */
+export type ConflictCode =
+  | "session_stopped"
+  | "no_products_left"
+  | "slate_replaced"
+  | "already_ranked"
+  | "department_fixed"
+  | "onboarding_required"
+  | "onboarding_not_pending"
+  | "already_picked";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: ConflictCode,
   ) {
     super(message);
   }
@@ -76,14 +90,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     let detail = response.statusText;
+    let code: ConflictCode | undefined;
     try {
-      const body = (await response.json()) as { detail?: string };
+      const body = (await response.json()) as { detail?: string; code?: ConflictCode };
       if (body.detail) detail = body.detail;
+      code = body.code;
     } catch {
       // Non-JSON error body: keep the status text.
     }
-    throw new ApiError(response.status, detail);
+    throw new ApiError(response.status, detail, code);
   }
+  // DELETE answers 204 with no body.
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -120,4 +138,5 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ survey_score: surveyScore }),
     }),
+  deleteSession: (sessionId: string) => request<void>(sessionPath(sessionId), { method: "DELETE" }),
 };
