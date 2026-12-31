@@ -13,38 +13,22 @@ The repository also holds a size-chart extraction pipeline, described under
 
 ## Project structure
 
-Everything is one Python package, `closet_canvas` (under `src/`), split by feature area. One web
-app serves the recommender API, the simulator, the built UI and, when enabled, the
-size-extraction jobs. Products and sessions are in Postgres. One command line updates the
-database, loads the catalog and runs size extraction. Each feature area has `domain/`
-(model and pure logic), `application/` (use cases) and `adapters/` (HTTP, storage, files,
-external services).
+A [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/) of four Python packages.
+The site and the pipeline both use `shared`, and neither uses the other
+(`docs/adr/0012-site-and-pipeline.md`).
 
 ```
-src/closet_canvas/
-  kernel/          # validators shared by every area
-  catalog/         # Product, ProductCatalog, catalog directory loading, the products table,
-                   # image cache, attributes
-  recommendation/  # preference learning, feedback, slates, policies, sessions; Postgres
-                   # and in-memory storage, HTTP routes, web settings (CC_ prefix)
-  evaluation/      # simulated users, harness, benchmark, metrics, off-policy checks;
-                   # simulator runs and routes
-  sizing/          # OCR, dataset download, LLM standardizer, pipeline, jobs; HTTP routes,
-                   # the size-extraction command, sizing settings (HF_TOKEN)
-  platform/        # structured logging, the database connection
-  migrations/      # Alembic migrations
-  web.py           # the web app: wires every area's routes and serves the built UI
-  cli.py           # the command line (python -m closet_canvas)
-frontend/          # Vite + React UI: Play, Simulator and About pages
-configs/           # benchmark and ablation configs
-docs/              # design doc, ADRs, evaluation method, pilot runbook, results
-scripts/           # data preparation, benchmark and sweep runners, pilot tools,
-                   # extract_size_chart_images.py
-tests/             # unit and API tests
-.env.example       # the database password and size-extraction settings, to copy to .env
-Dockerfile         # the web app and built UI in one image
-docker-compose.yml
+shared/      # closet_shared: products in memory, the database tables and migrations
+site/        # closet_site: the live app. Recommender, session API, the UI in frontend/
+pipeline/    # closet_pipeline: photos, size charts, loading the catalog; run on demand
+lab/         # closet_lab: simulator, benchmarks, pilot analysis; never deployed
+docs/        # design doc, ADRs, evaluation method, pilot runbook, results
 ```
+
+Each package has its own `pyproject.toml` and `tests/`. `site/` and `pipeline/` each have a
+Dockerfile, and `docker-compose.yml` runs them with Postgres. Inside the larger areas
+(`recommendation`, `sizing`, `evaluation`), `domain/` holds the model and pure logic,
+`application/` the use cases, and `adapters/` HTTP, storage and external services.
 
 ## Prerequisites
 
@@ -76,7 +60,7 @@ uv sync --locked              # Python dependencies (installs PaddleOCR too, so 
 uv run pre-commit install     # ruff check and format on every commit
 ```
 
-`make dev` and `make ui` run `npm ci` in `frontend/` first, so the UI dependencies install
+`make dev` and `make ui` run `npm ci` in `site/frontend/` first, so the UI dependencies install
 automatically. `make test` does not (see [Testing](#testing)).
 
 ### 2. Get the data
@@ -96,7 +80,7 @@ data/
 - **Images:** after the embeddings are in place, download the product images:
 
   ```bash
-  uv run --locked python scripts/cache_images.py
+  uv run python -m closet_pipeline cache-images data/embeddings/embeddinggemma2_1k_v1 data/images
   ```
 
   This needs internet access. It writes to `data/images/`, retries failed downloads, and prints
@@ -109,23 +93,28 @@ A product without a photo is left out of the served catalog.
 ### 3. Database
 
 ```bash
-cp .env.example .env          # then set POSTGRES_PASSWORD
-make db                       # Postgres on 127.0.0.1:5432, tables updated, catalog loaded
+cp .env.example .env          # then set the three passwords
+make catalog                  # Postgres on 127.0.0.1:5432, tables created, catalog loaded
 ```
 
-`make up` does this itself. `make dev` and `make pilot` run the app outside Docker and need the
-address, with the same password:
+`make up` does this itself. `make dev`, `make pilot` and `make lab` run the app outside Docker
+and need the address of the site's login:
 
 ```bash
-export CC_DATABASE_URL=postgresql://closetcanvas:<password>@127.0.0.1/closetcanvas
+export CC_DATABASE_URL=postgresql://closet_site:<SITE_DB_PASSWORD>@127.0.0.1/closetcanvas
 ```
 
-With a Postgres server of your own, set `CC_DATABASE_URL` to it and run:
+With a Postgres server of your own, set `CC_DATABASE_URL` to the database's owner and run:
 
 ```bash
-uv run python -m closet_canvas migrate
-uv run python -m closet_canvas load-catalog data/embeddings/embeddinggemma2_1k_v1 data/images
+uv run python -m closet_shared.db
+uv run python -m closet_pipeline load-catalog data/embeddings/embeddinggemma2_1k_v1 data/images
 ```
+
+The first command creates the tables and two roles, `closet_site` and `closet_pipeline`, so the owner
+needs `CREATEROLE`. Without it, have an administrator create both roles first. To let the app log in
+as `closet_site`, set `CC_SITE_DB_PASSWORD` for that command (`CC_PIPELINE_DB_PASSWORD` for the
+pipeline's), or have the administrator set the passwords.
 
 Both can be run again at any time. The app reads the catalog when it starts, so restart it after a
 load. A product missing from the new catalog is then no longer offered, and saved sessions that show
@@ -164,7 +153,7 @@ with the pilot settings and serves the API without reload.
 ### Container
 
 This runs Postgres and the app, which serves the API and the built UI on port 8000. Both are
-published on 127.0.0.1 only. It needs `POSTGRES_PASSWORD` in `.env`:
+published on 127.0.0.1 only. It needs the three passwords in `.env`:
 
 ```bash
 make up
@@ -173,18 +162,9 @@ make up
 - Open **http://127.0.0.1:8000**.
 - Stop with Ctrl+C, or run `docker compose down`. Both keep the database.
 
-Each start updates the tables and loads the catalog from `data/` before the app starts.
+`make up` loads the catalog from `data/` and then starts the app. On a server that already has a
+catalog, `docker compose up --build --remove-orphans` starts the app without loading it again.
 
-To serve the size-extraction jobs from the container, put `HF_TOKEN` in `.env` and run
-`CC_SIZING_ENABLED=true make up`.
-
-- **Ollama on the host:** `docker-compose.yml` sets `OLLAMA_API_BASE=http://host.docker.internal:11434`
-  and adds the `host-gateway` mapping, so the container reaches Ollama running on your machine.
-  Pull the model on the host first (`ollama pull qwen2.5:7b`). For a hosted model, set its API
-  key in `.env` and point `SIZE_PARSER_MODEL` at it.
-- **Caches:** PaddleOCR downloads its model weights on first use into `/app/.paddlex`, and the
-  dataset file is cached in `/app/.cache/huggingface`. The named volumes `paddlex-models` and
-  `hf-cache` keep both across container restarts.
 - **Podman:** Podman builds OCI-format images by default and ignores the Dockerfile's
   `HEALTHCHECK`. `docker-compose.yml` declares the same check under `healthcheck:`, so it runs
   under Podman too.
@@ -208,18 +188,16 @@ To serve the size-extraction jobs from the container, put `HF_TOKEN` in `.env` a
 
 A session survives a page reload and a server restart.
 
-The **Simulator** page (shown while `CC_SIM_ENABLED` is true, the default) runs synthetic users
-through the learning loop and plots the results per persona. The **About** page summarizes the
-method.
+`make lab` runs the same app with a **Simulator** page added. It runs synthetic users through the
+learning loop and plots the results per persona. The **About** page summarizes the method.
 
 ## Recommender configuration
 
 The recommender reads these environment variables. All but `CC_DATABASE_URL` have defaults. `make dev` and
 `make api` read them from the shell environment only; they do not read `.env`. Under `make up`,
 `docker-compose.yml` passes `CC_POLICY`, `CC_PREFERENCE_VARIANT`, `CC_ARM_MODE`,
-`CC_DISPLAY_ORDER`, `CC_TEMPERATURE`, `CC_SIM_ENABLED` and `CC_SIZING_ENABLED` from the shell or
-`.env`, passes any other `CC_` line from `.env` only, and sets the database address and the image
-directory itself.
+`CC_DISPLAY_ORDER` and `CC_TEMPERATURE` from the shell or `.env`, and sets the database address and
+the image directory itself.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -228,8 +206,6 @@ directory itself.
 | `CC_PREFERENCE_VARIANT` | `gradient` | Preference update after each ranking: `gradient`, `sgd_decay`, `map_refit` |
 | `CC_ARM_MODE` | `learned` | `learned` for every session, or `ab` for a 50/50 learned vs random split |
 | `CC_DISPLAY_ORDER` | `model` | `model` shows the rank order, `random` a seeded shuffle, `ab` a 50/50 split per session |
-| `CC_SIM_ENABLED` | `true` | Enable the Simulator page and its API. Set `false` to disable |
-| `CC_SIZING_ENABLED` | `false` | Enable the size-extraction job routes. The app then needs `HF_TOKEN` to start |
 | `CC_REPEAT_PENALTY` | `0.5` | Score penalty per earlier showing of a product |
 | `CC_MAX_SHOWINGS` | `2` | Hard cap on showings of one product per session |
 | `CC_TEMPERATURE` | `2.0` | Softmax temperature for every slate after the first (the first is argmax); set by the temperature sweep (`docs/results/temperature-sweep/summary.json`) |
@@ -253,25 +229,25 @@ Do not change the bind address, or run the API behind a proxy, without adding au
 - **API stops at startup, naming `CC_DATABASE_URL`:** the variable is not set. See
   [Database](#3-database).
 - **API stops at startup because the database has no products, or no `products` table:** run
-  `make db`.
-- **`make db` or `make up` fails with `FileNotFoundError: Metadata file does not exist`:** the
+  `make catalog`.
+- **`make catalog` or `make up` fails with `FileNotFoundError`, naming a file in `/data/catalog`:** the
   embeddings are not in `data/embeddings/embeddinggemma2_1k_v1/`. See
   [Get the data](#2-get-the-data).
-- **The password in `.env` is refused:** it is set when the database is first created. Use the
-  original one, or change it with `ALTER USER` in `psql`.
+- **`POSTGRES_PASSWORD` is refused:** it is set when the database is first created. Use the original
+  one, or change it with `ALTER USER` in `psql`. The other two passwords are set at every start.
 - **Port 8000 or 5173 already in use:** stop the other process, or move the server. The API port
   is `--port` in the Makefile's `api` target; start the UI with `CC_API_URL` set to the new API
-  address. The UI port is `server.port` in `frontend/vite.config.ts`.
+  address. The UI port is `server.port` in `site/frontend/vite.config.ts`.
 - **The UI cannot reach the API:** check http://127.0.0.1:8000/health. The Vite dev server proxies
   `/api` and `/static` to `CC_API_URL` (default `http://127.0.0.1:8000`).
-- **Container exits on start:** run `docker compose logs closetcanvas`.
+- **Container exits on start:** run `docker compose logs site`.
 
 ## Size extraction
 
 The size-extraction pipeline downloads product listings from a Hugging Face dataset, OCRs the
 last image of each item with PaddleOCR, and uses an LLM (via [litellm](https://docs.litellm.ai/),
 so Ollama, Gemini, OpenAI and other providers work) to turn the OCR text into a standardized JSON
-size chart. It runs from the command line or as jobs in the web app.
+size chart. It runs from the command line.
 
 ### How the pipeline works
 
@@ -295,7 +271,7 @@ For each dataset item, in batches:
 ### Command line
 
 ```bash
-uv run python -m closet_canvas size-extraction --total 20 --batch-size 10
+uv run python -m closet_pipeline size-extraction --total 20 --batch-size 10
 ```
 
 This downloads the dataset, processes items in batches of 10, and appends the result to
@@ -315,62 +291,16 @@ starts.
 Re-running the command appends new results to the existing output file, with no deduplication by
 `parent_asin`. Pass `--overwrite` to start clean.
 
-### HTTP jobs
-
-```bash
-CC_SIZING_ENABLED=true make api
-```
-
-The size-extraction routes load only with `CC_SIZING_ENABLED=true`, and the web app then checks
-`HF_TOKEN` at startup. The web app loads the recommender catalog at startup too, so the catalog
-must be in place (see [Get the data](#2-get-the-data)).
-
-A run can take minutes to hours, so the HTTP layer queues it as a background job and lets you poll
-for status and results:
-
-```bash
-# Queue a run - returns immediately with a job id
-curl -X POST "http://localhost:8000/jobs/size-extraction" \
-  -H "Content-Type: application/json" \
-  -d '{"total": 20, "batch_size": 10}'
-# => {"job_id": "...", "type": "size-extraction", "status": "queued", "progress": {"batch": 0, "total": 0}, "error": null}
-
-# Poll status/progress
-curl "http://localhost:8000/jobs/<job_id>"
-
-# Once status is "done", fetch the results
-curl "http://localhost:8000/jobs/<job_id>/results"
-
-# List jobs (optionally filtered by type)
-curl "http://localhost:8000/jobs?type=size-extraction"
-```
-
-Body fields for `POST /jobs/size-extraction` (both optional):
-
-| Field | Default | Description |
-|---|---|---|
-| `total` | `20` | Total items to process (1 to 500) |
-| `batch_size` | `10` | Items per batch (1 to 100) |
-
-The dataset and the model come from the server's settings (`DATASET_REPO_ID`, `DATASET_FILENAME`,
-`SIZE_PARSER_MODEL`), so a caller cannot point the server's tokens at another repo or provider. A
-request with any other field is rejected with 422. A job returns its results over HTTP and writes
-no file.
-
-Jobs run one at a time (a single background worker), which is also what makes sharing one
-PaddleOCR instance across requests safe. Job state is in memory only and does not survive a server
-restart. The server keeps the last `MAX_FINISHED_JOBS` finished jobs; an older one returns 404.
-
 ### Find size-chart images
 
-`scripts/extract_size_chart_images.py` finds the size-chart image(s) of each item with PaddleOCR
+`python -m closet_pipeline.sizing.chart_images` finds the size-chart image(s) of each item with PaddleOCR
 only: every image is OCR'd, and one whose text looks like a clothing measurement table (several
 measurement words, many numbers, no shoe/jewelry/watch words) is saved as
 `<out>/size_charts/<parent_asin>_<position>.jpg`. It downloads the dataset with the same settings
 (`HF_TOKEN`, `DATASET_REPO_ID`, `DATASET_FILENAME`).
 
 ```bash
-uv run python -m scripts.extract_size_chart_images --out data/size_charts --start 0 --limit 500
+uv run python -m closet_pipeline.sizing.chart_images --out data/size_charts --start 0 --limit 500
 ```
 
 An image counts as a chart when its OCR text has at least `--min-sizes` distinct size labels (S,
@@ -385,7 +315,7 @@ numbers, and doesn't mention shoes, feet, rings, watches or similar (unless
 
 ```bash
 # stricter than the preset: require 5 size labels and 20 numbers
-uv run python -m scripts.extract_size_chart_images --preset strict --min-sizes 5 --min-numbers 20
+uv run python -m closet_pipeline.sizing.chart_images --preset strict --min-sizes 5 --min-numbers 20
 ```
 
 Raising a number makes it stricter (fewer images, fewer false positives); lowering it is looser.
@@ -397,7 +327,7 @@ first batch.
 different strictness without re-running OCR, pass the new settings with `--reclassify`:
 
 ```bash
-uv run python -m scripts.extract_size_chart_images --preset strict --reclassify
+uv run python -m closet_pipeline.sizing.chart_images --preset strict --reclassify
 ```
 
 Images that no longer pass are moved to `<out>/rejected/`; newly accepted ones are moved back from
@@ -409,18 +339,16 @@ long runs in a retry loop.
 
 ### Size-extraction configuration
 
-The `size-extraction` command, the chart-image script and the web app with
-`CC_SIZING_ENABLED=true` read these from the environment or from `.env` in the directory they run
+The `size-extraction` command and the chart-image script read these from the environment or from `.env` in the directory they run
 from.
 
 | Variable | Default | Description |
 |---|---|---|
-| `HF_TOKEN` | _(none)_ | Hugging Face token. Needed only for size extraction: the `size-extraction` command checks it when it starts, and the web app checks it at startup when `CC_SIZING_ENABLED=true`. The recommender runs without it |
+| `HF_TOKEN` | _(none)_ | Hugging Face token. Needed only for size extraction, which checks it when it starts |
 | `DATASET_REPO_ID` | `orguss/cc_data` | Hugging Face dataset repo id |
 | `DATASET_FILENAME` | `cc_sample_data.json` | Dataset file within the repo |
 | `PIPELINE_OUTPUT_PATH` | `results/processed_sizes.jsonl` | Default output path (command line only) |
 | `SIZE_PARSER_MODEL` | `ollama/qwen2.5:7b` | litellm model string used for size-chart standardization |
-| `MAX_FINISHED_JOBS` | `50` | Finished HTTP jobs kept in memory; an older finished job is dropped and returns 404 |
 
 ## Testing
 
@@ -428,7 +356,7 @@ from.
 and browser tests. It does not install the UI dependencies or the browser, so run this first:
 
 ```bash
-cd frontend && npm ci && npx playwright install chromium && cd ..
+cd site/frontend && npm ci && npx playwright install chromium && cd ../..
 make test
 ```
 
@@ -437,10 +365,17 @@ Tests that use the database start a throwaway Postgres server when `initdb` and 
 tables. The browser tests need `CC_E2E_DATABASE_URL`, a database with the catalog loaded, and add
 sessions to it.
 
+With the whole workspace installed, any package can import any other. CI therefore also runs the
+site's and the pipeline's tests with only that package installed:
+
+```bash
+uv run --isolated --package closet-site --group test python -m pytest shared/tests site/tests
+```
+
 Python tests need no data; the tests that read the real catalog are skipped when it is missing:
 
 ```bash
-uv run --locked python -m pytest tests -q -m "not integration"
+uv run --locked python -m pytest -q -m "not integration"
 ```
 
 Drop the `-m "not integration"` filter to also run the one integration test, which runs real OCR
@@ -461,9 +396,9 @@ CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests:
 - **test:** pytest without the integration test.
 - **frontend:** typecheck, build and unit tests.
 - **frontend-e2e:** the browser tests against a live API on the tiny fixture catalog.
-- **recommender-image:** builds the image and runs one session against the container on the
-  fixture catalog.
-- **benchmark-smoke:** the smoke benchmark (`configs/benchmark-smoke.yaml`) on the fixture catalog.
+- **containers:** starts `docker-compose.yml` on the fixture catalog and runs one session across a
+  restart.
+- **benchmark-smoke:** the smoke benchmark (`lab/configs/benchmark-smoke.yaml`) on the fixture catalog.
 - **docker:** builds the image. Pushes to `main` publish it to `ghcr.io/orguss/closetcanvas` as
   `latest` and `sha-<commit>`, so any run can be traced to the exact image that produced it.
 

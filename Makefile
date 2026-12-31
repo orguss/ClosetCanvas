@@ -1,40 +1,45 @@
-# Common tasks. Requires uv, Node 22+ (for the frontend) and, for `up`, Docker.
+# Common tasks. Requires uv, Node 22+ (for the frontend) and Docker (for `catalog` and `up`).
 
-.PHONY: dev pilot api ui test up db
+.PHONY: catalog up dev pilot lab api ui test
 
-# Postgres in a container with the tables and the catalog loaded, for `dev` and `pilot`.
-# POSTGRES_PASSWORD comes from .env; CC_DATABASE_URL has to name the same password.
-db:
-	docker compose up --build setup
+# Load data/ into Postgres, creating the tables first. Starts the database in a container and
+# leaves it running. POSTGRES_PASSWORD comes from .env.
+catalog:
+	docker compose run --rm --build pipeline
+
+# Postgres, the API and the built UI on http://127.0.0.1:8000 (loopback only).
+up: catalog
+	docker compose up --build --remove-orphans
 
 # API on http://127.0.0.1:8000 (docs at /docs) and the Vite UI on http://127.0.0.1:5173.
 # Both bind loopback only: there is no login, so the machine itself is the boundary.
+# They read CC_DATABASE_URL.
 dev:
 	$(MAKE) -j2 api ui
 
 # Pilot session: the same servers with the randomized arm and display-order splits.
-# The simulator is off, so no simulator run shares the process with tester sessions.
-# These are set for this run only; the app defaults stay "learned", "model" and on.
+# These are set for this run only; the app defaults stay "learned" and "model".
 # The API runs without reload, so editing a file does not interrupt a tester.
 pilot:
-	CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab CC_SIM_ENABLED=false $(MAKE) -j2 api ui FASTAPI=run
+	CC_ARM_MODE=ab CC_DISPLAY_ORDER=ab $(MAKE) -j2 api ui FASTAPI=run
+
+# `dev` plus the Simulator page and its API, which the live app does not have.
+lab:
+	VITE_SIMULATOR=true $(MAKE) -j2 api ui APP=lab/src/closet_lab/web.py
 
 FASTAPI ?= dev
+APP ?= site/src/closet_site/web.py
 
 api:
-	uv run fastapi $(FASTAPI) src/closet_canvas/web.py --host 127.0.0.1 --port 8000
+	uv run fastapi $(FASTAPI) $(APP) --host 127.0.0.1 --port 8000
 
 ui:
-	cd frontend && npm ci && npm run dev -- --host 127.0.0.1
+	cd site/frontend && npm ci && npm run dev -- --host 127.0.0.1
 
-# Python unit tests, lint, then frontend typecheck/build, unit tests and e2e. Needs
-# Postgres (see README, Tests).
+# Python tests, lint, then frontend typecheck/build, unit tests and e2e. Needs Postgres (see
+# README, Testing).
 test:
-	uv run --locked python -m pytest tests -q -m "not integration"
+	uv run --locked python -m pytest -q -m "not integration"
 	uv run --locked ruff check .
 	uv run --locked ruff format --check .
-	cd frontend && npm run build && npm test && npm run e2e
-
-# Postgres, the API and the built UI on http://127.0.0.1:8000 (loopback only).
-up:
-	docker compose up --build
+	cd site/frontend && npm run build && npm test && npm run e2e

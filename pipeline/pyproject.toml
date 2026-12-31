@@ -1,0 +1,48 @@
+[project]
+name = "closet-pipeline"
+version = "0.1.0"
+description = "Batch work that prepares the catalog"
+requires-python = ">=3.12"
+dependencies = [
+    "closet-shared",
+    "numpy>=2.3.5",
+    "polars>=2.0.0",
+    "pydantic-settings>=2.0",
+    "sqlalchemy>=2.1",
+    "tqdm>=4.66",
+    "typer>=0.15",
+]
+
+[project.optional-dependencies]
+# Reading size charts from product images.
+sizing = [
+    "huggingface-hub>=1.28.0",
+    "litellm>=1.100.0",
+    "paddleocr>=3.0",
+    # <3.3: the oneDNN PIR path raises NotImplementedError on every inference in 3.3.x.
+    # Lift the cap once https://github.com/PaddlePaddle/Paddle/issues/77340 is fixed.
+    "paddlepaddle>=3.2.2,<3.3",
+    "pillow>=11.0",
+]
+# The scripts under pipeline/scripts/.
+data = [
+    "duckdb>=1.5.6",
+    "gradio>=6.30.0",
+    "matplotlib>=3.11.2",
+    "open-clip-torch>=3.3.0",
+    "pillow>=12.3.0",
+    "pyarrow>=25.0.1",
+    "requests>=2.34.2",
+    "torch>=2.14.1",
+]
+
+# For running this package's tests with only its own dependencies installed.
+[dependency-groups]
+test = ["pytest>=9.1.1"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/closet_pipeline"]

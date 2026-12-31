@@ -22,7 +22,7 @@ offer the same top items every round.
   computed before retrieval, and it honours the department filter.
 - Soft penalty: each earlier showing lowers a candidate's relevance by `repeat_penalty`
   before diversity selection. The default comes from the simulator sweep
-  (`scripts/sweep_repeat_penalty.py`), with the rule fixed before the sweep ran:
+  (`lab/src/closet_lab/scripts/sweep_repeat_penalty.py`), with the rule fixed before the sweep ran:
   lowest mean regret among penalties with repeat share at most 5%.
 - The random arm draws its pool uniformly from the eligible catalog and ignores the
   penalty, so it stays a plain uniform baseline.

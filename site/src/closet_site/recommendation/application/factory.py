@@ -1,0 +1,48 @@
+"""Assemble a Recommender from its configs."""
+
+from closet_shared.catalog import ProductCatalog
+from closet_site.recommendation.application.ports import RecommenderStorage
+from closet_site.recommendation.application.recommender import Recommender
+from closet_site.recommendation.domain.config import (
+    PolicyConfig,
+    PreferenceConfig,
+    SlateConfig,
+)
+from closet_site.recommendation.domain.feedback import FeedbackProcessor
+from closet_site.recommendation.domain.policies import (
+    BTUCBPolicy,
+    GreedyPolicy,
+    LinUCBPolicy,
+    RandomPolicy,
+)
+from closet_site.recommendation.domain.preference import PreferenceEstimator
+from closet_site.recommendation.domain.slate import SlateBuilder
+
+
+def build_recommender_from_configs(
+    catalog: ProductCatalog,
+    storage: RecommenderStorage,
+    *,
+    policy_config: PolicyConfig,
+    slate_config: SlateConfig,
+    seed: int,
+    preference_config: PreferenceConfig | None = None,
+) -> Recommender:
+    if policy_config.name == "linucb":
+        policy_instance = LinUCBPolicy(policy_config)
+    elif policy_config.name == "btucb":
+        policy_instance = BTUCBPolicy(policy_config)
+    elif policy_config.name == "greedy":
+        policy_instance = GreedyPolicy()
+    else:
+        policy_instance = RandomPolicy(seed=seed)
+
+    return Recommender(
+        catalog=catalog,
+        preference_estimator=PreferenceEstimator(preference_config),
+        feedback_processor=FeedbackProcessor(),
+        policy=policy_instance,
+        slate_builder=SlateBuilder(slate_config, seed=seed),
+        storage=storage,
+        seed=seed,
+    )

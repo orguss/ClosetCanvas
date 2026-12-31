@@ -2,11 +2,11 @@
 *.csv
 *.json
 # Frontend project config must be tracked despite the blanket *.json rule above
-!frontend/package.json
-!frontend/package-lock.json
-!frontend/tsconfig*.json
+!site/frontend/package.json
+!site/frontend/package-lock.json
+!site/frontend/tsconfig*.json
 # Committed test fixtures (CI loads the tiny catalog) despite the blanket *.json rule above
-!tests/fixtures/**/*.json
+!shared/tests/fixtures/**/*.json
 *.jsonl
 *.jsonl.gz
 .env
@@ -23,13 +23,13 @@ models/
 Closet Canvas.one
 OLD/
 raw/images/
-scripts/raw_data/work/
+pipeline/scripts/raw_data/work/
 
 # Frontend
-frontend/node_modules/
-frontend/dist/
-frontend/playwright-report/
-frontend/test-results/
+site/frontend/node_modules/
+site/frontend/dist/
+site/frontend/playwright-report/
+site/frontend/test-results/
 
 # Committed benchmark evidence (docs/results/*.json). Raw runs stay in the ignored /results/.
 !docs/results/

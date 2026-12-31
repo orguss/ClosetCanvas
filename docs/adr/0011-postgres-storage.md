@@ -20,7 +20,8 @@ who come back to it, and its catalog is going to grow through a data build that 
 
 - The database is PostgreSQL 18.
 - Data flows one way. The catalog load writes products and the app reads them. The app writes
-  user data and the catalog load never touches it.
+  user data and the catalog load never touches it. Separate database logins enforce this
+  (ADR 0012).
 - A catalog load is one transaction: a load that fails changes nothing. A product missing from
   a load is marked inactive. Its row stays because stored slates refer to it.
 - Every product carries the name of the model that made its embedding. A load whose model
@@ -30,7 +31,7 @@ who come back to it, and its catalog is going to grow through a data build that 
   there; the database does no similarity search.
 - A request that reads or changes a session runs in one transaction that locks the session's
   row. A ranking, the taste it updates and the round count are saved together or not at all.
-- Schema changes are Alembic migrations, applied by `python -m closet_canvas migrate`.
+- Schema changes are Alembic migrations, applied by `python -m closet_shared.db`.
 - The simulator and the benchmark keep their state in memory and need no database.
 
 ## Consequences
@@ -40,8 +41,6 @@ who come back to it, and its catalog is going to grow through a data build that 
   session with its slates, rankings and survey score.
 - The evaluation log is gone. The pilot analysis reads rounds and survey scores from the
   database, where a score belongs to its session.
-- The app refuses to start with `WEB_CONCURRENCY` above 1 only while the simulator is on,
-  because simulator runs live in one process's memory.
 
 ## Before the app is public
 

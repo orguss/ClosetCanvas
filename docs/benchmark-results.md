@@ -1,7 +1,7 @@
 # Benchmark results
 
 Method, metrics and statistics: `docs/evaluation.md`.
-Config: `configs/benchmark.yaml`. Full evidence: `docs/results/benchmark-07d400400321/`
+Config: `lab/configs/benchmark.yaml`. Full evidence: `docs/results/benchmark-07d400400321/`
 (`summary.json`, `manifest.json`). Raw per-round arrays are in the ignored `results/`.
 
 ## Provenance of the primary run
@@ -12,7 +12,7 @@ runs had the same config digest; the earlier run exists only in git history. The
 manifest records `725e33d…-dirty`: a commit on no branch, plus uncommitted changes. Since
 then `BenchmarkConfig` has gained fields (`pool_strata`, `exposure_penalty`, `slate_method`,
 the three `preference_*` learner-fix fields, `onboard`, and the attractor fields of the
-ground truth), so `configs/benchmark.yaml` now has a different digest and a new run writes
+ground truth), so `lab/configs/benchmark.yaml` now has a different digest and a new run writes
 to a different directory. Whether the current code reproduces these numbers is untested.
 
 ## Setting
@@ -58,10 +58,10 @@ Full comparison table: `docs/results/benchmark-07d400400321/summary.json` (`comp
 
 ## Preference-estimator variants and sensitivity (ablation)
 
-`configs/ablation/*.yaml`: one parameter changed from the baseline, 100 users per persona, seed 1,
+`lab/configs/ablation/*.yaml`: one parameter changed from the baseline, 100 users per persona, seed 1,
 personas stable, diverse and noisy. Mean cumulative regret at round 30 over those personas, from the
-same harness as the primary run. Run by `scripts/run_ablations.sh`, summarized by
-`scripts/summarize_ablation.py`; the table is `docs/results/ablation/summary.txt`. The
+same harness as the primary run. Run by `lab/run_ablations.sh`, summarized by
+`lab/src/closet_lab/scripts/summarize_ablation.py`; the table is `docs/results/ablation/summary.txt`. The
 summary script finds each run directory by its config digest, so it no longer finds these
 runs (see the provenance section).
 
@@ -93,7 +93,7 @@ Caveat from the baseline run: the baseline row here is 100 users on 3 personas, 
 
 ## Serving temperature sweep
 
-Source: `docs/results/temperature-sweep/summary.json`, from `scripts/run_temperature_sweep.py`.
+Source: `docs/results/temperature-sweep/summary.json`, from `lab/src/closet_lab/scripts/run_temperature_sweep.py`.
 BT-UCB, learner-drift and two-mode personas, onboarding on, 2000 paired units, round 30.
 
 | tau | regret diff vs tau 0 (95% CI) | retention diff | within 0.3 | retention not lower |
@@ -111,7 +111,7 @@ grid. Sampling reduces regret against tau = 0 at tau >= 0.25 (Holm p = 0.0006). 
 
 ## Learner-fix sweep
 
-Source: `docs/results/drift-sweep/summary.json`, from `scripts/run_drift_sweep.py`. BT-UCB at
+Source: `docs/results/drift-sweep/summary.json`, from `lab/src/closet_lab/scripts/run_drift_sweep.py`. BT-UCB at
 tau = 2.0, learner-drift and two-mode personas, onboarding on, 1000 units per persona,
 round 30. Each variant is compared with the baseline on retention. Holm across all
 comparisons.
@@ -137,14 +137,14 @@ Both ran from commit `3514546…-dirty` (on no branch, plus uncommitted changes)
 than the primary run, so neither is a controlled comparison with it. Both have onboarding on
 and temperature 0.
 
-- `docs/results/onboarding-series/` (`configs/benchmark-onboard.yaml`, the primary
+- `docs/results/onboarding-series/` (`lab/configs/benchmark-onboard.yaml`, the primary
   configuration with onboarding on). Mean cumulative regret over the 5 personas: random
   20.31, greedy 14.67, linucb 14.46, btucb 14.68. Every learned policy beats random in
   every persona (-3.6 to -6.3, Holm p = 0.003). BT-UCB and Greedy do not differ in any
   persona (Holm p = 1.0). LinUCB beats both in noisy (-0.95 against Greedy, -0.98 against
   BT-UCB, Holm p = 0.003) and differs from neither elsewhere. Round-30 retention: random
   0.89 to 0.90, greedy and btucb 0.88 to 0.92, linucb 0.998 to 0.999.
-- `docs/results/drift-baseline/` (`configs/benchmark-drift.yaml`: learner-drift and two-mode
+- `docs/results/drift-baseline/` (`lab/configs/benchmark-drift.yaml`: learner-drift and two-mode
   personas, a 0.3 utility bonus on jackets). Mean cumulative regret, learner-drift and
   two-mode: random 20.74 and 20.51, greedy 13.80 and 13.60, linucb 14.27 and 14.18, btucb
   13.80 and 13.60. BT-UCB and Greedy do not differ (Holm p = 1.0); BT-UCB beats LinUCB by
@@ -175,7 +175,7 @@ and temperature 0.
   reported but not informative.
 - Ablation runs use 100 users and one seed, and have no confidence intervals.
 - Dependence on the diagonal BT-UCB approximation: the result is for that approximation.
-- Rerun: `uv run --locked python scripts/run_benchmark.py configs/benchmark.yaml --workers 16`,
+- Rerun: `uv run --locked python -m closet_lab.scripts.run_benchmark lab/configs/benchmark.yaml --workers 16`,
   then compare its `summary.json` with the kept one. The run is deterministic under fixed seeds
   (identical summary and per-round arrays on a repeated slice). It writes to a new directory
   name, and the code that produced the kept run is not on any branch (see the provenance

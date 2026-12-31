@@ -1,0 +1,23 @@
+[project]
+name = "closet-shared"
+version = "0.1.0"
+description = "Products and the database, shared by the site and the pipeline"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20",
+    "numpy>=2.3.5",
+    "psycopg[binary]>=3.3",
+    "pydantic-settings>=2.0",
+    "sqlalchemy>=2.1",
+]
+
+# For running this package's tests with only its own dependencies installed.
+[dependency-groups]
+test = ["pytest>=9.1.1"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/closet_shared"]

@@ -18,71 +18,71 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # Runs once per start: updates the tables, then loads the catalog and photos in data/.
-  setup:
-    build: .
-    command:
-      - sh
-      - -c
-      - |
-        /app/.venv/bin/python -m closet_canvas migrate &&
-        /app/.venv/bin/python -m closet_canvas load-catalog /data/catalog /data/images
-    environment: &database
+  # Creates or updates the tables and the two logins below, then exits.
+  migrate:
+    image: closetcanvas-site
+    build: &site-build
+      context: .
+      dockerfile: site/Dockerfile
+    command: ["python", "-m", "closet_shared.db"]
+    environment:
       CC_DATABASE_URL: postgresql://closetcanvas@db/closetcanvas
       # Read by the Postgres client library, so any character is allowed in it.
       PGPASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
-    volumes:
-      - ./data/embeddings/embeddinggemma2_1k_v1:/data/catalog:ro
-      - ./data/images:/data/images:ro
+      CC_SITE_DB_PASSWORD: ${SITE_DB_PASSWORD:?set it in .env}
+      CC_PIPELINE_DB_PASSWORD: ${PIPELINE_DB_PASSWORD:?set it in .env}
     depends_on:
       db:
         condition: service_healthy
 
-  # The web app and built UI on http://127.0.0.1:8000. Start it with `make up`.
-  # Published on loopback only: there is no login, so the host is the access boundary.
-  closetcanvas:
-    build: .
+  # The live app and built UI on http://127.0.0.1:8000. Published on loopback only: there is
+  # no login, so the host is the access boundary.
+  site:
+    image: closetcanvas-site
+    build: *site-build
     ports:
       - "127.0.0.1:8000:8000"
-    env_file:
-      # HF_TOKEN and the other sizing settings (closet_canvas.sizing.application.settings).
-      # They are read only when CC_SIZING_ENABLED is true. Do not repeat them under
-      # `environment`: an entry there overrides this file even when it is empty.
-      - path: .env
-        required: false
     environment:
-      <<: *database
+      # This login reads products and reads and writes sessions.
+      CC_DATABASE_URL: postgresql://closet_site@db/closetcanvas
+      PGPASSWORD: ${SITE_DB_PASSWORD:?set it in .env}
       CC_POLICY: ${CC_POLICY:-btucb}
       CC_PREFERENCE_VARIANT: ${CC_PREFERENCE_VARIANT:-gradient}
       CC_ARM_MODE: ${CC_ARM_MODE:-learned}
       CC_DISPLAY_ORDER: ${CC_DISPLAY_ORDER:-model}
       CC_TEMPERATURE: ${CC_TEMPERATURE:-2.0}
-      CC_SIM_ENABLED: ${CC_SIM_ENABLED:-true}
-      CC_SIZING_ENABLED: ${CC_SIZING_ENABLED:-false}
-      CC_IMAGE_DIR: /data/images
-      # An ollama/* SIZE_PARSER_MODEL reaches Ollama running on the Docker host (Ollama
-      # itself is not containerized here).
-      OLLAMA_API_BASE: ${OLLAMA_API_BASE:-http://host.docker.internal:11434}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    depends_on:
-      setup:
-        condition: service_completed_successfully
     volumes:
       - ./data/images:/data/images:ro
-      # Sizing caches persist across container recreations: OCR weights and the dataset.
-      - paddlex-models:/app/.paddlex
-      - hf-cache:/app/.cache/huggingface
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       # Duplicated from the Dockerfile HEALTHCHECK: Podman builds OCI-format images by
       # default and ignores HEALTHCHECK baked into them.
-      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 5s
       start_period: 30s
     restart: unless-stopped
 
+  # The data pipeline. `docker compose up` does not start it; `make catalog` runs it.
+  pipeline:
+    profiles: [pipeline]
+    image: closetcanvas-pipeline
+    build:
+      context: .
+      dockerfile: pipeline/Dockerfile
+    command: ["load-catalog", "/data/catalog", "/data/images"]
+    environment:
+      # This login reads and writes products and cannot see sessions.
+      CC_DATABASE_URL: postgresql://closet_pipeline@db/closetcanvas
+      PGPASSWORD: ${PIPELINE_DB_PASSWORD:?set it in .env}
+    volumes:
+      - ./data/embeddings/embeddinggemma2_1k_v1:/data/catalog:ro
+      - ./data/images:/data/images:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
 volumes:
   db:
-  paddlex-models:
-  hf-cache:
